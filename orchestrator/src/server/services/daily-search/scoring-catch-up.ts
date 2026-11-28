@@ -12,7 +12,7 @@ export type CatchUpOwner = Readonly<{
   userId: string | null;
 }>;
 
-export type CatchUpOutcome = "started" | "busy" | "no-preset";
+export type CatchUpOutcome = "started" | "busy" | "no-preset" | "off";
 
 export type CatchUpDeps = {
   startRun: (owner: CatchUpOwner) => Promise<CatchUpOutcome>;

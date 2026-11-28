@@ -12,6 +12,7 @@
  *                         when set, it replaces DAILY_SEARCH_HOUR
  *
  * How far back each run looks is JOB_DISCOVERY_MAX_AGE_HOURS (job-liveness config).
+ * Each user can switch their own daily search off in Settings → Automatic runs.
  */
 
 import { logger } from "@infra/logger";
@@ -20,6 +21,7 @@ import { sanitizeUnknown } from "@infra/sanitize";
 import { isDemoMode } from "@server/config/demo";
 import { db, schema } from "@server/db/index";
 import { getPipelineStatus, runPipeline } from "@server/pipeline/index";
+import { isAutomationEnabled } from "@server/services/automation/automation-settings";
 import { reserveHostedUsage } from "@server/services/hosted-usage";
 import { ensurePipelineSearchTerms } from "@server/services/pipeline-search-terms";
 import { createScheduler } from "@server/utils/scheduler";
@@ -88,14 +90,20 @@ export function runConfigFor(config: PipelineSearchPresetConfig) {
   };
 }
 
-/** Starts the saved search for its owner; false when a search is already running there. */
+export type DailySearchStart = "started" | "busy" | "off";
+
+/**
+ * Starts the saved search for its owner: "busy" when a search is already
+ * running there, "off" when the owner switched their daily search off.
+ */
 async function startForOwner(
   preset: typeof pipelineSearchPresets.$inferSelect,
-): Promise<boolean> {
+): Promise<DailySearchStart> {
   return runWithRequestContext(
     { tenantId: preset.tenantId, userId: preset.userId ?? undefined },
     async () => {
-      if (getPipelineStatus().isRunning) return false;
+      if (!(await isAutomationEnabled("dailySearch"))) return "off";
+      if (getPipelineStatus().isRunning) return "busy";
       const config = preset.config as PipelineSearchPresetConfig;
       await ensurePipelineSearchTerms({
         requestedSearchTerms: config.searchTerms,
@@ -108,7 +116,7 @@ async function startForOwner(
           error: sanitizeUnknown(error),
         });
       });
-      return true;
+      return "started";
     },
   );
 }
@@ -120,7 +128,7 @@ async function startForOwner(
 export async function startDailySearchForOwner(owner: {
   tenantId: string;
   userId: string | null;
-}): Promise<"started" | "busy" | "no-preset"> {
+}): Promise<DailySearchStart | "no-preset"> {
   const { presetName } = getDailySearchConfig();
   if (!presetName) return "no-preset";
   const presets = await db
@@ -133,8 +141,14 @@ export async function startDailySearchForOwner(owner: {
       (owner.userId === null || (candidate.userId ?? null) === owner.userId),
   );
   if (!preset) return "no-preset";
-  return (await startForOwner(preset)) ? "started" : "busy";
+  return startForOwner(preset);
 }
+
+const DAILY_SEARCH_OUTCOME_MESSAGES: Record<DailySearchStart, string> = {
+  started: "Daily search started",
+  busy: "Daily search skipped: a search is already running",
+  off: "Daily search skipped: switched off by its owner",
+};
 
 async function runDailySearch(): Promise<void> {
   const { presetName } = getDailySearchConfig();
@@ -149,13 +163,11 @@ async function runDailySearch(): Promise<void> {
   }
   for (const preset of presets) {
     try {
-      const started = await startForOwner(preset);
-      logger.info(
-        started
-          ? "Daily search started"
-          : "Daily search skipped: a search is already running",
-        { presetName, tenantId: preset.tenantId },
-      );
+      const outcome = await startForOwner(preset);
+      logger.info(DAILY_SEARCH_OUTCOME_MESSAGES[outcome], {
+        presetName,
+        tenantId: preset.tenantId,
+      });
     } catch (error) {
       logger.warn("Daily search couldn't start", {
         presetName,

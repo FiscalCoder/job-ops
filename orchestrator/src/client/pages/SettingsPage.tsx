@@ -19,6 +19,7 @@ import {
   toRxResumeValidationPayload,
   validateAndMaybePersistRxResumeMode,
 } from "@client/lib/rxresume-config";
+import { AutomationSettingsSection } from "@client/pages/settings/components/AutomationSettingsSection";
 import { BackupSettingsSection } from "@client/pages/settings/components/BackupSettingsSection";
 import { BillingSettingsSection } from "@client/pages/settings/components/BillingSettingsSection";
 import { ChatSettingsSection } from "@client/pages/settings/components/ChatSettingsSection";
@@ -149,6 +150,7 @@ type SettingsSectionId =
   | "tracer-links"
   | "environment"
   | "display"
+  | "automation"
   | "backup"
   | "danger-zone";
 
@@ -159,6 +161,7 @@ type SettingsGroupId =
   | "integrations"
   | "workspaces"
   | "display"
+  | "automation"
   | "backups"
   | "danger";
 
@@ -299,6 +302,18 @@ const SETTINGS_NAV_GROUPS: SettingsNavGroup[] = [
     ],
   },
   {
+    id: "automation",
+    label: "Automatic runs",
+    items: [
+      {
+        id: "automation",
+        label: "Automatic runs",
+        description: "Switch your daily job search and Gmail sync on or off.",
+        searchTerms: ["schedule", "cron", "daily", "gmail", "sync", "pause"],
+      },
+    ],
+  },
+  {
     id: "backups",
     label: "Backups",
     items: [
@@ -383,6 +398,7 @@ const SECTION_FIELD_MAP: Record<
     "autoTailorOnManualImport",
     "autoTailorOnPipelineRun",
   ],
+  automation: [],
   backup: ["backupEnabled", "backupHour", "backupMaxCount"],
   "danger-zone": [],
 };
@@ -1816,6 +1832,9 @@ export const SettingsPage: React.FC = () => {
           layoutMode="panel"
         />
       );
+      break;
+    case "automation":
+      activeSectionContent = <AutomationSettingsSection layoutMode="panel" />;
       break;
     case "backup":
       activeSectionContent = (
