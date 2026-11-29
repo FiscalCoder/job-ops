@@ -38,6 +38,8 @@ const EMAIL_CHAR_LIMIT = 20_000;
 const BATCH_CHAR_LIMIT = 150_000;
 // ntfy's default message limit is 4 KB; the full email is one tap away in Gmail.
 const NTFY_MESSAGE_BYTES = 3_900;
+// Two short lines on a phone; the model is asked for less, this is the backstop.
+const SUMMARY_CHARS = 220;
 
 export interface NtfyConfig {
   url: string;
@@ -65,7 +67,9 @@ export interface NtfyMessage {
   message: string;
   priority: number;
   tags: string[];
-  click: string;
+  // No `click`: tapping the notification opens it in the ntfy app (user's
+  // choice); Gmail is a button.
+  actions: Array<{ action: "view"; label: string; url: string }>;
 }
 
 export function getNtfyConfig(env: NodeJS.ProcessEnv = process.env): NtfyConfig | null {
@@ -136,7 +140,7 @@ DO NOT NOTIFY:
 - OTPs, login or verification codes, sign-in links, password resets (they asked for those themselves)
 When unsure whether a real person needs a reply, notify.
 
-For each email to notify, return its number, urgent (true when there is a deadline within about 2 days, an interview to schedule, or someone waiting on a reply about a job), and a summary of at most 2 short sentences: what the email says, then what the owner needs to do and by when. Plain text, no markdown. Leave out emails that don't need notifying.
+For each email to notify, return its number, urgent (true when there is a deadline within about 2 days, an interview to schedule, or someone waiting on a reply about a job), and a summary of at most 2 short sentences and under 200 characters in total: what the email says, then what the owner needs to do and by when. Plain text, no markdown. Leave out emails that don't need notifying.
 
 ${listed}`;
 }
@@ -155,7 +159,7 @@ const VERDICT_SCHEMA: JsonSchemaDefinition = {
             urgent: { type: "boolean" },
             summary: {
               type: "string",
-              description: "At most 2 short sentences: what it says, then what to do and by when.",
+              description: "At most 2 short sentences, under 200 characters: what it says, then what to do and by when.",
             },
           },
           required: ["index", "urgent", "summary"],
@@ -167,6 +171,10 @@ const VERDICT_SCHEMA: JsonSchemaDefinition = {
     additionalProperties: false,
   },
 };
+
+function clip(text: string, max: number): string {
+  return text.length <= max ? text : `${text.slice(0, max - 3).trimEnd()}...`;
+}
 
 function senderName(from: string): string {
   const name = from.replace(/<[^>]*>/, "").replace(/"/g, "").trim();
@@ -187,12 +195,18 @@ export function toNtfyMessage(
     topic,
     title: (email.subject.trim() || "(no subject)").slice(0, 200),
     message: fitBytes(
-      `${verdict.summary.trim()}\n\n——— From ${senderName(email.from)} ———\n${body}`,
+      `${clip(verdict.summary.trim(), SUMMARY_CHARS)}\n\n——— From ${senderName(email.from)} ———\n${body}`,
       NTFY_MESSAGE_BYTES,
     ),
     priority: verdict.urgent ? 5 : 3,
     tags: [verdict.urgent ? "rotating_light" : "envelope"],
-    click: `https://mail.google.com/mail/${account}#all/${email.threadId}`,
+    actions: [
+      {
+        action: "view",
+        label: "Open in Gmail",
+        url: `https://mail.google.com/mail/${account}#all/${email.threadId}`,
+      },
+    ],
   };
 }
 
@@ -267,10 +281,19 @@ async function gmailAccess(accountKey: string): Promise<{ token: string; email: 
     expiryDate: typeof creds?.expiryDate === "number" ? creds.expiryDate : undefined,
   });
   if (!resolved.accessToken) throw new Error("Gmail alerts could not get an access token.");
-  return {
-    token: resolved.accessToken,
-    email: typeof creds?.email === "string" ? creds.email : null,
-  };
+  const token = resolved.accessToken;
+  // The Gmail link needs the address so it opens the right account; older
+  // connections don't store it, so ask Gmail.
+  const email =
+    typeof creds?.email === "string"
+      ? creds.email
+      : ((
+          await gmailApi<{ emailAddress?: string }>(
+            token,
+            "https://gmail.googleapis.com/gmail/v1/users/me/profile",
+          )
+        ).emailAddress ?? null);
+  return { token, email };
 }
 
 export interface AlertRun {

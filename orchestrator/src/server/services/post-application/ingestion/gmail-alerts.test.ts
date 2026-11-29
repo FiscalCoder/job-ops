@@ -121,8 +121,15 @@ describe("pure helpers", () => {
         "Jane asks for a call on Thursday. Reply with a time today.\n\n——— From Jane Doe ———\nHi,\n\nAre you free Thursday?",
       priority: 5,
       tags: ["rotating_light"],
-      click: "https://mail.google.com/mail/?authuser=me%40gmail.com#all/t1",
+      actions: [
+        {
+          action: "view",
+          label: "Open in Gmail",
+          url: "https://mail.google.com/mail/?authuser=me%40gmail.com#all/t1",
+        },
+      ],
     });
+    expect(urgent).not.toHaveProperty("click");
     const normal = toNtfyMessage(
       { ...email, subject: "  ", body: "y".repeat(10_000) },
       { index: 1, urgent: false, summary: "s" },
@@ -131,7 +138,14 @@ describe("pure helpers", () => {
     );
     expect(normal.priority).toBe(3);
     expect(normal.title).toBe("(no subject)");
-    expect(normal.click).toBe("https://mail.google.com/mail/#all/t1");
+    const wordy = toNtfyMessage(
+      email,
+      { index: 1, urgent: false, summary: "z".repeat(500) },
+      "gmail-x",
+      null,
+    );
+    expect(wordy.message.split("\n")[0]).toBe(`${"z".repeat(217)}...`);
+    expect(normal.actions[0].url).toBe("https://mail.google.com/mail/#all/t1");
     expect(new TextEncoder().encode(normal.message).length).toBeLessThanOrEqual(3_900);
   });
 });
@@ -192,7 +206,11 @@ describe("runGmailAlerts", () => {
       topic: "gmail-bharghav",
       title: "Subject 2",
       priority: 5,
-      click: "https://mail.google.com/mail/?authuser=me%40gmail.com#all/thread-2",
+      actions: [
+        {
+          url: "https://mail.google.com/mail/?authuser=me%40gmail.com#all/thread-2",
+        },
+      ],
     });
     expect(settingsStore.get("gmailAlertsCheckedAt")).toBe(String(startedAt));
   });
