@@ -1,7 +1,7 @@
 /**
  * Fork-only: syncs every connected Gmail account on a timer so the tracking
- * inbox stays current without pressing "Sync". Each user can switch their own
- * sync off in Settings → Automatic runs.
+ * inbox stays current without pressing "Sync", then sends phone alerts for the
+ * users who turned them on. Each user switches both in Settings → Automatic runs.
  */
 
 import { logger } from "@infra/logger";
@@ -12,6 +12,7 @@ import { db, schema } from "@server/db/index";
 import { isAutomationEnabled } from "@server/services/automation/automation-settings";
 import { and, eq, ne } from "drizzle-orm";
 import { executePostApplicationProviderAction } from "../providers/service";
+import { runGmailAlerts } from "./gmail-alerts";
 
 const { postApplicationIntegrations } = schema;
 
@@ -41,37 +42,50 @@ async function listGmailAccounts(): Promise<GmailAccountScope[]> {
     );
 }
 
+async function inScope(
+  account: GmailAccountScope,
+  failure: string,
+  work: () => Promise<unknown>,
+): Promise<void> {
+  try {
+    await runWithRequestContext(
+      { tenantId: account.tenantId, userId: account.userId ?? undefined },
+      work,
+    );
+  } catch (error) {
+    logger.warn(failure, {
+      tenantId: account.tenantId,
+      accountKey: account.accountKey,
+      error: sanitizeUnknown(error),
+    });
+  }
+}
+
 /**
- * Sync each account in its own tenant/user scope; one failure doesn't stop the
- * rest. Accounts whose owner switched the sync off are skipped.
+ * Sync each account in its own tenant/user scope, then send its phone alerts;
+ * one failure doesn't stop the rest. Accounts whose owner switched the sync
+ * off skip the sync (alerts check their own switch).
  */
 export async function syncGmailAccounts(
   accounts: readonly GmailAccountScope[],
   isEnabled: () => Promise<boolean> = () =>
     isAutomationEnabled("gmailAutoSync"),
+  sendAlerts: (accountKey: string) => Promise<unknown> = runGmailAlerts,
 ): Promise<void> {
   for (const account of accounts) {
-    try {
-      await runWithRequestContext(
-        { tenantId: account.tenantId, userId: account.userId ?? undefined },
-        async () => {
-          if (!(await isEnabled())) return;
-          await executePostApplicationProviderAction({
-            provider: "gmail",
-            action: "sync",
-            accountKey: account.accountKey,
-            syncPayload: { searchDays: AUTO_SYNC_SEARCH_DAYS },
-            initiatedBy: null,
-          });
-        },
-      );
-    } catch (error) {
-      logger.warn("Scheduled Gmail sync failed", {
-        tenantId: account.tenantId,
+    await inScope(account, "Scheduled Gmail sync failed", async () => {
+      if (!(await isEnabled())) return;
+      await executePostApplicationProviderAction({
+        provider: "gmail",
+        action: "sync",
         accountKey: account.accountKey,
-        error: sanitizeUnknown(error),
+        syncPayload: { searchDays: AUTO_SYNC_SEARCH_DAYS },
+        initiatedBy: null,
       });
-    }
+    });
+    await inScope(account, "Gmail alerts failed", () =>
+      sendAlerts(account.accountKey),
+    );
   }
 }
 

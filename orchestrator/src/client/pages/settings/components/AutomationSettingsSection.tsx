@@ -1,6 +1,7 @@
 import {
   type AutomationStatus,
   type AutomationUpdate,
+  checkGmailAlertsNow,
   getAutomationStatus,
   updateAutomation,
 } from "@client/api/automation";
@@ -8,11 +9,15 @@ import { SettingsSectionFrame } from "@client/pages/settings/components/Settings
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import {
   dailySearchBlocker,
+  describeAlertRun,
   describeDailySearch,
+  describeGmailAlerts,
   describeGmailSync,
+  gmailAlertsBlocker,
   gmailSyncBlocker,
 } from "./automation-copy";
 
@@ -86,8 +91,19 @@ export const AutomationSettingsSection: React.FC<
     },
   });
 
+  const checkNow = useMutation({
+    mutationFn: checkGmailAlertsNow,
+    onSuccess: (run) => toast.success(describeAlertRun(run)),
+    onError: (error: unknown) => {
+      toast.error(
+        error instanceof Error ? error.message : "Couldn't check Gmail now.",
+      );
+    },
+  });
+
   const status = query.data;
   const busy = query.isLoading || mutation.isPending;
+  const alertsBlocker = status ? gmailAlertsBlocker(status.gmailAlerts) : null;
 
   return (
     <SettingsSectionFrame
@@ -121,6 +137,26 @@ export const AutomationSettingsSection: React.FC<
             disabled={busy || status.gmailAutoSync.everyMinutes === null}
             onChange={(value) => mutation.mutate({ gmailAutoSync: value })}
           />
+          <AutomationRow
+            id="automation-gmail-alerts"
+            label="Phone alerts for important emails"
+            description={describeGmailAlerts(status.gmailAlerts)}
+            blocker={alertsBlocker}
+            checked={status.gmailAlerts.enabled}
+            disabled={busy || alertsBlocker !== null}
+            onChange={(value) => mutation.mutate({ gmailAlerts: value })}
+          />
+          {status.gmailAlerts.enabled && !alertsBlocker ? (
+            <Button
+              variant="outline"
+              size="sm"
+              className="ml-12"
+              disabled={checkNow.isPending}
+              onClick={() => checkNow.mutate()}
+            >
+              {checkNow.isPending ? "Checking Gmail…" : "Check now"}
+            </Button>
+          ) : null}
           <p className="text-xs text-muted-foreground">
             These only stop the scheduled runs. You can still start a search
             or a Gmail sync yourself at any time.

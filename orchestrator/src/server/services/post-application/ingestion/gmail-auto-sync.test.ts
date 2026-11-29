@@ -24,6 +24,7 @@ describe("syncGmailAccounts", () => {
         { tenantId: "t2", userId: null, accountKey: "work" },
       ],
       async () => true,
+      async () => undefined,
     );
 
     expect(scopes).toEqual([
@@ -53,10 +54,33 @@ describe("syncGmailAccounts", () => {
         checked.push(tenantId);
         return tenantId === "on";
       },
+      async () => undefined,
     );
     expect(checked).toEqual(["on", "off"]);
     expect(execute).toHaveBeenCalledTimes(1);
   });
+});
+
+it("sends each account's alerts in its own scope, even after a failed or skipped sync", async () => {
+  execute.mockReset();
+  execute.mockRejectedValueOnce(new Error("invalid_grant"));
+  const alerted: unknown[] = [];
+  await syncGmailAccounts(
+    [
+      { tenantId: "t1", userId: "u1", accountKey: "default" },
+      { tenantId: "t2", userId: "u2", accountKey: "work" },
+    ],
+    async () => getRequestContext()?.tenantId === "t1",
+    async (accountKey) => {
+      alerted.push([getRequestContext()?.userId, accountKey]);
+      if (accountKey === "default") throw new Error("ntfy down");
+    },
+  );
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect(alerted).toEqual([
+    ["u1", "default"],
+    ["u2", "work"],
+  ]);
 });
 
 describe("getGmailAutoSyncMinutes", () => {

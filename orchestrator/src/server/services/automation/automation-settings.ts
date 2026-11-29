@@ -1,8 +1,8 @@
 /**
  * Fork-only: per-user on/off switches for the scheduled jobs (the daily
- * search and the Gmail sync). Stored as plain rows in `settings` under keys
- * the settings registry doesn't know, so upstream settings code never sees
- * them. No row means on, which keeps every existing account running.
+ * search, the Gmail sync and Gmail phone alerts). Stored as plain rows in
+ * `settings` under keys the settings registry doesn't know, so upstream
+ * settings code never sees them.
  */
 
 import { db, schema } from "@server/db/index";
@@ -17,56 +17,51 @@ const { settings } = schema;
 export const AUTOMATION_SETTING_KEYS = {
   dailySearch: "dailySearchEnabled",
   gmailAutoSync: "gmailAutoSyncEnabled",
+  gmailAlerts: "gmailAlertsEnabled",
 } as const;
 
 export type AutomationKind = keyof typeof AUTOMATION_SETTING_KEYS;
 export type AutomationSwitches = Record<AutomationKind, boolean>;
 
+// With no row: the daily search and sync keep every existing account running;
+// phone alerts are opt-in.
+const ON_WITHOUT_ROW: AutomationSwitches = {
+  dailySearch: true,
+  gmailAutoSync: true,
+  gmailAlerts: false,
+};
+
 const OFF = "0";
 const ON = "1";
 
-function keyFilter(kind: AutomationKind) {
-  return and(
-    privateDataScopeFilter(settings),
-    eq(settings.key, AUTOMATION_SETTING_KEYS[kind]),
-  );
+function keyFilter(key: string) {
+  return and(privateDataScopeFilter(settings), eq(settings.key, key));
 }
 
-/** Whether the signed-in (or scheduled-for) user has this job switched on. */
-export async function isAutomationEnabled(
-  kind: AutomationKind,
-): Promise<boolean> {
+/** A fork-only setting of the signed-in (or scheduled-for) user, or null. */
+export async function readPrivateSetting(key: string): Promise<string | null> {
   const [row] = await db
     .select({ value: settings.value })
     .from(settings)
-    .where(keyFilter(kind));
-  return row?.value !== OFF;
+    .where(keyFilter(key));
+  return row ? row.value : null;
 }
 
-export async function getAutomationSwitches(): Promise<AutomationSwitches> {
-  const [dailySearch, gmailAutoSync] = await Promise.all([
-    isAutomationEnabled("dailySearch"),
-    isAutomationEnabled("gmailAutoSync"),
-  ]);
-  return { dailySearch, gmailAutoSync };
-}
-
-export async function setAutomationEnabled(
-  kind: AutomationKind,
-  enabled: boolean,
+export async function writePrivateSetting(
+  key: string,
+  value: string,
 ): Promise<void> {
-  const value = enabled ? ON : OFF;
   const now = new Date().toISOString();
   const [existing] = await db
     .select({ key: settings.key })
     .from(settings)
-    .where(keyFilter(kind));
+    .where(keyFilter(key));
 
   if (existing) {
     await db
       .update(settings)
       .set({ value, updatedAt: now })
-      .where(keyFilter(kind));
+      .where(keyFilter(key));
     return;
   }
 
@@ -74,9 +69,33 @@ export async function setAutomationEnabled(
   await db.insert(settings).values({
     tenantId: scope.tenantId,
     userId: scope.userId,
-    key: AUTOMATION_SETTING_KEYS[kind],
+    key,
     value,
     createdAt: now,
     updatedAt: now,
   });
+}
+
+/** Whether the signed-in (or scheduled-for) user has this job switched on. */
+export async function isAutomationEnabled(
+  kind: AutomationKind,
+): Promise<boolean> {
+  const value = await readPrivateSetting(AUTOMATION_SETTING_KEYS[kind]);
+  return value === null ? ON_WITHOUT_ROW[kind] : value !== OFF;
+}
+
+export async function getAutomationSwitches(): Promise<AutomationSwitches> {
+  const [dailySearch, gmailAutoSync, gmailAlerts] = await Promise.all([
+    isAutomationEnabled("dailySearch"),
+    isAutomationEnabled("gmailAutoSync"),
+    isAutomationEnabled("gmailAlerts"),
+  ]);
+  return { dailySearch, gmailAutoSync, gmailAlerts };
+}
+
+export async function setAutomationEnabled(
+  kind: AutomationKind,
+  enabled: boolean,
+): Promise<void> {
+  await writePrivateSetting(AUTOMATION_SETTING_KEYS[kind], enabled ? ON : OFF);
 }

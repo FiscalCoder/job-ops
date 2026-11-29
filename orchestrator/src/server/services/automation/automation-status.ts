@@ -1,10 +1,14 @@
 /**
  * Fork-only: what the Settings → Automatic runs card shows for the signed-in
- * user: their two switches plus what the server is set up to run.
+ * user: their switches plus what the server is set up to run.
  */
 
 import { db, schema } from "@server/db/index";
 import { getDailySearchConfig } from "@server/services/daily-search/scheduler";
+import {
+  currentAlertTopic,
+  getNtfyConfig,
+} from "@server/services/post-application/ingestion/gmail-alerts";
 import { getGmailAutoSyncMinutes } from "@server/services/post-application/ingestion/gmail-auto-sync";
 import { privateDataScopeFilter } from "@server/tenancy/private-scope";
 import { and, eq, ne } from "drizzle-orm";
@@ -29,6 +33,14 @@ export interface AutomationStatus {
     /** Whether this user has Gmail connected. */
     connected: boolean;
   };
+  gmailAlerts: {
+    enabled: boolean;
+    /** The ntfy server alerts go to; null when the server can't send them (no ntfy, or the hourly Gmail timer is off). */
+    serverUrl: string | null;
+    /** The ntfy topic to subscribe to in the phone app. */
+    topic: string;
+    connected: boolean;
+  };
 }
 
 async function hasSavedSearch(name: string): Promise<boolean> {
@@ -45,7 +57,8 @@ async function hasSavedSearch(name: string): Promise<boolean> {
   return Boolean(row);
 }
 
-async function hasGmailConnected(): Promise<boolean> {
+/** The signed-in user's connected Gmail account key, or null. */
+export async function connectedGmailAccountKey(): Promise<string | null> {
   const [row] = await db
     .select({ accountKey: postApplicationIntegrations.accountKey })
     .from(postApplicationIntegrations)
@@ -57,16 +70,18 @@ async function hasGmailConnected(): Promise<boolean> {
       ),
     )
     .limit(1);
-  return Boolean(row);
+  return row?.accountKey ?? null;
 }
 
 export async function getAutomationStatus(): Promise<AutomationStatus> {
   const { presetName, hours } = getDailySearchConfig();
-  const [switches, hasPreset, connected] = await Promise.all([
+  const [switches, hasPreset, gmailAccountKey, topic] = await Promise.all([
     getAutomationSwitches(),
     presetName ? hasSavedSearch(presetName) : Promise.resolve(false),
-    hasGmailConnected(),
+    connectedGmailAccountKey(),
+    currentAlertTopic(),
   ]);
+  const connected = gmailAccountKey !== null;
   return {
     dailySearch: {
       enabled: switches.dailySearch,
@@ -77,6 +92,12 @@ export async function getAutomationStatus(): Promise<AutomationStatus> {
     gmailAutoSync: {
       enabled: switches.gmailAutoSync,
       everyMinutes: getGmailAutoSyncMinutes(),
+      connected,
+    },
+    gmailAlerts: {
+      enabled: switches.gmailAlerts,
+      serverUrl: getGmailAutoSyncMinutes() === null ? null : (getNtfyConfig()?.url ?? null),
+      topic,
       connected,
     },
   };

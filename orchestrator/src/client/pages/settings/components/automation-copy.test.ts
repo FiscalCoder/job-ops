@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   dailySearchBlocker,
+  describeAlertRun,
   describeDailySearch,
+  describeGmailAlerts,
   describeGmailSync,
   formatRunTimes,
+  gmailAlertsBlocker,
   gmailSyncBlocker,
 } from "./automation-copy";
 
@@ -53,6 +56,40 @@ describe("descriptions", () => {
     expect(describeGmailSync(gmail)).toMatch(/every hour/);
     expect(describeGmailSync({ ...gmail, everyMinutes: 15 })).toMatch(
       /every 15 minutes/,
+    );
+  });
+});
+
+describe("Gmail alerts", () => {
+  const alerts = {
+    enabled: true,
+    serverUrl: "https://ntfy.hueint.com",
+    topic: "gmail-bharghav",
+    connected: true,
+  };
+
+  it("tells the user where to subscribe, or why alerts can't run", () => {
+    expect(gmailAlertsBlocker(alerts)).toBeNull();
+    expect(gmailAlertsBlocker({ ...alerts, serverUrl: null })).toMatch(
+      /isn't set up/,
+    );
+    expect(gmailAlertsBlocker({ ...alerts, connected: false })).toMatch(
+      /Connect Gmail/,
+    );
+    expect(describeGmailAlerts(alerts)).toMatch(
+      /https:\/\/ntfy\.hueint\.com and subscribe to "gmail-bharghav"/,
+    );
+  });
+
+  it("summarises a manual check", () => {
+    expect(describeAlertRun({ emails: 0, alerts: 0 })).toBe(
+      "No new emails since the last check.",
+    );
+    expect(describeAlertRun({ emails: 1, alerts: 1 })).toBe(
+      "Checked 1 new email, sent 1 alert to your phone.",
+    );
+    expect(describeAlertRun({ emails: 7, alerts: 2 })).toBe(
+      "Checked 7 new emails, sent 2 alerts to your phone.",
     );
   });
 });

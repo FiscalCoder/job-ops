@@ -1,14 +1,19 @@
-import { badRequest } from "@infra/errors";
+import { badRequest, conflict } from "@infra/errors";
 import { asyncRoute, fail, ok } from "@infra/http";
 import { isDemoMode, sendDemoBlocked } from "@server/config/demo";
 import { setAutomationEnabled } from "@server/services/automation/automation-settings";
-import { getAutomationStatus } from "@server/services/automation/automation-status";
+import {
+  connectedGmailAccountKey,
+  getAutomationStatus,
+} from "@server/services/automation/automation-status";
+import { runGmailAlerts } from "@server/services/post-application/ingestion/gmail-alerts";
 import { type Request, type Response, Router } from "express";
 import { z } from "zod";
 
 /**
  * Fork: each signed-in user switches their own scheduled jobs (daily search,
- * Gmail sync) on or off. Acts only on the caller's own settings.
+ * Gmail sync, Gmail phone alerts) on or off. Acts only on the caller's own
+ * settings and Gmail.
  */
 export const automationRouter = Router();
 
@@ -16,12 +21,12 @@ const updateSchema = z
   .object({
     dailySearch: z.boolean().optional(),
     gmailAutoSync: z.boolean().optional(),
+    gmailAlerts: z.boolean().optional(),
   })
   .strict()
-  .refine(
-    (body) => body.dailySearch !== undefined || body.gmailAutoSync !== undefined,
-    { message: "Nothing to change" },
-  );
+  .refine((body) => Object.values(body).some((value) => value !== undefined), {
+    message: "Nothing to change",
+  });
 
 automationRouter.get(
   "/",
@@ -44,13 +49,43 @@ automationRouter.patch(
       fail(res, badRequest(parsed.error.issues[0]?.message ?? "Invalid body"));
       return;
     }
-    const { dailySearch, gmailAutoSync } = parsed.data;
+    const { dailySearch, gmailAutoSync, gmailAlerts } = parsed.data;
     if (dailySearch !== undefined) {
       await setAutomationEnabled("dailySearch", dailySearch);
     }
     if (gmailAutoSync !== undefined) {
       await setAutomationEnabled("gmailAutoSync", gmailAutoSync);
     }
+    if (gmailAlerts !== undefined) {
+      await setAutomationEnabled("gmailAlerts", gmailAlerts);
+    }
     ok(res, await getAutomationStatus());
+  }),
+);
+
+/** Run the caller's Gmail alert check now instead of waiting for the hour. */
+automationRouter.post(
+  "/gmail-alerts/check",
+  asyncRoute(async (_req: Request, res: Response) => {
+    if (isDemoMode()) {
+      sendDemoBlocked(res, "Gmail alerts don't run in the demo.", {
+        route: "POST /api/automation/gmail-alerts/check",
+      });
+      return;
+    }
+    const accountKey = await connectedGmailAccountKey();
+    if (!accountKey) {
+      fail(res, conflict("Connect Gmail in the Tracking Inbox first."));
+      return;
+    }
+    const run = await runGmailAlerts(accountKey);
+    if (!run) {
+      fail(
+        res,
+        conflict("Gmail alerts are off, or the server has no ntfy set up."),
+      );
+      return;
+    }
+    ok(res, run);
   }),
 );

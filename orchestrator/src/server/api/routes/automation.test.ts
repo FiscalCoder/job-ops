@@ -14,6 +14,8 @@ describe.sequential("/api/automation", () => {
         DAILY_SEARCH_PRESET: "Daily",
         DAILY_SEARCH_HOURS: "21,3",
         GMAIL_AUTO_SYNC_MINUTES: "60",
+        NTFY_URL: "https://ntfy.example.com/",
+        NTFY_TOKEN: "tk_test",
       },
     }));
   });
@@ -63,7 +65,7 @@ describe.sequential("/api/automation", () => {
     expect(res.status).toBe(201);
   }
 
-  it("starts with both jobs on and reports what the server runs", async () => {
+  it("starts with the search and sync on, alerts off, and reports what the server runs", async () => {
     expect(await getStatus()).toEqual({
       dailySearch: {
         enabled: true,
@@ -72,6 +74,12 @@ describe.sequential("/api/automation", () => {
         hoursUtc: [3, 21],
       },
       gmailAutoSync: { enabled: true, everyMinutes: 60, connected: false },
+      gmailAlerts: {
+        enabled: false,
+        serverUrl: "https://ntfy.example.com",
+        topic: expect.stringMatching(/^gmail-[a-z0-9_-]+$/),
+        connected: false,
+      },
     });
 
     await createSavedSearch("Daily");
@@ -88,10 +96,20 @@ describe.sequential("/api/automation", () => {
 
     await patch({ gmailAutoSync: false });
     await patch({ dailySearch: true });
+    await patch({ gmailAlerts: true });
     expect(await getStatus()).toMatchObject({
       dailySearch: { enabled: true },
       gmailAutoSync: { enabled: false },
+      gmailAlerts: { enabled: true },
     });
+  });
+
+  it("refuses a Gmail alert check without a connected Gmail", async () => {
+    await patch({ gmailAlerts: true });
+    const res = await fetch(`${baseUrl}/api/automation/gmail-alerts/check`, {
+      method: "POST",
+    });
+    expect(res.status).toBe(409);
   });
 
   it("keeps the daily search from starting for an owner who switched it off", async () => {
@@ -110,6 +128,7 @@ describe.sequential("/api/automation", () => {
     {},
     { dailySearch: "no" },
     { dailySearch: true, cron: true },
+    { gmailAlerts: "yes" },
   ])("rejects %j", async (body) => {
     const res = await patch(body);
     expect(res.status).toBe(400);
