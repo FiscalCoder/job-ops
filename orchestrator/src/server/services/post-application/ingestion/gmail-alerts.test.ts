@@ -110,26 +110,27 @@ describe("pure helpers", () => {
   it("turns a verdict into an ntfy message that opens the thread in Gmail", () => {
     const urgent = toNtfyMessage(
       email,
-      { index: 1, urgent: true, headline: "wants a call Thursday", reason: "Reply with a time today." },
+      { index: 1, urgent: true, summary: "Jane asks for a call on Thursday. Reply with a time today." },
       "gmail-bharghav",
       "me@gmail.com",
     );
     expect(urgent).toEqual({
       topic: "gmail-bharghav",
-      title: "Jane Doe: wants a call Thursday",
-      message: "**Reply with a time today.**\n\nSubject: Quick chat?\n\nHi,\n\nAre you free Thursday?",
+      title: "Quick chat?",
+      message:
+        "Jane asks for a call on Thursday. Reply with a time today.\n\n——— From Jane Doe ———\nHi,\n\nAre you free Thursday?",
       priority: 5,
       tags: ["rotating_light"],
       click: "https://mail.google.com/mail/?authuser=me%40gmail.com#all/t1",
-      markdown: true,
     });
     const normal = toNtfyMessage(
-      { ...email, body: "y".repeat(10_000) },
-      { index: 1, urgent: false, headline: "h", reason: "r" },
+      { ...email, subject: "  ", body: "y".repeat(10_000) },
+      { index: 1, urgent: false, summary: "s" },
       "gmail-x",
       null,
     );
     expect(normal.priority).toBe(3);
+    expect(normal.title).toBe("(no subject)");
     expect(normal.click).toBe("https://mail.google.com/mail/#all/t1");
     expect(new TextEncoder().encode(normal.message).length).toBeLessThanOrEqual(3_900);
   });
@@ -170,8 +171,8 @@ describe("runGmailAlerts", () => {
       success: true,
       data: {
         alerts: [
-          { index: 2, urgent: true, headline: "interview slot", reason: "Pick a slot by Friday." },
-          { index: 9, urgent: false, headline: "bogus", reason: "out of range" },
+          { index: 2, urgent: true, summary: "Interview slots are open. Pick one by Friday." },
+          { index: 9, urgent: false, summary: "out of range" },
         ],
       },
     });
@@ -189,7 +190,7 @@ describe("runGmailAlerts", () => {
     expect(init.headers.Authorization).toBe("Bearer tk_test");
     expect(JSON.parse(init.body)).toMatchObject({
       topic: "gmail-bharghav",
-      title: "Recruiter 2: interview slot",
+      title: "Subject 2",
       priority: 5,
       click: "https://mail.google.com/mail/?authuser=me%40gmail.com#all/thread-2",
     });
@@ -207,7 +208,7 @@ describe("runGmailAlerts", () => {
     gmailApi.mockResolvedValue({ messages: [{ id: "1" }] });
     callJson.mockResolvedValue({
       success: true,
-      data: { alerts: [{ index: 1, urgent: false, headline: "h", reason: "r" }] },
+      data: { alerts: [{ index: 1, urgent: false, summary: "s" }] },
     });
     fetchMock.mockResolvedValue(new Response("forbidden", { status: 403 }));
 

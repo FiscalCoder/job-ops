@@ -56,8 +56,7 @@ export interface AlertEmail {
 export interface EmailVerdict {
   index: number;
   urgent: boolean;
-  headline: string;
-  reason: string;
+  summary: string;
 }
 
 export interface NtfyMessage {
@@ -67,7 +66,6 @@ export interface NtfyMessage {
   priority: number;
   tags: string[];
   click: string;
-  markdown: boolean;
 }
 
 export function getNtfyConfig(env: NodeJS.ProcessEnv = process.env): NtfyConfig | null {
@@ -138,7 +136,7 @@ DO NOT NOTIFY:
 - OTPs, login or verification codes, sign-in links, password resets (they asked for those themselves)
 When unsure whether a real person needs a reply, notify.
 
-For each email to notify, return its number, urgent (true when there is a deadline within about 2 days, an interview to schedule, or someone waiting on a reply about a job), a headline of at most 8 words saying what they want, and one sentence saying what to do and by when. Leave out emails that don't need notifying.
+For each email to notify, return its number, urgent (true when there is a deadline within about 2 days, an interview to schedule, or someone waiting on a reply about a job), and a summary of at most 2 short sentences: what the email says, then what the owner needs to do and by when. Plain text, no markdown. Leave out emails that don't need notifying.
 
 ${listed}`;
 }
@@ -155,10 +153,12 @@ const VERDICT_SCHEMA: JsonSchemaDefinition = {
           properties: {
             index: { type: "integer", description: "1-based email number." },
             urgent: { type: "boolean" },
-            headline: { type: "string" },
-            reason: { type: "string" },
+            summary: {
+              type: "string",
+              description: "At most 2 short sentences: what it says, then what to do and by when.",
+            },
           },
-          required: ["index", "urgent", "headline", "reason"],
+          required: ["index", "urgent", "summary"],
           additionalProperties: false,
         },
       },
@@ -181,17 +181,18 @@ export function toNtfyMessage(
 ): NtfyMessage {
   const body = email.body.replace(/\n{3,}/g, "\n\n").trim();
   const account = accountEmail ? `?authuser=${encodeURIComponent(accountEmail)}` : "";
+  // Collapsed, the phone shows the subject and the summary; expanding the
+  // notification (or opening it in the ntfy app) shows the email below it.
   return {
     topic,
-    title: `${senderName(email.from)}: ${verdict.headline}`.slice(0, 200),
+    title: (email.subject.trim() || "(no subject)").slice(0, 200),
     message: fitBytes(
-      `**${verdict.reason}**\n\nSubject: ${email.subject}\n\n${body}`,
+      `${verdict.summary.trim()}\n\n——— From ${senderName(email.from)} ———\n${body}`,
       NTFY_MESSAGE_BYTES,
     ),
     priority: verdict.urgent ? 5 : 3,
     tags: [verdict.urgent ? "rotating_light" : "envelope"],
     click: `https://mail.google.com/mail/${account}#all/${email.threadId}`,
-    markdown: true,
   };
 }
 
