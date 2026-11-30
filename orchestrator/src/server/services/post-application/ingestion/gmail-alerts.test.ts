@@ -55,7 +55,6 @@ import {
   alertTopicFor,
   buildAlertQuery,
   buildPrompt,
-  fitBytes,
   getNtfyConfig,
   runGmailAlerts,
   toNtfyMessage,
@@ -72,7 +71,9 @@ const email = {
 
 describe("pure helpers", () => {
   it("needs both the ntfy URL and token", () => {
-    expect(getNtfyConfig({ NTFY_URL: "https://n.example/", NTFY_TOKEN: "tk" })).toEqual({
+    expect(
+      getNtfyConfig({ NTFY_URL: "https://n.example/", NTFY_TOKEN: "tk" }),
+    ).toEqual({
       url: "https://n.example",
       token: "tk",
     });
@@ -91,13 +92,6 @@ describe("pure helpers", () => {
     );
   });
 
-  it("cuts by UTF-8 bytes without breaking a character", () => {
-    expect(fitBytes("short", 100)).toBe("short");
-    const cut = fitBytes("é".repeat(100), 51);
-    expect(new TextEncoder().encode(cut).length).toBeLessThanOrEqual(51);
-    expect(cut).toMatch(/^é+\.\.\.$/);
-  });
-
   it("gives the model whole emails, sharing a budget only across big batches", () => {
     const long = { ...email, body: "x".repeat(30_000) };
     expect(buildPrompt([long])).toContain("x".repeat(20_000));
@@ -107,34 +101,36 @@ describe("pure helpers", () => {
     expect(tenLong).not.toContain("x".repeat(15_001));
   });
 
-  it("turns a verdict into an ntfy message that opens the thread in Gmail", () => {
+  it("sends only the subject, the summary and the sender, with a Gmail app button", () => {
     const urgent = toNtfyMessage(
       email,
-      { index: 1, urgent: true, summary: "Jane asks for a call on Thursday. Reply with a time today." },
+      {
+        index: 1,
+        urgent: true,
+        summary: "Jane asks for a call on Thursday. Reply with a time today.",
+      },
       "gmail-bharghav",
-      "me@gmail.com",
     );
     expect(urgent).toEqual({
       topic: "gmail-bharghav",
       title: "Quick chat?",
       message:
-        "Jane asks for a call on Thursday. Reply with a time today.\n\n——— From Jane Doe ———\nHi,\n\nAre you free Thursday?",
+        "Jane asks for a call on Thursday. Reply with a time today.\n— Jane Doe",
       priority: 5,
       tags: ["rotating_light"],
       actions: [
         {
           action: "view",
-          label: "Open in Gmail",
-          url: "https://mail.google.com/mail/?authuser=me%40gmail.com#all/t1",
+          label: "Open Gmail",
+          url: "market://launch?id=com.google.android.gm",
         },
       ],
     });
     expect(urgent).not.toHaveProperty("click");
     const normal = toNtfyMessage(
-      { ...email, subject: "  ", body: "y".repeat(10_000) },
+      { ...email, subject: "  " },
       { index: 1, urgent: false, summary: "s" },
       "gmail-x",
-      null,
     );
     expect(normal.priority).toBe(3);
     expect(normal.title).toBe("(no subject)");
@@ -142,11 +138,8 @@ describe("pure helpers", () => {
       email,
       { index: 1, urgent: false, summary: "z".repeat(500) },
       "gmail-x",
-      null,
     );
     expect(wordy.message.split("\n")[0]).toBe(`${"z".repeat(217)}...`);
-    expect(normal.actions[0].url).toBe("https://mail.google.com/mail/#all/t1");
-    expect(new TextEncoder().encode(normal.message).length).toBeLessThanOrEqual(3_900);
   });
 });
 
@@ -185,19 +178,28 @@ describe("runGmailAlerts", () => {
       success: true,
       data: {
         alerts: [
-          { index: 2, urgent: true, summary: "Interview slots are open. Pick one by Friday." },
+          {
+            index: 2,
+            urgent: true,
+            summary: "Interview slots are open. Pick one by Friday.",
+          },
           { index: 9, urgent: false, summary: "out of range" },
         ],
       },
     });
 
-    expect(await runGmailAlerts("default", now)).toEqual({ emails: 2, alerts: 1 });
+    expect(await runGmailAlerts("default", now)).toEqual({
+      emails: 2,
+      alerts: 1,
+    });
 
     const startedAt = 1_800_000_000;
     expect(decodeURIComponent(gmailApi.mock.calls[0][1])).toContain(
       `after:${startedAt - 86_400}`,
     );
-    expect(callJson.mock.calls[0][0].messages[0].content).toContain("Body of 2");
+    expect(callJson.mock.calls[0][0].messages[0].content).toContain(
+      "Body of 2",
+    );
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("https://ntfy.example.com");
@@ -206,18 +208,17 @@ describe("runGmailAlerts", () => {
       topic: "gmail-bharghav",
       title: "Subject 2",
       priority: 5,
-      actions: [
-        {
-          url: "https://mail.google.com/mail/?authuser=me%40gmail.com#all/thread-2",
-        },
-      ],
+      message: "Interview slots are open. Pick one by Friday.\n— Recruiter 2",
     });
     expect(settingsStore.get("gmailAlertsCheckedAt")).toBe(String(startedAt));
   });
 
   it("skips the model when nothing is new", async () => {
     gmailApi.mockResolvedValue({});
-    expect(await runGmailAlerts("default", now)).toEqual({ emails: 0, alerts: 0 });
+    expect(await runGmailAlerts("default", now)).toEqual({
+      emails: 0,
+      alerts: 0,
+    });
     expect(callJson).not.toHaveBeenCalled();
   });
 
@@ -230,8 +231,12 @@ describe("runGmailAlerts", () => {
     });
     fetchMock.mockResolvedValue(new Response("forbidden", { status: 403 }));
 
-    await expect(runGmailAlerts("default", now)).rejects.toThrow(/ntfy rejected the alert \(403\)/);
-    expect(decodeURIComponent(gmailApi.mock.calls[0][1])).toContain("after:1799990000");
+    await expect(runGmailAlerts("default", now)).rejects.toThrow(
+      /ntfy rejected the alert \(403\)/,
+    );
+    expect(decodeURIComponent(gmailApi.mock.calls[0][1])).toContain(
+      "after:1799990000",
+    );
     expect(settingsStore.get("gmailAlertsCheckedAt")).toBe("1799990000");
   });
 });

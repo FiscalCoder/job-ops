@@ -23,9 +23,9 @@ import { eq } from "drizzle-orm";
 import {
   extractBodyText,
   type GmailHeader,
-  gmailApi,
   getMessageFull,
   getMessageMetadata,
+  gmailApi,
   resolveGmailAccessToken,
 } from "./gmail-api";
 
@@ -36,10 +36,12 @@ const FIRST_LOOKBACK_SECONDS = 24 * 60 * 60;
 // long reply chains get cut, and quoted history sits at the bottom.
 const EMAIL_CHAR_LIMIT = 20_000;
 const BATCH_CHAR_LIMIT = 150_000;
-// ntfy's default message limit is 4 KB; the full email is one tap away in Gmail.
-const NTFY_MESSAGE_BYTES = 3_900;
 // Two short lines on a phone; the model is asked for less, this is the backstop.
 const SUMMARY_CHARS = 220;
+// Gmail has no link to one email in its app; through the Play Store this opens
+// the Gmail app on Android (the user's phone), where the email is on top.
+// shortcut: Android only; an iPhone needs googlegmail:// if someone on iOS turns alerts on.
+const GMAIL_APP_URL = "market://launch?id=com.google.android.gm";
 
 export interface NtfyConfig {
   url: string;
@@ -72,7 +74,9 @@ export interface NtfyMessage {
   actions: Array<{ action: "view"; label: string; url: string }>;
 }
 
-export function getNtfyConfig(env: NodeJS.ProcessEnv = process.env): NtfyConfig | null {
+export function getNtfyConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): NtfyConfig | null {
   const url = env.NTFY_URL?.trim().replace(/\/+$/, "");
   const token = env.NTFY_TOKEN?.trim();
   return url && token ? { url, token } : null;
@@ -80,7 +84,10 @@ export function getNtfyConfig(env: NodeJS.ProcessEnv = process.env): NtfyConfig 
 
 /** ntfy topic names allow letters, digits, - and _ (max 64). */
 export function alertTopicFor(name: string): string {
-  const slug = name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").slice(0, 57);
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .slice(0, 57);
   return `gmail-${slug || "inbox"}`;
 }
 
@@ -99,14 +106,6 @@ export async function currentAlertTopic(): Promise<string> {
 
 export function buildAlertQuery(afterEpochSeconds: number): string {
   return `in:inbox category:primary -from:me after:${afterEpochSeconds}`;
-}
-
-/** Cut text to at most `maxBytes` of UTF-8 without splitting a character. */
-export function fitBytes(text: string, maxBytes: number): string {
-  const bytes = new TextEncoder().encode(text);
-  if (bytes.length <= maxBytes) return text;
-  const cut = new TextDecoder().decode(bytes.slice(0, maxBytes - 3));
-  return `${cut.replace(/�$/, "")}...`;
 }
 
 export function buildPrompt(emails: readonly AlertEmail[]): string {
@@ -159,7 +158,8 @@ const VERDICT_SCHEMA: JsonSchemaDefinition = {
             urgent: { type: "boolean" },
             summary: {
               type: "string",
-              description: "At most 2 short sentences, under 200 characters: what it says, then what to do and by when.",
+              description:
+                "At most 2 short sentences, under 200 characters: what it says, then what to do and by when.",
             },
           },
           required: ["index", "urgent", "summary"],
@@ -177,7 +177,10 @@ function clip(text: string, max: number): string {
 }
 
 function senderName(from: string): string {
-  const name = from.replace(/<[^>]*>/, "").replace(/"/g, "").trim();
+  const name = from
+    .replace(/<[^>]*>/, "")
+    .replace(/"/g, "")
+    .trim();
   return name || from.trim();
 }
 
@@ -185,32 +188,22 @@ export function toNtfyMessage(
   email: AlertEmail,
   verdict: EmailVerdict,
   topic: string,
-  accountEmail: string | null,
 ): NtfyMessage {
-  const body = email.body.replace(/\n{3,}/g, "\n\n").trim();
-  const account = accountEmail ? `?authuser=${encodeURIComponent(accountEmail)}` : "";
-  // Collapsed, the phone shows the subject and the summary; expanding the
-  // notification (or opening it in the ntfy app) shows the email below it.
+  // Only the subject, the summary and the sender; the email itself is in Gmail.
   return {
     topic,
     title: (email.subject.trim() || "(no subject)").slice(0, 200),
-    message: fitBytes(
-      `${clip(verdict.summary.trim(), SUMMARY_CHARS)}\n\n——— From ${senderName(email.from)} ———\n${body}`,
-      NTFY_MESSAGE_BYTES,
-    ),
+    message: `${clip(verdict.summary.trim(), SUMMARY_CHARS)}\n— ${clip(senderName(email.from), 100)}`,
     priority: verdict.urgent ? 5 : 3,
     tags: [verdict.urgent ? "rotating_light" : "envelope"],
-    actions: [
-      {
-        action: "view",
-        label: "Open in Gmail",
-        url: `https://mail.google.com/mail/${account}#all/${email.threadId}`,
-      },
-    ],
+    actions: [{ action: "view", label: "Open Gmail", url: GMAIL_APP_URL }],
   };
 }
 
-export async function sendNtfy(config: NtfyConfig, message: NtfyMessage): Promise<void> {
+export async function sendNtfy(
+  config: NtfyConfig,
+  message: NtfyMessage,
+): Promise<void> {
   const response = await fetch(config.url, {
     method: "POST",
     headers: {
@@ -222,16 +215,23 @@ export async function sendNtfy(config: NtfyConfig, message: NtfyMessage): Promis
   });
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
-    throw new Error(`ntfy rejected the alert (${response.status}) ${detail.slice(0, 200)}`);
+    throw new Error(
+      `ntfy rejected the alert (${response.status}) ${detail.slice(0, 200)}`,
+    );
   }
 }
 
 function header(headers: GmailHeader[], name: string): string {
-  const found = headers.find((h) => (h.name ?? "").toLowerCase() === name.toLowerCase());
+  const found = headers.find(
+    (h) => (h.name ?? "").toLowerCase() === name.toLowerCase(),
+  );
   return found?.value ?? "";
 }
 
-async function fetchNewEmails(token: string, afterEpochSeconds: number): Promise<AlertEmail[]> {
+async function fetchNewEmails(
+  token: string,
+  afterEpochSeconds: number,
+): Promise<AlertEmail[]> {
   const q = encodeURIComponent(buildAlertQuery(afterEpochSeconds));
   // shortcut: one page of 50 per run; more than 50 new primary emails in an hour drops the oldest.
   const page = await gmailApi<{ messages?: Array<{ id?: string }> }>(
@@ -255,7 +255,9 @@ async function fetchNewEmails(token: string, afterEpochSeconds: number): Promise
   return emails;
 }
 
-async function askModel(emails: readonly AlertEmail[]): Promise<EmailVerdict[]> {
+async function askModel(
+  emails: readonly AlertEmail[],
+): Promise<EmailVerdict[]> {
   const llm = await createConfiguredLlmService();
   const result = await llm.callJson<{ alerts: EmailVerdict[] }>({
     model: await resolveLlmModel(),
@@ -265,35 +267,31 @@ async function askModel(emails: readonly AlertEmail[]): Promise<EmailVerdict[]> 
   });
   if (!result.success) throw new Error(`Email triage failed: ${result.error}`);
   return result.data.alerts.filter(
-    (alert) => Number.isInteger(alert.index) && alert.index >= 1 && alert.index <= emails.length,
+    (alert) =>
+      Number.isInteger(alert.index) &&
+      alert.index >= 1 &&
+      alert.index <= emails.length,
   );
 }
 
-async function gmailAccess(accountKey: string): Promise<{ token: string; email: string | null }> {
+async function gmailAccessToken(accountKey: string): Promise<string> {
   const integration = await getPostApplicationIntegration("gmail", accountKey);
   const creds = integration?.credentials ?? null;
-  const refreshToken = typeof creds?.refreshToken === "string" ? creds.refreshToken : "";
-  if (!refreshToken) throw new Error(`Gmail account '${accountKey}' is not connected.`);
+  const refreshToken =
+    typeof creds?.refreshToken === "string" ? creds.refreshToken : "";
+  if (!refreshToken)
+    throw new Error(`Gmail account '${accountKey}' is not connected.`);
   // shortcut: a refreshed token isn't saved here; the hourly sync saves its own.
   const resolved = await resolveGmailAccessToken({
     refreshToken,
-    accessToken: typeof creds?.accessToken === "string" ? creds.accessToken : undefined,
-    expiryDate: typeof creds?.expiryDate === "number" ? creds.expiryDate : undefined,
+    accessToken:
+      typeof creds?.accessToken === "string" ? creds.accessToken : undefined,
+    expiryDate:
+      typeof creds?.expiryDate === "number" ? creds.expiryDate : undefined,
   });
-  if (!resolved.accessToken) throw new Error("Gmail alerts could not get an access token.");
-  const token = resolved.accessToken;
-  // The Gmail link needs the address so it opens the right account; older
-  // connections don't store it, so ask Gmail.
-  const email =
-    typeof creds?.email === "string"
-      ? creds.email
-      : ((
-          await gmailApi<{ emailAddress?: string }>(
-            token,
-            "https://gmail.googleapis.com/gmail/v1/users/me/profile",
-          )
-        ).emailAddress ?? null);
-  return { token, email };
+  if (!resolved.accessToken)
+    throw new Error("Gmail alerts could not get an access token.");
+  return resolved.accessToken;
 }
 
 export interface AlertRun {
@@ -316,15 +314,17 @@ export async function runGmailAlerts(
   const saved = Number(await readPrivateSetting(CHECKED_AT_KEY));
   // The first check looks back a day, so switching alerts on catches today's mail.
   const after =
-    Number.isFinite(saved) && saved > 0 ? saved : startedAt - FIRST_LOOKBACK_SECONDS;
+    Number.isFinite(saved) && saved > 0
+      ? saved
+      : startedAt - FIRST_LOOKBACK_SECONDS;
 
-  const { token, email } = await gmailAccess(accountKey);
+  const token = await gmailAccessToken(accountKey);
   const emails = await fetchNewEmails(token, after);
   const verdicts = emails.length > 0 ? await askModel(emails) : [];
   const topic = await currentAlertTopic();
   for (const verdict of verdicts) {
     const target = emails[verdict.index - 1];
-    if (target) await sendNtfy(ntfy, toNtfyMessage(target, verdict, topic, email));
+    if (target) await sendNtfy(ntfy, toNtfyMessage(target, verdict, topic));
   }
   // Only after every alert went out, so a failed hour is retried (an alert sent
   // before the failure may then arrive twice).
