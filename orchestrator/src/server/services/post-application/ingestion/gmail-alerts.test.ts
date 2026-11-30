@@ -101,43 +101,70 @@ describe("pure helpers", () => {
     expect(tenLong).not.toContain("x".repeat(15_001));
   });
 
-  it("sends only the subject, the summary and the sender, with a Gmail app button", () => {
+  it("sends the subject, summary and sender with copy, Gmail and remind buttons", () => {
+    const ntfy = { url: "https://n.example", token: "tk_w" };
     const urgent = toNtfyMessage(
       email,
       {
         index: 1,
         urgent: true,
+        kind: "interview",
         summary: "Jane asks for a call on Thursday. Reply with a time today.",
       },
       "gmail-bharghav",
+      ntfy,
     );
-    expect(urgent).toEqual({
+    expect(urgent).toMatchObject({
       topic: "gmail-bharghav",
       title: "Quick chat?",
       message:
         "Jane asks for a call on Thursday. Reply with a time today.\n— Jane Doe",
       priority: 5,
-      tags: ["rotating_light"],
-      actions: [
-        {
-          action: "view",
-          label: "Open Gmail",
-          url: "market://launch?id=com.google.android.gm",
-        },
-      ],
+      tags: ["rotating_light", "calendar"],
     });
     expect(urgent).not.toHaveProperty("click");
+    const [copy, gmail, remind] = urgent.actions;
+    expect(copy).toEqual({
+      action: "copy",
+      label: "Copy subject",
+      value: "Quick chat?",
+    });
+    expect(gmail).toEqual({
+      action: "view",
+      label: "Open Gmail",
+      url: "market://launch?id=com.google.android.gm",
+    });
+    expect(remind).toMatchObject({
+      action: "http",
+      url: "https://n.example",
+      clear: true,
+      headers: { Authorization: "Bearer tk_w" },
+    });
+    // The reminder is the same alert, later, with an alarm clock and no third button.
+    const reminder = JSON.parse(remind.action === "http" ? remind.body : "{}");
+    expect(reminder).toMatchObject({
+      topic: "gmail-bharghav",
+      title: "Quick chat?",
+      message: urgent.message,
+      delay: "3h",
+      tags: ["alarm_clock", "calendar"],
+    });
+    expect(reminder.actions).toEqual([copy, gmail]);
+
     const normal = toNtfyMessage(
       { ...email, subject: "  " },
       { index: 1, urgent: false, summary: "s" },
       "gmail-x",
+      ntfy,
     );
     expect(normal.priority).toBe(3);
     expect(normal.title).toBe("(no subject)");
+    expect(normal.tags).toEqual(["envelope"]);
     const wordy = toNtfyMessage(
       email,
       { index: 1, urgent: false, summary: "z".repeat(500) },
       "gmail-x",
+      ntfy,
     );
     expect(wordy.message.split("\n")[0]).toBe(`${"z".repeat(217)}...`);
   });

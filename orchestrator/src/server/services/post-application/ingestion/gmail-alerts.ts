@@ -42,6 +42,18 @@ const SUMMARY_CHARS = 220;
 // the Gmail app on Android (the user's phone), where the email is on top.
 // shortcut: Android only; an iPhone needs googlegmail:// if someone on iOS turns alerts on.
 const GMAIL_APP_URL = "market://launch?id=com.google.android.gm";
+const REMIND_AFTER = "3h";
+
+// The emoji ntfy puts in front of the title, so the kind of email shows at a glance.
+const KIND_EMOJI = {
+  interview: "calendar",
+  reply: "speech_balloon",
+  deadline: "hourglass_flowing_sand",
+  payment: "credit_card",
+  account: "warning",
+  other: "envelope",
+} as const;
+type EmailKind = keyof typeof KIND_EMOJI;
 
 export interface NtfyConfig {
   url: string;
@@ -60,8 +72,22 @@ export interface AlertEmail {
 export interface EmailVerdict {
   index: number;
   urgent: boolean;
+  kind?: EmailKind;
   summary: string;
 }
+
+export type NtfyAction =
+  | { action: "copy"; label: string; value: string }
+  | { action: "view"; label: string; url: string }
+  | {
+      action: "http";
+      label: string;
+      url: string;
+      method: "POST";
+      headers: Record<string, string>;
+      body: string;
+      clear: true;
+    };
 
 export interface NtfyMessage {
   topic: string;
@@ -70,8 +96,8 @@ export interface NtfyMessage {
   priority: number;
   tags: string[];
   // No `click`: tapping the notification opens it in the ntfy app (user's
-  // choice); Gmail is a button.
-  actions: Array<{ action: "view"; label: string; url: string }>;
+  // choice); Gmail is a button. ntfy allows at most 3 actions.
+  actions: NtfyAction[];
 }
 
 export function getNtfyConfig(
@@ -139,7 +165,7 @@ DO NOT NOTIFY:
 - OTPs, login or verification codes, sign-in links, password resets (they asked for those themselves)
 When unsure whether a real person needs a reply, notify.
 
-For each email to notify, return its number, urgent (true when there is a deadline within about 2 days, an interview to schedule, or someone waiting on a reply about a job), and a summary of at most 2 short sentences and under 200 characters in total: what the email says, then what the owner needs to do and by when. Plain text, no markdown. Leave out emails that don't need notifying.
+For each email to notify, return its number, urgent (true when there is a deadline within about 2 days, an interview to schedule, or someone waiting on a reply about a job), its kind (interview: interviews, assessments and scheduling; reply: a person waiting on an answer; deadline: forms, documents, votes or anything else due; payment: bills or payments; account: account problems; other), and a summary of at most 2 short sentences and under 200 characters in total: what the email says, then what the owner needs to do and by when. Plain text, no markdown. Leave out emails that don't need notifying.
 
 ${listed}`;
 }
@@ -156,13 +182,14 @@ const VERDICT_SCHEMA: JsonSchemaDefinition = {
           properties: {
             index: { type: "integer", description: "1-based email number." },
             urgent: { type: "boolean" },
+            kind: { type: "string", enum: Object.keys(KIND_EMOJI) },
             summary: {
               type: "string",
               description:
                 "At most 2 short sentences, under 200 characters: what it says, then what to do and by when.",
             },
           },
-          required: ["index", "urgent", "summary"],
+          required: ["index", "urgent", "kind", "summary"],
           additionalProperties: false,
         },
       },
@@ -188,15 +215,47 @@ export function toNtfyMessage(
   email: AlertEmail,
   verdict: EmailVerdict,
   topic: string,
+  ntfy: NtfyConfig,
 ): NtfyMessage {
+  const subject = email.subject.trim() || "(no subject)";
+  const kindEmoji = KIND_EMOJI[verdict.kind ?? "other"] ?? KIND_EMOJI.other;
   // Only the subject, the summary and the sender; the email itself is in Gmail.
-  return {
+  const alert: NtfyMessage = {
     topic,
-    title: (email.subject.trim() || "(no subject)").slice(0, 200),
+    title: subject.slice(0, 200),
     message: `${clip(verdict.summary.trim(), SUMMARY_CHARS)}\n— ${clip(senderName(email.from), 100)}`,
     priority: verdict.urgent ? 5 : 3,
-    tags: [verdict.urgent ? "rotating_light" : "envelope"],
-    actions: [{ action: "view", label: "Open Gmail", url: GMAIL_APP_URL }],
+    tags: verdict.urgent ? ["rotating_light", kindEmoji] : [kindEmoji],
+    actions: [
+      { action: "copy", label: "Copy subject", value: subject },
+      { action: "view", label: "Open Gmail", url: GMAIL_APP_URL },
+    ],
+  };
+  // The phone asks ntfy to deliver the alert again later and clears it now.
+  // shortcut: the reminder itself has no Remind button, so it can be put off once.
+  const reminder = {
+    ...alert,
+    tags: ["alarm_clock", kindEmoji],
+    delay: REMIND_AFTER,
+  };
+  return {
+    ...alert,
+    actions: [
+      ...alert.actions,
+      {
+        action: "http",
+        label: `Remind in ${REMIND_AFTER}`,
+        url: ntfy.url,
+        method: "POST",
+        // Write-only to gmail-* topics, and only the topic's reader sees it.
+        headers: {
+          Authorization: `Bearer ${ntfy.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(reminder),
+        clear: true,
+      },
+    ],
   };
 }
 
@@ -324,7 +383,8 @@ export async function runGmailAlerts(
   const topic = await currentAlertTopic();
   for (const verdict of verdicts) {
     const target = emails[verdict.index - 1];
-    if (target) await sendNtfy(ntfy, toNtfyMessage(target, verdict, topic));
+    if (target)
+      await sendNtfy(ntfy, toNtfyMessage(target, verdict, topic, ntfy));
   }
   // Only after every alert went out, so a failed hour is retried (an alert sent
   // before the failure may then arrive twice).
