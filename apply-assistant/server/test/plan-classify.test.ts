@@ -191,7 +191,9 @@ describe("address, postal code, covenants", () => {
   it("go to their answer bank questions", () => {
     expect(ruleOf("Address Line 1")).toEqual(bank("location.address_line1"));
     expect(ruleOf("Street Address")).toEqual(bank("location.address_line1"));
-    expect(ruleOf("Address Line 2")).not.toEqual(bank("location.address_line1"));
+    expect(ruleOf("Address Line 2")).not.toEqual(
+      bank("location.address_line1"),
+    );
     expect(ruleOf("Email Address")).not.toEqual(bank("location.address_line1"));
     expect(ruleOf("Postal Code")).toEqual(bank("location.postal_code"));
     expect(ruleOf("PIN code")).toEqual(bank("location.postal_code"));
@@ -202,10 +204,10 @@ describe("address, postal code, covenants", () => {
       ),
     ).toEqual(bank("history.restrictive_covenants"));
     expect(
-      ruleOf("Are you bound by any restrictive covenants (non-compete, non-solicitation)?", [
-        "Yes",
-        "No",
-      ]),
+      ruleOf(
+        "Are you bound by any restrictive covenants (non-compete, non-solicitation)?",
+        ["Yes", "No"],
+      ),
     ).toEqual(bank("history.restrictive_covenants"));
   });
 
@@ -226,5 +228,64 @@ describe("address, postal code, covenants", () => {
     expect(mapped("Address Line 3")).toEqual(bank("location.address_line3"));
     expect(mapped("Address 2")).toEqual(bank("location.address_line2"));
     expect(ruleOf("Address Line 2")).toEqual(bank("location.address_line2"));
+  });
+});
+
+describe("opt-ins and ID numbers", () => {
+  const choice = (label: string, required = false) =>
+    ({
+      ref: "q",
+      label,
+      type: "select",
+      required,
+      options: [{ label: "I agree", value: "1" }],
+      section: "main",
+      description: null,
+    }) as never;
+  const text = (label: string) =>
+    ({
+      ref: "q",
+      label,
+      type: "text",
+      required: true,
+      options: [],
+      section: "main",
+      description: null,
+    }) as never;
+
+  it("never treats talent-pool, marketing or SMS opt-ins as consent", () => {
+    for (const label of [
+      "I agree to the processing of my personal data for future opportunities",
+      "I consent to joining the talent community per the privacy notice",
+      "I agree to receive marketing emails per the privacy policy",
+      "I consent to SMS messages about my application per the terms",
+    ])
+      expect(classifyField(choice(label)).rule.kind, label).toBe("yours");
+  });
+
+  it("still treats plain privacy and accuracy consent as consent", () => {
+    for (const label of [
+      "I agree to the privacy policy",
+      "I certify that the information provided is true and accurate",
+    ])
+      expect(classifyField(choice(label)).rule, label).toEqual({
+        kind: "consent",
+      });
+  });
+
+  it("ID numbers are yours to type, never a question for Claude", () => {
+    for (const label of [
+      "Social Security Number",
+      "SSN (last 4 digits)",
+      "Aadhaar number",
+      "PAN card number",
+      "Passport number",
+      "National ID",
+      "Tax ID",
+    ])
+      expect(classifyField(text(label)).rule.kind, label).toBe("yours");
+    expect(
+      classifyField(text("Are you willing to work pan India?")).rule.kind,
+    ).not.toBe("yours");
   });
 });

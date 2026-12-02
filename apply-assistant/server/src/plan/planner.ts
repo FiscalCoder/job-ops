@@ -108,6 +108,8 @@ const DEGREE_WORDS: Record<DegreeLevel, readonly string[]> = {
 
 const AFFIRMATIVE =
   /^(yes|i agree|agree|i confirm|confirm|i acknowledge|acknowledge|i accept|accept|i understand|i certify|i have read)/i;
+/** "I do not agree", "I don't consent": never taken as the agreeing choice. */
+const NEGATIVE = /\b(not|no|decline|disagree)\b|n't\b/i;
 
 const missing = (
   source: string,
@@ -587,10 +589,17 @@ function resolveRule(
     case "education":
       return resolveEducation(rule.part, input.resume);
     case "consent": {
-      const option =
+      const agreeing =
         field.options.length === 1
-          ? field.options[0]
-          : field.options.find((o) => AFFIRMATIVE.test(o.label.trim()));
+          ? field.options
+          : field.options.filter(
+              (o) =>
+                AFFIRMATIVE.test(o.label.trim()) && !NEGATIVE.test(o.label),
+            );
+      // Two choices that both agree ("I agree", "I agree and want job alerts"): don't guess.
+      if (agreeing.length > 1)
+        return missing("rule:consent", "More than one 'agree' choice");
+      const option = agreeing[0];
       return option
         ? { value: option.label, source: "rule:consent", option }
         : missing("rule:consent", "No 'agree' choice found");
@@ -622,6 +631,11 @@ function resolveRule(
       return resolveLocatedIn(rule.place, field, input, jobCountry);
     case "question":
       return resolveClaude(field, input, jobCountry);
+    case "yours":
+      return (
+        fromLearned(field, input.learned) ??
+        (field.required ? missing("you", rule.reason) : "skip")
+      );
   }
 }
 

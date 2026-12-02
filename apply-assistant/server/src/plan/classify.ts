@@ -43,6 +43,8 @@ export type FieldRule =
   /** Your resume's skills (Workday's "Type to Add Skills"). */
   | { kind: "skills" }
   | { kind: "hidden" }
+  /** Yours alone (opt-ins, ID numbers): your remembered answer, else left for you; never Claude. */
+  | { kind: "yours"; reason: string }
   | { kind: "question" };
 
 export type ActionClass = "auto" | "confirm" | "protected";
@@ -104,6 +106,12 @@ const CONSENT_VERB =
   /\b(agree|consent|acknowledge|certify|confirm|understand|accept)\b/;
 const CONSENT_OBJECT =
   /(privacy|personal data|data protection|processing|notice|policy|terms|true|accurate|correct|complete)/;
+/** Opt-ins worded like consent (talent pools, marketing, texts, checks): never ticked for you. */
+const NOT_CONSENT =
+  /futur|talent (pool|community|network)|marketing|newsletter|\bsms\b|text messages?|promotion|background check|criminal/;
+/** Government and tax ID numbers: typed by you, never drafted by Claude. */
+const IDENTITY_NUMBER =
+  /\bssn\b|social security|aadhaa?r|\bpan (card|number|no)\b|^pan\b|passport (no|num)|national id|tax id/;
 
 /** Ordered label rules: the first match wins. */
 const LABEL_RULES: readonly [RegExp, FieldRule][] = [
@@ -251,8 +259,12 @@ function ruleFor(field: FormField): FieldRule {
 
   const label = field.label.toLowerCase().replace(/’/g, "'").trim();
   const isChoice = field.type === "select" || field.type === "multiselect";
+  if (IDENTITY_NUMBER.test(label))
+    return { kind: "yours", reason: "An ID number: type it yourself" };
   if (isChoice && CONSENT_VERB.test(label) && CONSENT_OBJECT.test(label))
-    return { kind: "consent" };
+    return NOT_CONSENT.test(label)
+      ? { kind: "yours", reason: "An opt-in, not just consent: your call" }
+      : { kind: "consent" };
   if (isYesNo(field)) {
     const place = LOCATED_IN.exec(label)?.[6];
     if (place) return { kind: "located-in", place };

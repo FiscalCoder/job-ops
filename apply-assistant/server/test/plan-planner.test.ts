@@ -423,3 +423,78 @@ describe("buildPlan with Claude's answers", () => {
     });
   });
 });
+
+describe("consent choices, opt-ins and ID numbers", () => {
+  const schemaWith = (fields: unknown[]) =>
+    ({
+      postingId: "1",
+      title: "Engineer",
+      location: "Remote",
+      education: null,
+      fields,
+      hash: "h",
+    }) as never;
+  const field = (
+    ref: string,
+    label: string,
+    options: string[],
+    required = true,
+  ) => ({
+    ref,
+    label,
+    type: options.length ? "select" : "text",
+    required,
+    options: options.map((o, i) => ({ label: o, value: String(i) })),
+    section: "main",
+    description: null,
+  });
+
+  it("never picks a negatively worded choice, and asks when two choices both agree", () => {
+    const plan = buildPlan({
+      schema: schemaWith([
+        field("a", "I agree to the privacy policy", [
+          "I do not agree",
+          "I agree",
+        ]),
+        field("b", "I acknowledge the privacy notice", [
+          "I acknowledge",
+          "I acknowledge and want job alerts",
+        ]),
+      ]),
+      resume,
+      bank: fullBank,
+    });
+    expect(entry(plan, "a")).toMatchObject({
+      status: "fill",
+      value: "I agree",
+    });
+    expect(entry(plan, "b").status).not.toBe("fill");
+  });
+
+  it("leaves optional opt-ins unticked and sends required ones and ID numbers to you", () => {
+    const plan = buildPlan({
+      schema: schemaWith([
+        field(
+          "opt",
+          "I agree to receive marketing emails per the privacy policy",
+          ["I agree"],
+          false,
+        ),
+        field(
+          "pool",
+          "I consent to joining the talent community per the privacy notice",
+          ["I agree"],
+        ),
+        field("pan", "PAN card number", []),
+      ]),
+      resume,
+      bank: fullBank,
+    });
+    expect(entry(plan, "opt").status).toBe("skip");
+    for (const ref of ["pool", "pan"])
+      expect(entry(plan, ref), ref).toMatchObject({
+        status: "needs-you",
+        source: "you",
+      });
+  });
+});
