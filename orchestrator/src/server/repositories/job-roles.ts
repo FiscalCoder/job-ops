@@ -1,4 +1,4 @@
-import { and, gte, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull } from "drizzle-orm";
 import { db, schema } from "../db/index";
 import { privateDataScopeFilter } from "../tenancy/private-scope";
 
@@ -10,6 +10,10 @@ const { jobs } = schema;
 
 export interface StoredRole {
   id: string;
+  source: string;
+  jobUrl: string;
+  applicationLink: string | null;
+  datePosted: string | null;
   employer: string;
   title: string;
   location: string | null;
@@ -32,6 +36,10 @@ export async function listRolesSince(sinceIso: string): Promise<StoredRole[]> {
   return db
     .select({
       id: jobs.id,
+      source: jobs.source,
+      jobUrl: jobs.jobUrl,
+      applicationLink: jobs.applicationLink,
+      datePosted: jobs.datePosted,
       employer: jobs.employer,
       title: jobs.title,
       location: jobs.location,
@@ -40,6 +48,32 @@ export async function listRolesSince(sinceIso: string): Promise<StoredRole[]> {
     })
     .from(jobs)
     .where(and(privateDataScopeFilter(jobs), gte(jobs.discoveredAt, sinceIso)));
+}
+
+export interface PostingLinks {
+  jobUrl: string;
+  sourceJobId: string | null;
+  datePosted: string;
+  /** Left out: the stored one stays. */
+  applicationLink?: string;
+}
+
+/** Points an open job at its repost. False when it is no longer open (or doesn't exist). */
+export async function refreshPosting(
+  id: string,
+  links: PostingLinks,
+): Promise<boolean> {
+  const result = await db
+    .update(jobs)
+    .set({ ...links, updatedAt: new Date().toISOString() })
+    .where(
+      and(
+        privateDataScopeFilter(jobs),
+        eq(jobs.id, id),
+        inArray(jobs.status, ["discovered", "ready"]),
+      ),
+    );
+  return result.changes > 0;
 }
 
 /** Stored descriptions by job id. */

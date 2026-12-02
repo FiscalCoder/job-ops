@@ -8,6 +8,16 @@ vi.mock("@infra/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
+const { cursor } = vi.hoisted(() => ({
+  cursor: { value: null as string | null },
+}));
+vi.mock("@server/services/automation/automation-settings", () => ({
+  readPrivateSetting: vi.fn(async () => cursor.value),
+  writePrivateSetting: vi.fn(async (_key: string, value: string) => {
+    cursor.value = value;
+  }),
+}));
+
 vi.mock("@server/repositories/jobs", () => ({
   updateJob: vi.fn(),
   getAllJobs: vi.fn(),
@@ -352,6 +362,33 @@ describe("sweepOpenJobsInScope", () => {
     expect(checkPosting.mock.calls.map(([url]) => url)).toEqual([
       "https://a.example.com/jobs/1",
       "https://a.example.com/jobs/2",
+    ]);
+  });
+
+  it("reaches the jobs past its limit in the next sweep", async () => {
+    cursor.value = null;
+    const jobsRepo = await import("@server/repositories/jobs");
+    const { sweepOpenJobsInScope } = await import("./sweep");
+    vi.mocked(jobsRepo.getAllJobs).mockResolvedValue(
+      [1, 2, 3].map((n) =>
+        job({
+          id: `j${n}`,
+          jobUrl: `https://a.example.com/jobs/${n}`,
+          discoveredAt: `2026-10-0${n}T00:00:00Z`,
+        }),
+      ),
+    );
+    const checkPosting = checkerFor({});
+    const limited = { ...config, maxJobsPerSweep: 2 };
+
+    await sweepOpenJobsInScope({ config: limited, now: NOW, checkPosting });
+    await sweepOpenJobsInScope({ config: limited, now: NOW, checkPosting });
+
+    expect(checkPosting.mock.calls.map(([url]) => url.at(-1))).toEqual([
+      "1",
+      "2",
+      "3",
+      "1",
     ]);
   });
 });

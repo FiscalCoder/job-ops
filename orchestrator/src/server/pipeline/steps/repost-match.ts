@@ -1,4 +1,4 @@
-import type { StoredRole } from "@server/repositories/job-roles";
+import type { PostingLinks, StoredRole } from "@server/repositories/job-roles";
 import { mayBeSameJob } from "@shared/job-matching-guards.js";
 import { companyRoleKey } from "@shared/role-key.js";
 import type { CreateJobInput } from "@shared/types";
@@ -6,7 +6,8 @@ import type { CreateJobInput } from "@shared/types";
 /**
  * Fork: a role you already have, posted again under a new link (a LinkedIn/Naukri repost, or
  * the same role on another board), is dropped before import so it isn't scored a second time.
- * A repost of an expired job is let through: the role is live again.
+ * A repost of an expired job is let through: the role is live again. A newer repost of an open
+ * job gives it its link and posting date (`linkRefreshes`).
  *
  * The text must match as well: big employers post different openings under one title ("Software
  * Engineer" at Cisco). Of 1,054 stored jobs the company and title alone called reposts, 191
@@ -76,12 +77,67 @@ export function dropReposts(
   incoming: CreateJobInput[],
   candidates: ReadonlyMap<CreateJobInput, readonly StoredRole[]>,
   textOf: ReadonlyMap<string, string>,
-): { jobs: CreateJobInput[]; reposts: number } {
-  const jobs = incoming.filter(
-    (job) =>
-      !(candidates.get(job) ?? []).some((role) =>
-        sameText(job.jobDescription, textOf.get(role.id)),
-      ),
-  );
-  return { jobs, reposts: incoming.length - jobs.length };
+): {
+  jobs: CreateJobInput[];
+  reposts: number;
+  matches: Array<{ job: CreateJobInput; roles: StoredRole[] }>;
+} {
+  const checked = incoming.map((job) => ({
+    job,
+    roles: (candidates.get(job) ?? []).filter((role) =>
+      sameText(job.jobDescription, textOf.get(role.id)),
+    ),
+  }));
+  const matches = checked.filter(({ roles }) => roles.length > 0);
+  return {
+    jobs: checked.filter(({ roles }) => !roles.length).map(({ job }) => job),
+    reposts: matches.length,
+    matches,
+  };
+}
+
+const timeOf = (date: string | null | undefined): number =>
+  Date.parse((date ?? "").replace(" ", "T"));
+
+/**
+ * The open jobs whose repost on the same board is newer, with the repost's link. Only a newer
+ * posting counts, so two live copies never swap links run after run; another board's copy says
+ * nothing about this one. A link to the employer's own form (Apply Copilot saves it there)
+ * is kept: only the board's own link is replaced.
+ */
+export function linkRefreshes(
+  matches: ReadonlyArray<{
+    job: CreateJobInput;
+    roles: readonly StoredRole[];
+  }>,
+  storedUrls: ReadonlySet<string>,
+): Array<{ id: string; links: PostingLinks }> {
+  const newest = new Map<string, { id: string; links: PostingLinks }>();
+  for (const { job, roles } of matches) {
+    if (!job.datePosted || storedUrls.has(job.jobUrl)) continue;
+    const role = roles.find(
+      (r) =>
+        r.source === job.source &&
+        (r.status === "discovered" || r.status === "ready") &&
+        timeOf(job.datePosted) > timeOf(r.datePosted ?? r.discoveredAt),
+    );
+    if (!role) continue;
+    const known = newest.get(role.id);
+    if (known && timeOf(known.links.datePosted) >= timeOf(job.datePosted))
+      continue;
+    const boardsOwn =
+      !role.applicationLink || role.applicationLink === role.jobUrl;
+    newest.set(role.id, {
+      id: role.id,
+      links: {
+        jobUrl: job.jobUrl,
+        sourceJobId: job.sourceJobId ?? null,
+        datePosted: job.datePosted,
+        ...(boardsOwn
+          ? { applicationLink: job.applicationLink ?? job.jobUrl }
+          : {}),
+      },
+    });
+  }
+  return [...newest.values()];
 }

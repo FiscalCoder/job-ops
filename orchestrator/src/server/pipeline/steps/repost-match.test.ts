@@ -3,6 +3,7 @@ import type { CreateJobInput } from "@shared/types";
 import { describe, expect, it } from "vitest";
 import {
   dropReposts as drop,
+  linkRefreshes,
   repostCandidates,
   sameText,
   sqliteTime,
@@ -33,6 +34,10 @@ const job = (over: Partial<CreateJobInput>): CreateJobInput => ({
 });
 const stored = (over: Partial<StoredRole>): StoredRole => ({
   id: "s1",
+  source: "linkedin",
+  jobUrl: "https://example.com/old",
+  applicationLink: "https://example.com/old",
+  datePosted: "2026-11-28",
   title: "Senior Software Engineer",
   employer: "Acme Inc.",
   location: "Bengaluru, Karnataka",
@@ -95,6 +100,67 @@ describe("dropReposts", () => {
       true,
     );
     expect(sameText(undefined, undefined)).toBe(false);
+  });
+
+  describe("linkRefreshes", () => {
+    const repost = (over: Partial<CreateJobInput> = {}) =>
+      job({
+        jobUrl: "https://example.com/new",
+        sourceJobId: "li-2",
+        datePosted: "2026-12-01",
+        ...over,
+      });
+    const refresh = (
+      over: Partial<CreateJobInput>,
+      role: Partial<StoredRole> = {},
+      urls: string[] = [],
+    ) =>
+      linkRefreshes(
+        [{ job: repost(over), roles: [stored(role)] }],
+        new Set(urls),
+      );
+
+    it("gives an open job its newer repost's link and date", () => {
+      expect(refresh({})).toEqual([
+        {
+          id: "s1",
+          links: {
+            jobUrl: "https://example.com/new",
+            sourceJobId: "li-2",
+            datePosted: "2026-12-01",
+            applicationLink: "https://example.com/new",
+          },
+        },
+      ]);
+    });
+
+    it("keeps the employer's form link Apply Copilot saved", () => {
+      const [only] = refresh({}, { applicationLink: "https://ats.com/1" });
+      expect(only?.links).not.toHaveProperty("applicationLink");
+    });
+
+    it("leaves older, undated, stored, other-board and no longer open jobs alone", () => {
+      expect(refresh({ datePosted: "2026-11-28" })).toEqual([]);
+      expect(refresh({ datePosted: undefined })).toEqual([]);
+      expect(refresh({}, {}, ["https://example.com/new"])).toEqual([]);
+      expect(refresh({ source: "naukri" })).toEqual([]);
+      for (const status of ["skipped", "applied", "in_progress"])
+        expect(refresh({}, { status })).toEqual([]);
+      // No posting date stored: the day we found it stands in.
+      expect(refresh({}, { datePosted: null })).toHaveLength(1);
+    });
+
+    it("takes the newest of several reposts", () => {
+      const jobs = ["2026-12-01", "2026-12-02", "2026-11-30"].map((d) =>
+        repost({ datePosted: d, jobUrl: `https://example.com/${d}` }),
+      );
+      expect(
+        linkRefreshes(
+          jobs.map((j) => ({ job: j, roles: [stored({})] })),
+          new Set(),
+        ).map(({ links }) => links.jobUrl),
+      ).toEqual(["https://example.com/2026-12-02"]);
+    });
   });
 
   it("formats cutoffs like SQLite's datetime('now')", () => {

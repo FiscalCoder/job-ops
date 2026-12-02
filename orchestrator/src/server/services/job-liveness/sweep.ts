@@ -16,6 +16,7 @@ import { classifyLivenessResponse, type LivenessVerdict } from "./classify";
 import { getJobLivenessConfig, type JobLivenessConfig } from "./config";
 import { getPostingAgeDays } from "./posting-age";
 import { fetchPublicPage, UnsafeUrlError } from "./safe-fetch";
+import { fromCursor, readCursor, saveCursor } from "./sweep-cursor";
 
 const MS_PER_DAY = 86_400_000;
 
@@ -250,15 +251,20 @@ export async function sweepJobs(
 }
 
 /**
- * Sweep every open job in the current tenant/user scope, oldest first.
+ * Sweep the open jobs in the current tenant/user scope, oldest first, going on where the last
+ * sweep stopped (sweep-cursor.ts).
  */
 export async function sweepOpenJobsInScope(
   options: LivenessSweepOptions = {},
   excludeJobIds: ReadonlySet<string> = new Set(),
 ): Promise<LivenessSweepSummary> {
   const openJobs = await jobsRepo.getAllJobs([...LIVENESS_CHECKED_STATUSES]);
-  const oldestFirst = openJobs
-    .filter((job) => !excludeJobIds.has(job.id))
-    .sort((a, b) => a.discoveredAt.localeCompare(b.discoveredAt));
-  return sweepJobs(oldestFirst, options);
+  const { maxJobsPerSweep } = options.config ?? getJobLivenessConfig();
+  const batch = fromCursor(
+    openJobs.filter((job) => !excludeJobIds.has(job.id)),
+    await readCursor(),
+  ).slice(0, maxJobsPerSweep);
+  const summary = await sweepJobs(batch, options);
+  if (summary.notReached === 0) await saveCursor(batch.at(-1));
+  return summary;
 }
