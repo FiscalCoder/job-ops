@@ -18,17 +18,15 @@ import { jobForTab, pageKey } from "../../src/lib/tab-match";
 import type { RunSummary } from "../../src/lib/worker";
 import { looksSubmitted } from "../../src/track/confirm";
 import { isSupportedPosting, pagedFill } from "../../src/track/job-match";
-import { resolveTab } from "../../src/track/tabs";
-import { renderHere } from "./here-view";
+import { resolveTab, trackTab } from "../../src/track/tabs";
 import { askClaude } from "./ask-claude";
-import { createRunSpend } from "./run-cost";
-import { createSpendCard } from "./spend-card";
 import {
   askOnBar,
   autoExpireSetting,
   renderAutopilotBar,
 } from "./autopilot-view";
 import { setUpClaudeSettings } from "./claude-settings";
+import { renderHere } from "./here-view";
 import { setUpImport } from "./import-view";
 import { kitDrawer, showKit } from "./kit-view";
 import {
@@ -36,9 +34,9 @@ import {
   companyKey,
   isNew,
   isReadyToFill,
+  MIN_QUEUE_SCORE,
   matchesSearch,
   meetsMinScore,
-  MIN_QUEUE_SCORE,
   NO_FILTERS,
   passesFilters,
   postedText,
@@ -47,7 +45,9 @@ import {
   type QueueSort,
   renderQueue,
 } from "./queue-view";
+import { createRunSpend } from "./run-cost";
 import { renderRun as renderRunView } from "./run-view";
+import { createSpendCard } from "./spend-card";
 
 // Side panel: sign in, run lookups, see the queue and each job's plan.
 // Everything is rendered with textContent.
@@ -174,7 +174,12 @@ async function startFill(
   });
   // This run's Claude spend, refreshed while it is live.
   const spend = createRunSpend((id) => (client as ApplyClient).runCost(id));
-  box.replaceChildren(runPart, spend.element, kit.element, askClaude(client, job.jobId));
+  box.replaceChildren(
+    runPart,
+    spend.element,
+    kit.element,
+    askClaude(client, job.jobId),
+  );
   // Autopilot goes on to the next job a moment after this run ends (you see how it ended).
   let ended = false;
   const endFor = (end: RunEnd, after: number) => {
@@ -223,9 +228,7 @@ async function startFill(
           (section) => activeRun?.fillOnly(section),
           () => activeRun?.readPageClosely(),
           async (seq, how) =>
-            activeRun
-              ? activeRun.fixField(seq, how)
-              : "The run has ended.",
+            activeRun ? activeRun.fixField(seq, how) : "The run has ended.",
           (note) => activeRun?.tellClaude(note) ?? "The run has ended.",
         );
       },
@@ -798,7 +801,8 @@ const CHIPS: readonly {
   readonly toggle: (f: QueueFilters) => QueueFilters;
 }[] = [
   ...(["1", "3", "7"] as const).map((days) => ({
-    label: days === "1" ? "Last 24h" : days === "3" ? "Last 3 days" : "Last week",
+    label:
+      days === "1" ? "Last 24h" : days === "3" ? "Last 3 days" : "Last week",
     on: (f: QueueFilters) => f.posted === days,
     toggle: (f: QueueFilters) => ({
       ...f,
@@ -833,9 +837,7 @@ function renderChips() {
       );
       b.addEventListener("click", () => {
         queueFilters = chip.toggle(queueFilters);
-        void chrome.storage.local
-          .set({ queueFilters })
-          .catch(() => undefined);
+        void chrome.storage.local.set({ queueFilters }).catch(() => undefined);
         renderChips();
         showQueue();
       });
@@ -883,7 +885,11 @@ function showQueue() {
     : `${hiddenCompanies.size} hidden compan${hiddenCompanies.size === 1 ? "y" : "ies"} · Show`;
   $("queue-meta").hidden = queueItems.length === 0;
   if ((query || filtering()) && !shown.length) {
-    const clear = el("button", { type: "button", class: "link" }, "Clear filters");
+    const clear = el(
+      "button",
+      { type: "button", class: "link" },
+      "Clear filters",
+    );
     clear.addEventListener("click", () => {
       queueFilters = NO_FILTERS;
       $<HTMLInputElement>("queue-search").value = "";
@@ -895,7 +901,9 @@ function showQueue() {
       el(
         "li",
         { class: "muted" },
-        query ? `No jobs match "${query}" with these filters. ` : "No jobs with these filters. ",
+        query
+          ? `No jobs match "${query}" with these filters. `
+          : "No jobs with these filters. ",
         clear,
       ),
     );
@@ -987,9 +995,9 @@ function inlineForm(
   ...content: (HTMLElement | string)[]
 ): { readonly form: HTMLFormElement; readonly close: () => void } {
   for (const open of $("queue").querySelectorAll(".inline-form")) open.remove();
-  const anchor = [...$("queue").querySelectorAll<HTMLElement>("[data-company]")].find(
-    (li) => li.dataset.company === company,
-  );
+  const anchor = [
+    ...$("queue").querySelectorAll<HTMLElement>("[data-company]"),
+  ].find((li) => li.dataset.company === company);
   const form = el("form", { class: "inline-form-body" }) as HTMLFormElement;
   const li = el("li", { class: "inline-form" }, form);
   const close = () => li.remove();
@@ -1107,13 +1115,7 @@ function limitCompany(company: string) {
   const { form, close } = inlineForm(
     company,
     el("strong", {}, `Limit ${company}`),
-    el(
-      "label",
-      { class: "inline" },
-      "One application every",
-      months,
-      "months",
-    ),
+    el("label", { class: "inline" }, "One application every", months, "months"),
     mainButton("Save"),
   );
   form.addEventListener("submit", async (event) => {
@@ -1145,7 +1147,9 @@ function unlimitCompany(limit: { readonly id: number; readonly name: string }) {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     close();
-    void (client as ApplyClient).unlimitCompany(limit.id).then(loadQueue, handle);
+    void (client as ApplyClient)
+      .unlimitCompany(limit.id)
+      .then(loadQueue, handle);
   });
 }
 
@@ -1188,7 +1192,8 @@ function scoreBadge(item: QueueItem, row: HTMLElement): HTMLElement | null {
     }
     try {
       const answer = await (client as ApplyClient).scoreReason(item.jobId);
-      const text = answer.reason?.trim() || "Job Ops gave no reason for this score.";
+      const text =
+        answer.reason?.trim() || "Job Ops gave no reason for this score.";
       reasons.set(item.jobId, text);
       why.textContent = text;
     } catch (error) {
@@ -1217,8 +1222,13 @@ function applyButton(item: QueueItem): HTMLElement {
     b.addEventListener("click", async (event) => {
       event.stopPropagation();
       try {
-        await (client as ApplyClient).expireJob(item.jobId, "You marked it expired from the queue (closed posting)");
-        showNotice(`${item.title} · ${item.employer}: marked expired in Job Ops.`);
+        await (client as ApplyClient).expireJob(
+          item.jobId,
+          "You marked it expired from the queue (closed posting)",
+        );
+        showNotice(
+          `${item.title} · ${item.employer}: marked expired in Job Ops.`,
+        );
         await loadQueue();
       } catch (error) {
         handle(error);
@@ -1249,7 +1259,9 @@ function applyButton(item: QueueItem): HTMLElement {
       showNotice("No link for this job yet: use its Apply kit.");
       return;
     }
-    await chrome.tabs.create({ url, active: true });
+    const tab = await chrome.tabs.create({ url, active: true });
+    // Tie the tab to the job, so a redirect link (freehire) still matches where it lands.
+    if (tab.id !== undefined) await trackTab(tab.id, item.jobId);
     showNotice(
       `Opened ${item.employer}'s application. When its form shows, click Fill this page at the top (on Workday, sign in first).`,
     );
@@ -1279,7 +1291,12 @@ function queueRow(
   const title = url
     ? el(
         "a",
-        { href: url, target: "_blank", class: "label title", title: "Open the posting" },
+        {
+          href: url,
+          target: "_blank",
+          class: "label title",
+          title: "Open the posting",
+        },
         item.title,
       )
     : el("span", { class: "label title" }, item.title);
@@ -1300,9 +1317,13 @@ function queueRow(
       el(
         "div",
         { class: "badges" },
-        isNew(item, newSince) ? el("span", { class: "badge new" }, "New") : null,
+        isNew(item, newSince)
+          ? el("span", { class: "badge new" }, "New")
+          : null,
         scoreBadge(item, li),
-        where ? el("span", { class: `badge ${where.tone}` }, where.label) : null,
+        where
+          ? el("span", { class: `badge ${where.tone}` }, where.label)
+          : null,
         item.plan
           ? el(
               "span",
@@ -1320,7 +1341,9 @@ function queueRow(
 
 // An open "⋯" menu closes on a click elsewhere, or Escape.
 const closeMenus = (except?: EventTarget | null) => {
-  for (const menu of document.querySelectorAll<HTMLDetailsElement>("details.menu[open]"))
+  for (const menu of document.querySelectorAll<HTMLDetailsElement>(
+    "details.menu[open]",
+  ))
     if (!(except instanceof Node && menu.contains(except))) menu.open = false;
 };
 document.addEventListener("click", (event) => closeMenus(event.target));
@@ -1337,9 +1360,14 @@ $("autopilot-start").addEventListener("click", () => {
     return;
   }
   const jobs = queueItems.filter(
-    (item) => !hiddenCompanies.has(companyKey(item)) && item.target.status !== "closed",
+    (item) =>
+      !hiddenCompanies.has(companyKey(item)) && item.target.status !== "closed",
   ).length;
-  const go = el("button", { type: "button", class: "primary", id: "autopilot-go" }, "Start Autopilot");
+  const go = el(
+    "button",
+    { type: "button", class: "primary", id: "autopilot-go" },
+    "Start Autopilot",
+  );
   const cancel = el("button", { type: "button" }, "Cancel");
   go.addEventListener("click", () => {
     box.hidden = true;
@@ -1390,7 +1418,12 @@ const HOW_FILLED: Record<string, string> = {
 function closePlanButton(): HTMLElement {
   const b = el(
     "button",
-    { type: "button", class: "icon", "aria-label": "Close the plan", title: "Close" },
+    {
+      type: "button",
+      class: "icon",
+      "aria-label": "Close the plan",
+      title: "Close",
+    },
     "✕",
   );
   b.addEventListener("click", () => {

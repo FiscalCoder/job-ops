@@ -55,6 +55,13 @@ describe("classifyApplyUrl", () => {
     });
   });
 
+  it("recognises freehire's redirect links (followed in the browser)", () => {
+    const url =
+      "https://freehire.me/api/v1/go/software-engineer-glory-zj5meifq?src=web";
+    expect(classifyApplyUrl(url)).toEqual({ kind: "redirect", url });
+    expect(classifyApplyUrl("https://freehire.me/jobs/x").kind).toBe("other");
+  });
+
   it("recognises Ashby postings and their application pages", () => {
     expect(
       classifyApplyUrl(

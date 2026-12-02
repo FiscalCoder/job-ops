@@ -415,6 +415,63 @@ describe("runTask", () => {
     });
   });
 
+  it("follow-short-link: follows a freehire redirect to a Greenhouse or Lever posting", async () => {
+    const LEVER_ID = "38eed682-f5e3-4369-b871-cc1efcb36135";
+    const leverPosting = `https://api.lever.co/v0/postings/valiantys/${LEVER_ID}?mode=json`;
+    const web = fakeWeb(
+      {
+        ...board,
+        [leverPosting]: () =>
+          json({
+            id: LEVER_ID,
+            hostedUrl: `https://jobs.lever.co/valiantys/${LEVER_ID}`,
+          }),
+      },
+      {
+        "https://freehire.me/api/v1/go/gh?src=web":
+          "https://job-boards.greenhouse.io/acme/jobs/11?utm_source=freehire",
+        "https://freehire.me/api/v1/go/lv?src=web": `https://jobs.lever.co/valiantys/${LEVER_ID}?utm_source=freehire`,
+        "https://freehire.me/api/v1/go/wd?src=web":
+          "https://acme.wd1.myworkdayjobs.com/en-US/careers/job/123",
+      },
+    );
+    const { deps: d, submitted } = deps(web.fetchImpl);
+    for (const slug of ["gh", "lv"])
+      await runTask(
+        d,
+        pending({
+          type: "follow-short-link",
+          url: `https://freehire.me/api/v1/go/${slug}?src=web`,
+        }),
+      );
+    expect(submitted).toEqual([
+      expect.objectContaining({
+        ats: "greenhouse",
+        token: "acme",
+        postingId: "11",
+        url: "https://job-boards.greenhouse.io/acme/jobs/11",
+        live: true,
+      }),
+      expect.objectContaining({
+        ats: "lever",
+        token: "valiantys",
+        postingId: LEVER_ID,
+        url: `https://jobs.lever.co/valiantys/${LEVER_ID}`,
+        live: true,
+      }),
+    ]);
+    expect(
+      await runTask(
+        d,
+        pending({
+          type: "follow-short-link",
+          url: "https://freehire.me/api/v1/go/wd?src=web",
+        }),
+      ),
+    ).toMatch(/doesn't lead/);
+    expect(submitted).toHaveLength(2);
+  });
+
   it("resolve-embedded: finds the board behind a company careers page", async () => {
     const web = fakeWeb({
       ...board,

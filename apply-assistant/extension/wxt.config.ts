@@ -36,6 +36,8 @@ export default defineConfig({
       "https://job-boards.eu.greenhouse.io/*",
       "https://boards.greenhouse.io/*",
       "https://grnh.se/*",
+      // freehire's click-through links, followed to the real posting.
+      "https://freehire.me/*",
       "https://api.ashbyhq.com/*",
       "https://jobs.ashbyhq.com/*",
       "https://api.lever.co/*",

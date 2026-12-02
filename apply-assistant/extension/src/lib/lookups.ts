@@ -3,6 +3,7 @@ import {
   parseGreenhouseUrl,
   resolveGreenhouseSource,
 } from "@career-boards/greenhouse";
+import { classifyApplyUrl } from "../../../server/src/resolver/greenhouse-url";
 import { ashby } from "./boards/ashby";
 import { greenhouse } from "./boards/greenhouse";
 import { lever } from "./boards/lever";
@@ -255,7 +256,11 @@ async function followShortLink(deps: LookupDeps, jobId: string, url: string) {
       jobMatch[1],
     );
   if (ghJid) return resolveEmbedded(deps, jobId, landed, ghJid);
-  return "short link doesn't lead to a Greenhouse posting";
+  // A click-through link (freehire) can land on an Ashby or Lever posting too.
+  const link = classifyApplyUrl(landed);
+  if (link.kind === "posting")
+    return verifyJob(deps, jobId, link.ats, link.token, link.postingId);
+  return "short link doesn't lead to a Greenhouse, Ashby or Lever posting";
 }
 
 async function fetchSchema(

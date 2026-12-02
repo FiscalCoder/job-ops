@@ -11,6 +11,8 @@ export type ApplyUrlKind =
     }
   | { kind: "greenhouse-embedded"; postingId: string; pageUrl: string }
   | { kind: "greenhouse-short"; url: string }
+  /** A job board's click-through link (freehire): followed in the browser like a short link. */
+  | { kind: "redirect"; url: string }
   /** A posting on another supported system (Ashby…): verified like a Greenhouse one. */
   | {
       kind: "posting";
@@ -48,6 +50,8 @@ export function classifyApplyUrl(raw: string): ApplyUrlKind {
   const host = url.hostname.toLowerCase().replace(/^www\./, "");
 
   if (host === "grnh.se") return { kind: "greenhouse-short", url: raw };
+  if (host === "freehire.me" && url.pathname.startsWith("/api/v1/go/"))
+    return { kind: "redirect", url: raw };
 
   if (/(^|\.)greenhouse\.io$/.test(host)) {
     const match = GREENHOUSE_JOB_PATH.exec(url.pathname);

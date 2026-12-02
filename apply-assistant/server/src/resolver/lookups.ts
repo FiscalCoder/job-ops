@@ -12,13 +12,13 @@ import type { AtsBoardsRepo } from "../store/ats-boards-repo.js";
 import type { CompanyLimitsRepo } from "../store/company-limits-repo.js";
 import type { FillPlansRepo } from "../store/fill-plans-repo.js";
 import type { FormSchemasRepo } from "../store/form-schemas-repo.js";
-import { classifyApplyUrl } from "./greenhouse-url.js";
-import { matchOnBoard } from "./match.js";
 import {
   companyWindow,
   limitFor,
   type PastApplication,
 } from "./company-window.js";
+import { classifyApplyUrl } from "./greenhouse-url.js";
+import { matchOnBoard } from "./match.js";
 import { employerKey } from "./text.js";
 
 /**
@@ -157,7 +157,7 @@ export function createLookups(deps: LookupsDeps) {
         postingId: link.postingId,
         pageUrl: link.pageUrl,
       };
-    if (link.kind === "greenhouse-short")
+    if (link.kind === "greenhouse-short" || link.kind === "redirect")
       return { type: "follow-short-link", url: link.url };
     if (link.kind === "posting")
       return {
