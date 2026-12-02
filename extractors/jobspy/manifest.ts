@@ -2,6 +2,7 @@ import {
   GLASSDOOR_SUPPORTED_COUNTRY_KEYS,
   JOBSPY_SUPPORTED_COUNTRY_KEYS,
 } from "@shared/location-support.js";
+import { withRemoteSearch } from "@shared/remote-search.js";
 import type {
   ExtractorManifest,
   ExtractorRuntimeContext,
@@ -52,7 +53,11 @@ export const manifest: ExtractorManifest = {
     const result = await runJobSpy({
       sites,
       searchTerms: context.searchTerms,
-      locations,
+      // Fork (remote-search.ts): Indeed also searches the country's remote jobs.
+      locations:
+        locations && sites.includes("indeed")
+          ? withRemoteSearch(locations, context.locationIntent)
+          : locations,
       location:
         context.settings.searchCities ?? context.settings.jobspyLocation,
       resultsWanted,

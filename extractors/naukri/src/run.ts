@@ -31,6 +31,8 @@ const PAGE_DELAY_MS = 1_200;
 const EXCERPT_MAX_CHARS = 800;
 /** New postings opened per run for their full text (about 20 new Naukri jobs a day). */
 const MAX_POSTINGS_OPENED = 40;
+/** A search's new jobs kept even when the limit, split over the cities, is lower. */
+export const MIN_NEW_JOBS_PER_SEARCH = 5;
 const POSTING_TIMEOUT_MS = 20_000;
 const POSTING_DELAY_MS = 2_000;
 
@@ -354,6 +356,7 @@ export function mapNaukriJob(row: NaukriRawJob): CreateJobInput | null {
     salary,
     location,
     locationEvidence,
+    ...(/^remote\b/i.test(location ?? "") ? { isRemote: true } : {}),
     datePosted: parseDatePosted(row.createdDate),
     jobDescription: toStringOrNull(row.jobDescription) ?? undefined,
     skills: tagsAndSkills ?? undefined,
@@ -660,7 +663,7 @@ async function collectForTerm(params: {
       await page.waitForTimeout(PAGE_DELAY_MS);
     }
 
-    return { jobs: jobs.slice(0, params.maxJobsPerTerm) };
+    return { jobs };
   } finally {
     await context.close();
   }
@@ -738,14 +741,19 @@ export async function runNaukri(
           };
         }
 
-        allJobs.push(...result.jobs);
+        // Fork: jobs already stored or found earlier in this run don't use up the limit.
+        const fresh = dedupeNaukriJobs(result.jobs, [
+          ...(options.existingJobUrls ?? []),
+          ...allJobs.map((job) => job.jobUrl),
+        ]).slice(0, maxJobsPerTerm);
+        allJobs.push(...fresh);
         options.onProgress?.({
           type: "term_complete",
           termIndex: runIndex,
           termTotal,
           searchTerm,
           location: location ?? undefined,
-          jobsFoundTerm: result.jobs.length,
+          jobsFoundTerm: fresh.length,
         });
       }
     }
@@ -756,7 +764,11 @@ export async function runNaukri(
         browser,
         userAgent,
         cookieStorageDir: options.cookieStorageDir,
-        jobs: dedupeNaukriJobs(allJobs, options.existingJobUrls),
+        // Fork: no more new jobs than can be opened; the next run finds the rest.
+        jobs: dedupeNaukriJobs(allJobs, options.existingJobUrls).slice(
+          0,
+          MAX_POSTINGS_OPENED,
+        ),
         shouldCancel: options.shouldCancel,
       }),
     };

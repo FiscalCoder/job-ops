@@ -32,6 +32,10 @@ const CITY_ALIASES: Record<string, string> = {
   calcutta: "kolkata", poona: "pune", trivandrum: "thiruvananthapuram",
 };
 
+/** One name per city, so "Bangalore" and "Bengaluru" match. */
+export const sameCityName = (word: string): string =>
+  CITY_ALIASES[word] ?? word;
+
 const words = (value: string | null | undefined): string[] =>
   (value ?? "")
     .normalize("NFKD")
@@ -54,7 +58,7 @@ export function placeWordsOf(location: string | null | undefined): Set<string> {
   return new Set(
     words(location)
       .filter((word) => !NOT_A_CITY.has(word) && !getCountryIso2Code(word))
-      .map((word) => CITY_ALIASES[word] ?? word),
+      .map(sameCityName),
   );
 }
 

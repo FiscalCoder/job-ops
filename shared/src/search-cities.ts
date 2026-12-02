@@ -1,3 +1,4 @@
+import { sameCityName } from "./job-matching-guards.js";
 import {
   getCountryIso2Code,
   getCountryNameVariants,
@@ -105,8 +106,11 @@ function matchesRequestedLocationTokens(
     .trim();
   if (!normalizedJobLocation || !normalizedRequestedLocation) return false;
 
-  const jobTokens = normalizedJobLocation.split(" ");
-  const requestedTokens = normalizedRequestedLocation.split(" ");
+  // Fork (job-matching-guards.ts): old and new city names match.
+  const jobTokens = normalizedJobLocation.split(" ").map(sameCityName);
+  const requestedTokens = normalizedRequestedLocation
+    .split(" ")
+    .map(sameCityName);
   if (requestedTokens.length > jobTokens.length) return false;
 
   for (let i = 0; i <= jobTokens.length - requestedTokens.length; i += 1) {

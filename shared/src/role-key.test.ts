@@ -39,6 +39,20 @@ describe("roleKey", () => {
     expect(roleKey("")).toBe("");
   });
 
+  it("reads the spellings boards use for one title or company", () => {
+    expect(roleKey("Sr. Full-Stack Engineer")).toBe(
+      roleKey("Senior Fullstack Engineer"),
+    );
+    expect(roleKey("Back End Developer")).toBe(roleKey("Backend Developer"));
+    const key = (employer: string) =>
+      companyRoleKey({ employer, title: "Software Engineer" });
+    expect(key("Vanguard India")).toBe(key("Vanguard"));
+    expect(key("Qualcomm India Private Limited")).toBe(key("Qualcomm"));
+    expect(key("Walmart Global Tech India")).toBe(key("Walmart"));
+    // Nothing left of the name: kept whole.
+    expect(key("India Private Limited")).not.toBe(key(""));
+  });
+
   it("pairs company and role", () => {
     expect(
       companyRoleKey({

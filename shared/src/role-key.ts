@@ -53,6 +53,24 @@ function namesAPlace(clause: string, location: string | null | undefined) {
   );
 }
 
+/** One spelling of the words boards write differently. */
+const TITLE_SPELLINGS: ReadonlyArray<[RegExp, string]> = [
+  [/\bfull stack\b/g, "fullstack"],
+  [/\bback end\b/g, "backend"],
+  [/\bfront end\b/g, "frontend"],
+  [/\bsr\b/g, "senior"],
+];
+
+/** "Vanguard India", "Qualcomm India Private" and "Walmart Global Tech India" by their own name. */
+function companyKey(name: string): string {
+  const full = normalizeCompanyName(name);
+  const core = full
+    .replace(/\b(pvt|private|india|global tech)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return core || full;
+}
+
 /** The title with a trailing place clause dropped (when ≥2 words remain) and brackets unwrapped. */
 export function roleKey(title: string, location?: string | null): string {
   let text = title;
@@ -64,7 +82,10 @@ export function roleKey(title: string, location?: string | null): string {
     namesAPlace(clause[2], location)
   )
     text = clause[1];
-  return normalizeJobTitle(text.replace(/[()[\]{}]/g, " "));
+  return TITLE_SPELLINGS.reduce(
+    (out, [pattern, to]) => out.replace(pattern, to),
+    normalizeJobTitle(text.replace(/[()[\]{}]/g, " ")),
+  );
 }
 
 /** Company + role key: equal for reposts of one role. */
@@ -73,5 +94,5 @@ export function companyRoleKey(job: {
   title: string;
   location?: string | null;
 }): string {
-  return `${normalizeCompanyName(job.employer)}|${roleKey(job.title, job.location)}`;
+  return `${companyKey(job.employer)}|${roleKey(job.title, job.location)}`;
 }

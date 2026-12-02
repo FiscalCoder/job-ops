@@ -8,6 +8,7 @@ import {
   getCountryIso2Code,
   normalizeCountryKey,
 } from "@shared/location-support.js";
+import { REMOTE_LOCATION } from "@shared/remote-search.js";
 import {
   matchesRequestedCountry,
   resolveSearchCities,
@@ -298,6 +299,7 @@ export async function runJobSpy(
     for (const searchTerm of searchTerms) {
       for (const location of runLocations) {
         runIndex += 1;
+        const remoteSearch = location === REMOTE_LOCATION;
         const locationToken = location ?? countryIndeed ?? "anywhere";
         const suffix = `${runIndex}_${slugForFilename(searchTerm)}_${slugForFilename(locationToken)}`;
         const outputCsv = join(OUTPUT_DIR, `jobspy_jobs_${suffix}.csv`);
@@ -331,7 +333,10 @@ export async function runJobSpy(
             stdio: ["ignore", "pipe", "pipe"],
             env: {
               ...process.env,
-              JOBSPY_SITES: sites || "indeed,linkedin,glassdoor",
+              // Fork (remote-search.ts): only Indeed takes "Remote" as a place.
+              JOBSPY_SITES: remoteSearch
+                ? "indeed"
+                : sites || "indeed,linkedin,glassdoor",
               JOBSPY_SEARCH_TERM: searchTerm,
               JOBSPY_TERM_INDEX: String(runIndex),
               JOBSPY_TERM_TOTAL: String(totalRuns),
@@ -410,7 +415,11 @@ export async function runJobSpy(
 
         const raw = await readFile(outputJson, "utf-8");
         const parsed = JSON.parse(raw) as Array<Record<string, unknown>>;
-        const filtered = mapJobSpyRows(parsed, countryIndeed, location);
+        const filtered = mapJobSpyRows(
+          parsed,
+          countryIndeed,
+          remoteSearch ? null : location,
+        );
 
         for (const job of filtered) {
           if (seenJobUrls.has(job.jobUrl)) continue;

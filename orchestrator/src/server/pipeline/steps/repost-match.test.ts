@@ -1,7 +1,26 @@
 import type { StoredRole } from "@server/repositories/job-roles";
 import type { CreateJobInput } from "@shared/types";
 import { describe, expect, it } from "vitest";
-import { dropReposts, sqliteTime } from "./repost-match";
+import {
+  dropReposts as drop,
+  repostCandidates,
+  sameText,
+  sqliteTime,
+} from "./repost-match";
+
+const text = (from: number, to: number) =>
+  Array.from({ length: to - from }, (_, i) => `word${from + i}`).join(" ");
+const TEXT = text(0, 100);
+const dropReposts = (
+  jobs: CreateJobInput[],
+  roles: StoredRole[],
+  storedText = TEXT,
+) =>
+  drop(
+    jobs,
+    repostCandidates(jobs, roles),
+    new Map(roles.map((role) => [role.id, storedText])),
+  );
 
 const job = (over: Partial<CreateJobInput>): CreateJobInput => ({
   source: "linkedin",
@@ -9,6 +28,7 @@ const job = (over: Partial<CreateJobInput>): CreateJobInput => ({
   employer: "Acme",
   jobUrl: `https://example.com/${Math.random()}`,
   location: "Bengaluru",
+  jobDescription: TEXT,
   ...over,
 });
 const stored = (over: Partial<StoredRole>): StoredRole => ({
@@ -58,6 +78,23 @@ describe("dropReposts", () => {
       [stored({})],
     );
     expect(result.reposts).toBe(0);
+  });
+
+  it("keeps another opening under the same title, and text too short to compare", () => {
+    const other = job({ jobDescription: text(500, 600) });
+    const halfSame = job({ jobDescription: text(50, 150) });
+    const excerpt = job({ jobDescription: "word0 word1 word2 word3" });
+    const none = job({ jobDescription: undefined });
+    const jobs = [other, halfSame, excerpt, none];
+    expect(dropReposts(jobs, [stored({})]).jobs).toEqual(jobs);
+  });
+
+  it("drops a repost whose text was trimmed or lightly edited", () => {
+    expect(sameText(TEXT, text(0, 80))).toBe(true);
+    expect(sameText(`<p>${TEXT}</p> Apply now!`, TEXT.toUpperCase())).toBe(
+      true,
+    );
+    expect(sameText(undefined, undefined)).toBe(false);
   });
 
   it("formats cutoffs like SQLite's datetime('now')", () => {

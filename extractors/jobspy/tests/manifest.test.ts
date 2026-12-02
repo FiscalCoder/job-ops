@@ -68,4 +68,26 @@ describe("JobSpy manifest map-radius planning", () => {
       expect.objectContaining({ locations, resultsWanted: 50 }),
     );
   });
+
+  it("adds a remote search for Indeed, not for LinkedIn alone", async () => {
+    const run = (selectedSources: string[]) =>
+      manifest.run({
+        source: "indeed",
+        selectedSources,
+        settings: {},
+        searchTerms: ["developer"],
+        selectedCountry: "india",
+        locationIntent: {
+          workplaceTypes: ["remote"],
+          geoScope: "selected_plus_remote_worldwide",
+        },
+        sourceLocationPlan: { requestedCities: ["pune"] },
+      } as unknown as ExtractorRuntimeContext);
+
+    await run(["indeed", "linkedin"]);
+    await run(["linkedin"]);
+    expect(
+      runJobSpyMock.mock.calls.map(([options]) => options.locations),
+    ).toEqual([["Remote", "pune"], ["pune"]]);
+  });
 });

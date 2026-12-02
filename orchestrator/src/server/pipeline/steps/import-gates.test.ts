@@ -8,7 +8,11 @@ vi.mock("@infra/logger", () => ({
 vi.mock("@server/repositories/jobs", () => ({
   listJobLinks: vi.fn(async () => []),
 }));
+const { TEXT } = vi.hoisted(() => ({
+  TEXT: Array.from({ length: 60 }, (_, i) => `word${i}`).join(" "),
+}));
 vi.mock("@server/repositories/job-roles", () => ({
+  listDescriptions: vi.fn(async () => new Map([["s1", TEXT]])),
   listRolesSince: vi.fn(async () => [
     {
       id: "s1",
@@ -27,6 +31,7 @@ const job = (title: string): CreateJobInput => ({
   employer: "Acme",
   location: "Pune",
   jobUrl: `https://example.com/${title}`,
+  jobDescription: TEXT,
 });
 
 describe("dedupeBeforeImport", () => {

@@ -1,9 +1,14 @@
+import { withRemoteSearch } from "@shared/remote-search.js";
 import { resolveSearchCities } from "@shared/search-cities.js";
 import type {
   ExtractorManifest,
   ExtractorProgressEvent,
 } from "@shared/types/extractors";
-import { naukriFreshnessFor, runNaukri } from "./src/run";
+import {
+  MIN_NEW_JOBS_PER_SEARCH,
+  naukriFreshnessFor,
+  runNaukri,
+} from "./src/run";
 
 function toProgress(event: {
   type: string;
@@ -68,8 +73,9 @@ export const manifest: ExtractorManifest = {
       1,
       context.sourceLocationPlan?.requestedCities.length ?? 0,
     );
+    // Fork: a search reads 20 results whatever the limit, so keep at least a few of them.
     const maxJobsPerTerm = Math.max(
-      1,
+      MIN_NEW_JOBS_PER_SEARCH,
       Math.ceil(configuredMaxJobsPerTerm / locationCount),
     );
     const existingJobUrls = await context.getExistingJobUrls?.();
@@ -77,11 +83,15 @@ export const manifest: ExtractorManifest = {
     const result = await runNaukri({
       cookieStorageDir: context.cookieStorageDir,
       searchTerms: context.searchTerms,
-      locations: resolveSearchCities({
-        list: context.sourceLocationPlan?.requestedCities,
-        single:
-          context.settings.searchCities ?? context.settings.jobspyLocation,
-      }),
+      // Fork (remote-search.ts): Naukri takes "Remote" as a place.
+      locations: withRemoteSearch(
+        resolveSearchCities({
+          list: context.sourceLocationPlan?.requestedCities,
+          single:
+            context.settings.searchCities ?? context.settings.jobspyLocation,
+        }),
+        context.locationIntent,
+      ),
       existingJobUrls,
       maxJobsPerTerm,
       freshness: naukriFreshnessFor(process.env.JOB_DISCOVERY_MAX_AGE_HOURS),

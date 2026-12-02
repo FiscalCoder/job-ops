@@ -21,6 +21,14 @@ describe("search-cities", () => {
     expect(parseSearchCitiesSetting("")).toEqual([]);
   });
 
+  it("matches a city under its old and new name", () => {
+    expect(matchesRequestedCity("Bangalore, India", "bengaluru")).toBe(true);
+    expect(matchesRequestedCity("Bengaluru, Karnataka", "bangalore")).toBe(
+      true,
+    );
+    expect(matchesRequestedCity("Chennai, India", "bengaluru")).toBe(false);
+  });
+
   it("serializes search cities", () => {
     expect(serializeSearchCitiesSetting(["Leeds", "London"])).toBe(
       "Leeds|London",

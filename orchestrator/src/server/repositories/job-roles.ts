@@ -1,4 +1,4 @@
-import { and, gte, isNotNull } from "drizzle-orm";
+import { and, gte, inArray, isNotNull } from "drizzle-orm";
 import { db, schema } from "../db/index";
 import { privateDataScopeFilter } from "../tenancy/private-scope";
 
@@ -40,6 +40,27 @@ export async function listRolesSince(sinceIso: string): Promise<StoredRole[]> {
     })
     .from(jobs)
     .where(and(privateDataScopeFilter(jobs), gte(jobs.discoveredAt, sinceIso)));
+}
+
+/** Stored descriptions by job id. */
+export async function listDescriptions(
+  ids: readonly string[],
+): Promise<Map<string, string>> {
+  const rows: Array<{ id: string; text: string | null }> = [];
+  // SQLite limits how many values one query binds.
+  for (let at = 0; at < ids.length; at += 500)
+    rows.push(
+      ...(await db
+        .select({ id: jobs.id, text: jobs.jobDescription })
+        .from(jobs)
+        .where(
+          and(
+            privateDataScopeFilter(jobs),
+            inArray(jobs.id, ids.slice(at, at + 500)),
+          ),
+        )),
+    );
+  return new Map(rows.map((row) => [row.id, row.text ?? ""]));
 }
 
 /** Scored jobs discovered at or after `sinceIso`, with what score reuse compares. */
