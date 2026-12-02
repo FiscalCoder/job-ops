@@ -71,6 +71,12 @@ vi.mock("@infra/request-context", () => ({
   getUserId: () => "user-1",
 }));
 
+// Fork: score reuse reads stored scores; these tests use none.
+vi.mock("./score-reuse", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./score-reuse")>()),
+  loadReuseIndex: vi.fn(async () => new Map()),
+}));
+
 describe("scoreJobsStep auto-skip behavior", () => {
   beforeEach(async () => {
     vi.clearAllMocks();

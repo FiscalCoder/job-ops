@@ -13,7 +13,11 @@ import { asyncPool } from "@server/utils/async-pool";
 import type { Job } from "@shared/types";
 import { progressHelpers, updateProgress } from "../progress";
 import { resolveScoringPlan, type ScoringPlan } from "./cli-scoring";
-import { gateBeforeScoring, loadScoringGates } from "./scoring-gates";
+import {
+  gateBeforeScoring,
+  loadScoringGates,
+  orderForScoring,
+} from "./scoring-gates";
 import type { ScoredJob } from "./types";
 
 const SCORING_CONCURRENCY = 4;
@@ -52,7 +56,7 @@ export async function scoreJobsStep(args: {
     : null;
 
   // Fork (scoring-gates.ts): checks that settle a score without an LLM call.
-  const gates = await loadScoringGates();
+  const gates = await loadScoringGates(args.scoringInstructions);
 
   updateProgress({
     step: "scoring",
@@ -77,7 +81,7 @@ export async function scoreJobsStep(args: {
     unprocessedJobs.length > 0 ? await resolveScoringPlan() : IDLE_SCORING_PLAN;
 
   await asyncPool({
-    items: unprocessedJobs,
+    items: orderForScoring(unprocessedJobs, gates),
     concurrency: plan.concurrency,
     shouldStop: args.shouldCancel,
     task: async (job) => {
