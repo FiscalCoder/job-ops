@@ -44,7 +44,8 @@ import {
   resolveResumeProjectsSettings,
 } from "../services/resumeProjects";
 import { LlmNotConfiguredError } from "../services/scorer";
-import { generateTailoring } from "../services/summary";
+// Fork (tailoring-guard.ts): generateTailoring with the resume-evidence gate.
+import { generateTailoring } from "../services/tailoring-guard";
 import {
   type PendingChallenge,
   progressHelpers,
@@ -908,6 +909,7 @@ export async function summarizeJob(
         const tailoringResult = await generateTailoring(
           job.jobDescription || "",
           profile,
+          job,
         );
         if (tailoringResult.success && tailoringResult.data) {
           tailoringUsageSucceeded = true;
