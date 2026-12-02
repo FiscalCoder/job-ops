@@ -57,8 +57,13 @@ const SMART_ROUTER_SCHEMA: JsonSchemaDefinition = {
             type: ["string", "null"],
             description: "Optional stage target suggestion.",
           },
+          interviewAt: {
+            type: ["string", "null"],
+            description:
+              "Agreed interview start as ISO 8601, or null when none is stated.",
+          },
         },
-        required: ["note", "suggestedStageTarget"],
+        required: ["note", "suggestedStageTarget", "interviewAt"],
         additionalProperties: false,
       },
       reason: {
@@ -192,6 +197,7 @@ OTHER FIELDS:
 - stageTarget must be one of: ${POST_APPLICATION_ROUTER_STAGE_TARGETS.join("|")}. Use no_change for irrelevant emails.
 - "Your application was viewed" notifications (e.g. LinkedIn) are no_change: nobody has contacted the user. Use recruiter_screen only when a recruiter actually reaches out to talk or schedule a screen.
 - stageEventPayload should be minimal structured data or null.
+- stageEventPayload.interviewAt: only when the email states one definite interview date and start time (a confirmation, invite or reschedule), as ISO 8601. Add the UTC offset when the email names a timezone ("3 PM IST" is +05:30); leave the offset out when it doesn't. Work out the year and relative days from the email's Date. null when several slots are offered, the time isn't fixed, or it is cancelled.
 
 Active jobs (index. company: title):
 ${compactActiveJobsList}

@@ -83,6 +83,26 @@ it("sends each account's alerts in its own scope, even after a failed or skipped
   ]);
 });
 
+it("pushes each account's interviews in its own scope, even after its alerts failed", async () => {
+  execute.mockReset();
+  const pushed: unknown[] = [];
+  await syncGmailAccounts(
+    [
+      { tenantId: "t1", userId: "u1", accountKey: "default" },
+      { tenantId: "t2", userId: "u2", accountKey: "work" },
+    ],
+    async () => true,
+    async () => {
+      throw new Error("ntfy down");
+    },
+    async () => {
+      pushed.push(getRequestContext()?.userId);
+      if (pushed.length === 1) throw new Error("intast down");
+    },
+  );
+  expect(pushed).toEqual(["u1", "u2"]);
+});
+
 describe("getGmailAutoSyncMinutes", () => {
   it("defaults to hourly and reports a server-off sync as null", () => {
     expect(getGmailAutoSyncMinutes({})).toBe(60);

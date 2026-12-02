@@ -1,7 +1,8 @@
 /**
  * Fork-only: syncs every connected Gmail account on a timer so the tracking
  * inbox stays current without pressing "Sync", then sends phone alerts for the
- * users who turned them on. Each user switches both in Settings → Automatic runs.
+ * users who turned them on (both switched in Settings → Automatic runs), and
+ * the owner's interviews to Intast.
  */
 
 import { logger } from "@infra/logger";
@@ -13,6 +14,7 @@ import { isAutomationEnabled } from "@server/services/automation/automation-sett
 import { and, eq, ne } from "drizzle-orm";
 import { executePostApplicationProviderAction } from "../providers/service";
 import { runGmailAlerts } from "./gmail-alerts";
+import { pushInterviews } from "./intast-push";
 
 const { postApplicationIntegrations } = schema;
 
@@ -71,6 +73,7 @@ export async function syncGmailAccounts(
   isEnabled: () => Promise<boolean> = () =>
     isAutomationEnabled("gmailAutoSync"),
   sendAlerts: (accountKey: string) => Promise<unknown> = runGmailAlerts,
+  sendInterviews: () => Promise<unknown> = pushInterviews,
 ): Promise<void> {
   for (const account of accounts) {
     await inScope(account, "Scheduled Gmail sync failed", async () => {
@@ -85,6 +88,9 @@ export async function syncGmailAccounts(
     });
     await inScope(account, "Gmail alerts failed", () =>
       sendAlerts(account.accountKey),
+    );
+    await inScope(account, "Intast interview push failed", () =>
+      sendInterviews(),
     );
   }
 }
