@@ -4,9 +4,9 @@ import type { ResumeFacts } from "../src/plan/resume-facts.js";
 
 /** A one-page PDF whose text layer holds `lines` (enough of the format for a parser). */
 function pdfWith(lines: readonly string[]): Uint8Array {
-  const escape = (s: string) => s.replace(/[\\()]/g, (c) => `\\${c}`);
+  const escapePdf = (s: string) => s.replace(/[\\()]/g, (c) => `\\${c}`);
   const stream = `BT /F1 10 Tf 50 780 Td 12 TL ${lines
-    .map((line) => `(${escape(line)}) Tj T*`)
+    .map((line) => `(${escapePdf(line)}) Tj T*`)
     .join(" ")} ET`;
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",

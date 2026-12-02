@@ -52,7 +52,9 @@ describe("score reuse", () => {
   it("reuses an AI score for the same company, role and description", () => {
     const hit = findReusable(job({}), buildReuseIndex([row({})]));
     expect(hit).toMatchObject({ id: "old", score: 82 });
-    expect(reusedReason(hit!)).toBe("Strong Node match. (reused from old)");
+    expect(hit && reusedReason(hit)).toBe(
+      "Strong Node match. (reused from old)",
+    );
   });
 
   it("never reuses across another description, a short description, or itself", () => {
