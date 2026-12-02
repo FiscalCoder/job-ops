@@ -5,7 +5,8 @@ import { claudeOff } from "../claude/off.js";
 import type { ClaudeAnswer } from "../claude/questions.js";
 import { traceUsage } from "../claude/usage-trace.js";
 import { type JobOpsApi, JobOpsError } from "../jobops/client.js";
-import { buildKit } from "../kit/kit.js";
+import { buildKit, type KitGroup } from "../kit/kit.js";
+import { checkResume, readPdf } from "../kit/resume-check.js";
 import { resumeFacts } from "../plan/resume-facts.js";
 import { tailoredFor } from "../plan/tailored-resume.js";
 import type { AnswerBankRepo } from "../store/answer-bank-repo.js";
@@ -103,12 +104,22 @@ export function createKitRoutes(deps: KitRoutesDeps) {
   router.get("/kit/:jobId", async (req: AuthedRequest, res: Response) => {
     const jobId = String(req.params.jobId);
     try {
-      const [job, design] = await Promise.all([
+      const [job, design, pdf] = await Promise.all([
         jobOps.getJob(tokenOf(req), jobId),
         jobOps.getDesignResume(tokenOf(req)),
+        // No PDF yet (or unreadable): the kit is shown without the resume check.
+        jobOps
+          .getPdf(tokenOf(req), jobId)
+          .then(readPdf)
+          .catch(() => null),
       ]);
       const target = targets.get(jobId);
       const posting = target?.status === "matched" ? target.postingUrl : null;
+      const resume = tailoredFor(resumeFacts(design), job);
+      const bank = bankMap();
+      const resumeCheck: KitGroup | null = pdf
+        ? checkResume(pdf, resume, bank.get("identity.first_name") ?? null)
+        : null;
       sendOk(
         res,
         buildKit({
@@ -120,9 +131,10 @@ export function createKitRoutes(deps: KitRoutesDeps) {
             applyUrl: posting ?? job.applicationLink ?? job.jobUrl,
             tailoredSummary: job.tailoredSummary ?? null,
           },
-          resume: tailoredFor(resumeFacts(design), job),
-          bank: bankMap(),
+          resume,
+          bank,
           plan: planStore.get(jobId)?.plan ?? null,
+          resumeCheck,
         }),
       );
     } catch (error) {

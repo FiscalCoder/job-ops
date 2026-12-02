@@ -44,6 +44,8 @@ export interface KitInput {
   readonly resume: ResumeFacts;
   readonly bank: ReadonlyMap<string, string>;
   readonly plan: FillPlan | null;
+  /** The tailored PDF checked as a parser reads it (resume-check.ts); absent when there's no PDF. */
+  readonly resumeCheck?: KitGroup | null;
 }
 
 /** Answer-bank keys shown under "Work and location", in this order. */
@@ -168,8 +170,18 @@ function educationGroup({ resume }: KitInput): KitGroup {
 }
 
 const MONTH_NAMES = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
 ] as const;
 
 /** "Sep 2023", or the year alone when the month isn't known. */
@@ -277,6 +289,7 @@ export function buildKit(input: KitInput): Kit {
       ...experienceGroups(input),
       educationGroup(input),
       skillsGroup(input),
+      ...(input.resumeCheck ? [input.resumeCheck] : []),
       thisJobGroup(input),
       sensitiveGroup(input),
     ].filter((g) => g.items.length > 0),
