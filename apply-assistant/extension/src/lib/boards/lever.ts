@@ -1,4 +1,4 @@
-import { type BoardApi, getJson, getText } from "./types";
+import { type BoardApi, getJson, getPosting, getText } from "./types";
 
 /**
  * Lever: the public postings API for listings and liveness; the form is the <form> of the
@@ -77,7 +77,10 @@ export const lever: BoardApi = {
   },
 
   async verify(deps, token, postingId) {
-    const found = await posting(deps, token, postingId);
+    const found = (await getPosting(
+      deps,
+      `${site(token)}/${encodeURIComponent(postingId)}?mode=json`,
+    )) as LeverPosting | null;
     return {
       live: found !== null,
       url:

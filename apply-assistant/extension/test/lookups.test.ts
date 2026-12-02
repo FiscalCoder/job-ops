@@ -439,6 +439,63 @@ describe("runTask", () => {
     });
   });
 
+  it("verify-job: a rate limit, server error or network failure never reports the posting closed", async () => {
+    const failures: Array<[string, typeof fetch]> = [
+      ["429", (async () => new Response("", { status: 429 })) as typeof fetch],
+      ["503", (async () => new Response("", { status: 503 })) as typeof fetch],
+      [
+        "network",
+        (async () => {
+          throw new TypeError("Failed to fetch");
+        }) as typeof fetch,
+      ],
+    ];
+    for (const [label, fetchImpl] of failures) {
+      for (const [ats, token, postingId] of [
+        ["greenhouse", "acme", "11"],
+        ["lever", "valiantys", "38eed682"],
+        ["ashby", "elevenlabs", "c7d59014"],
+      ] as const) {
+        const { deps: d, submitted } = deps(fetchImpl);
+        await expect(
+          runTask(
+            d,
+            pending({
+              type: "verify-job",
+              ats,
+              token,
+              postingId,
+              region: "us",
+            }),
+          ),
+          `${ats} ${label}`,
+        ).rejects.toThrow();
+        expect(submitted, `${ats} ${label}`).toEqual([]);
+      }
+    }
+  });
+
+  it("fetch-schema: a live posting whose form failed to load is retried, not closed", async () => {
+    const web = fakeWeb({
+      ...board,
+      [`${API}/acme/jobs/11?questions=true`]: () =>
+        new Response("", { status: 429 }),
+    });
+    const { deps: d, submitted } = deps(web.fetchImpl);
+    await expect(
+      runTask(
+        d,
+        pending({
+          type: "fetch-schema",
+          ats: "greenhouse",
+          token: "acme",
+          postingId: "11",
+        }),
+      ),
+    ).rejects.toThrow();
+    expect(submitted).toEqual([]);
+  });
+
   it("fetch-schema: sends the form, or reports the posting closed", async () => {
     const ok = deps(fakeWeb(board).fetchImpl, () => ({ status: "planned" }));
     expect(
@@ -531,7 +588,10 @@ describe("runLookups", () => {
   });
 
   it("with onlyJobId, runs that job's lookups and leaves the rest of the queue", async () => {
-    const task = { type: "follow-short-link", url: "https://grnh.se/broken" } as const;
+    const task = {
+      type: "follow-short-link",
+      url: "https://grnh.se/broken",
+    } as const;
     const { client } = server([
       [pending(task), { ...pending(task, "Other Co"), jobId: "j2" }],
     ]);

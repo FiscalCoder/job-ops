@@ -1,4 +1,4 @@
-import { type BoardApi, type BoardListing, getJson } from "./types";
+import { type BoardApi, type BoardListing, getJson, getPosting } from "./types";
 
 /**
  * Ashby: the public posting API for listings, and the read-only `ApiJobPosting` query that
@@ -73,7 +73,10 @@ export const ashby: BoardApi = {
   },
 
   async verify(deps, token, postingId) {
-    const jobs = (await listed(deps, token)) ?? [];
+    const data = (await getPosting(deps, board(token))) as {
+      jobs?: unknown;
+    } | null;
+    const jobs = Array.isArray(data?.jobs) ? (data.jobs as AshbyJob[]) : [];
     const found = jobs.find((j) => text(j.id) === postingId);
     return {
       live: found !== undefined && found.isListed !== false,

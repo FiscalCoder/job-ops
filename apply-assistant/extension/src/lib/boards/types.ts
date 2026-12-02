@@ -62,6 +62,24 @@ export async function getJson(
   }
 }
 
+/**
+ * A posting lookup for liveness: the body, or null only when the board says it's gone
+ * (404/410). A rate limit, server error or network failure throws, so a failed check is
+ * retried later instead of reading as "posting closed".
+ */
+export async function getPosting(
+  deps: BoardDeps,
+  url: string,
+): Promise<unknown> {
+  await deps.pause();
+  const res = await deps.fetch(url, {
+    headers: { accept: "application/json" },
+  });
+  if (res.status === 404 || res.status === 410) return null;
+  if (!res.ok) throw new Error(`board answered ${res.status}, try later`);
+  return (await res.json()) as unknown;
+}
+
 export async function getText(
   deps: BoardDeps,
   url: string,

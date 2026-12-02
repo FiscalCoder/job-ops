@@ -267,7 +267,9 @@ async function fetchSchema(
 ) {
   const payload = await BOARDS[ats].form(deps, token, postingId);
   if (!payload) {
-    const { url } = await BOARDS[ats].verify(deps, token, postingId);
+    const { live, url } = await BOARDS[ats].verify(deps, token, postingId);
+    // A live posting whose form didn't load is a failed fetch, not a closed posting.
+    if (live) throw new Error("form couldn't be fetched, try later");
     const outcome = await deps.submit({
       type: "job",
       ats,

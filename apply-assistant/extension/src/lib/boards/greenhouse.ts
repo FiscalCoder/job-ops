@@ -3,7 +3,7 @@ import {
   getJobDetails,
   getJobsFromBoard,
 } from "@career-boards/greenhouse";
-import { type BoardApi, getJson } from "./types";
+import { type BoardApi, getJson, getPosting } from "./types";
 
 /** Greenhouse's public Job Board API (read through upstream's career-boards package). */
 
@@ -64,7 +64,7 @@ export const greenhouse: BoardApi = {
   },
 
   async verify(deps, token, postingId) {
-    const found = (await getJson(deps, posting(token, postingId))) as {
+    const found = (await getPosting(deps, posting(token, postingId))) as {
       absolute_url?: unknown;
     } | null;
     return {
