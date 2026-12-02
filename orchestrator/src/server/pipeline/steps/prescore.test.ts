@@ -188,6 +188,20 @@ describe("prescoreJob", () => {
       ["no-listing", 50, true],
       ["title-language", 65, false],
     ]);
+    // Live since 2026-12-02 too; the title-language rule stays watch-only.
+    expect(
+      prescoreJob(job({ title: "Account Executive" }), rules)[0]?.live,
+    ).toBe(true);
+    expect(
+      prescoreJob(
+        job({
+          salaryMaxAmount: 1_000_000,
+          salaryCurrency: "INR",
+          salaryInterval: "year",
+        }),
+        rules,
+      )[0],
+    ).toMatchObject({ rule: "low-pay", live: true });
     expect(prescoreReason(hits[0])).toBe(
       "capped at 25: not a regular job — pre-scored without AI (upper bound); Rescore for an exact score",
     );

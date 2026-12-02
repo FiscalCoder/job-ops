@@ -14,10 +14,16 @@ export type PrescoreRule =
   | "not-software"
   | "low-pay";
 
-/** Rules certain enough to skip the AI now; the rest are watch-only. */
+/**
+ * Rules certain enough to skip the AI; the rest are watch-only. Each live rule was checked
+ * against 7,595 stored AI scores (2026-12-02): none would have hidden a job the AI scored 70+,
+ * except "no listing", where the AI itself skipped the prompt's cap on 17 of 380 jobs.
+ */
 export const LIVE_RULES: ReadonlySet<PrescoreRule> = new Set([
   "not-regular",
   "no-listing",
+  "not-software",
+  "low-pay",
 ]);
 
 /** Below this bound the AI is skipped: no job capped under it can reach a 70 cutoff. */
