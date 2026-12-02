@@ -180,11 +180,11 @@ describe("iCIMS work history", () => {
     expect(focusSearchBox(ref)).toBe(false);
     // Opened (jsdom has no layout: a shown box gets a rect).
     search?.removeAttribute("hidden");
-    vi.spyOn(HTMLElement.prototype, "getClientRects").mockImplementation(function (
-      this: HTMLElement,
-    ) {
-      return (this.hidden ? [] : [{}]) as unknown as DOMRectList;
-    });
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockImplementation(
+      function (this: HTMLElement) {
+        return (this.hidden ? [] : [{}]) as unknown as DOMRectList;
+      },
+    );
     expect(focusSearchBox(ref)).toBe(true);
     expect(document.activeElement).toBe(search);
     vi.restoreAllMocks();
@@ -236,7 +236,13 @@ describe("Greenhouse's employment entries", () => {
 
 describe("dropdown prompts", () => {
   it("are never choices", () => {
-    for (const prompt of ["— Make a Selection —", "Select…", "Please select", "-- Choose one --", "No states available"])
+    for (const prompt of [
+      "— Make a Selection —",
+      "Select…",
+      "Please select",
+      "-- Choose one --",
+      "No states available",
+    ])
       expect(PLACEHOLDER.test(prompt), prompt).toBe(true);
     for (const choice of ["Tamil Nadu", "Selection Committee", "Other"])
       expect(PLACEHOLDER.test(choice), choice).toBe(false);
@@ -318,6 +324,11 @@ describe("isSupportedPosting", () => {
         "https://jobs.lever.co/acme/0f6b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d/apply",
       ),
     ).toBe(true);
+    expect(
+      isSupportedPosting(
+        "https://jobs.eu.lever.co/acme/0f6b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d/apply",
+      ),
+    ).toBe(true);
     expect(isSupportedPosting("https://job-boards.greenhouse.io/acme")).toBe(
       false,
     );
@@ -368,7 +379,9 @@ describe("the same kind of widget on another site", () => {
       ]),
     ).toBe(true);
     expect(portableSteps([{ action: "click", value: "#x1_dd" }])).toBe(false);
-    expect(portableSteps([{ action: "click", value: "[name=rcf3217]" }])).toBe(false);
+    expect(portableSteps([{ action: "click", value: "[name=rcf3217]" }])).toBe(
+      false,
+    );
     expect(portableSteps([])).toBe(false);
   });
 });

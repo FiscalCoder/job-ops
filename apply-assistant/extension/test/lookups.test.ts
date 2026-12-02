@@ -365,6 +365,43 @@ describe("runTask", () => {
         },
       });
     });
+
+    it("uses Lever's EU hosts for an EU posting", async () => {
+      const EU = "https://api.eu.lever.co/v0/postings";
+      const euPosting = {
+        ...posting,
+        hostedUrl: `https://jobs.eu.lever.co/valiantys/${POSTING}`,
+      };
+      const euWeb = fakeWeb({
+        [`${EU}/valiantys/${POSTING}?mode=json`]: () => json(euPosting),
+        [`https://jobs.eu.lever.co/valiantys/${POSTING}/apply`]: () =>
+          new Response(
+            '<form id="application-form"><input name="name"></form>',
+          ),
+      });
+      const { deps: d, submitted } = deps(euWeb.fetchImpl, () => ({
+        status: "planned",
+      }));
+      const task = {
+        ats: "lever",
+        token: "valiantys",
+        postingId: POSTING,
+      } as const;
+      await runTask(d, pending({ type: "verify-job", ...task, region: "eu" }));
+      await runTask(
+        d,
+        pending({ type: "fetch-schema", ...task, region: "eu" }),
+      );
+      expect(submitted).toEqual([
+        expect.objectContaining({
+          type: "job",
+          live: true,
+          url: euPosting.hostedUrl,
+        }),
+        expect.objectContaining({ type: "schema", ats: "lever" }),
+      ]);
+      expect(euWeb.calls.some((c) => c.includes("api.lever.co"))).toBe(false);
+    });
   });
 
   it("verify-job: live posting, and a closed one", async () => {

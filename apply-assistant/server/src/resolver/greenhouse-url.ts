@@ -19,6 +19,8 @@ export type ApplyUrlKind =
       ats: Exclude<Ats, "greenhouse">;
       token: string;
       postingId: string;
+      /** Set only for Lever's EU hosts (jobs.eu.lever.co / api.eu.lever.co). */
+      region?: "eu";
     }
   | { kind: "board"; board: string }
   | { kind: "other" };
@@ -76,7 +78,7 @@ export function classifyApplyUrl(raw: string): ApplyUrlKind {
       };
   }
 
-  if (host === "jobs.lever.co") {
+  if (host === "jobs.lever.co" || host === "jobs.eu.lever.co") {
     const match = LEVER_JOB_PATH.exec(url.pathname);
     if (match?.[1] && match[2])
       return {
@@ -84,6 +86,7 @@ export function classifyApplyUrl(raw: string): ApplyUrlKind {
         ats: "lever",
         token: decodeURIComponent(match[1]),
         postingId: match[2].toLowerCase(),
+        ...(host === "jobs.eu.lever.co" ? { region: "eu" as const } : {}),
       };
   }
 

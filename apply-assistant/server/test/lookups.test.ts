@@ -333,6 +333,30 @@ describe("lookups", () => {
     });
   });
 
+  it("keeps an EU Lever posting on Lever's EU hosts when fetching its form", async () => {
+    const { call } = await start();
+    const postingId = "38eed682-f5e3-4369-b871-cc1efcb36135";
+    await call("/lookups/results", {
+      type: "job",
+      ats: "lever",
+      jobId: "linkedin",
+      token: "valiantys",
+      postingId,
+      url: `https://jobs.eu.lever.co/valiantys/${postingId}`,
+      live: true,
+    });
+    const pending = await call("/lookups/pending");
+    expect(
+      pending.json.data.find((p: any) => p.jobId === "linkedin")?.task,
+    ).toEqual({
+      type: "fetch-schema",
+      ats: "lever",
+      token: "valiantys",
+      postingId,
+      region: "eu",
+    });
+  });
+
   it("remembers that a company has no Greenhouse board", async () => {
     const { call } = await start();
     const res = await call("/lookups/results", {

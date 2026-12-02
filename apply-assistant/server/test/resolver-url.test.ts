@@ -91,6 +91,20 @@ describe("classifyApplyUrl", () => {
     });
   });
 
+  it("recognises Lever's EU postings", () => {
+    expect(
+      classifyApplyUrl(
+        "https://jobs.eu.lever.co/valiantys/38eed682-f5e3-4369-b871-cc1efcb36135",
+      ),
+    ).toEqual({
+      kind: "posting",
+      ats: "lever",
+      token: "valiantys",
+      postingId: "38eed682-f5e3-4369-b871-cc1efcb36135",
+      region: "eu",
+    });
+  });
+
   it("labels job boards and anything else", () => {
     expect(classifyApplyUrl("https://in.linkedin.com/jobs/view/123")).toEqual({
       kind: "board",

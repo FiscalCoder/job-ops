@@ -54,7 +54,14 @@ export type LookupTask =
   | { type: "follow-short-link"; url: string }
   | { type: "list-board"; ats: Ats; token: string }
   | { type: "find-board"; employer: string }
-  | { type: "fetch-schema"; ats: Ats; token: string; postingId: string };
+  | {
+      type: "fetch-schema";
+      ats: Ats;
+      token: string;
+      postingId: string;
+      /** Lever's EU hosts; absent means the default (US) hosts. */
+      region?: "eu";
+    };
 
 export interface PendingLookup {
   readonly jobId: string;
@@ -165,7 +172,7 @@ export function createLookups(deps: LookupsDeps) {
         ats: link.ats,
         token: link.token,
         postingId: link.postingId,
-        region: "us",
+        region: link.region ?? "us",
       };
     const cached = boards.getFresh(employerKey(job.employer));
     if (cached)
@@ -188,6 +195,9 @@ export function createLookups(deps: LookupsDeps) {
           ats: target.ats,
           token: target.boardToken,
           postingId: target.postingId,
+          ...(target.postingUrl?.includes(".eu.lever.co")
+            ? { region: "eu" as const }
+            : {}),
         };
   };
 

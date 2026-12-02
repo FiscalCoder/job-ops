@@ -7,7 +7,13 @@ import { classifyApplyUrl } from "../../../server/src/resolver/greenhouse-url";
 import { ashby } from "./boards/ashby";
 import { greenhouse } from "./boards/greenhouse";
 import { lever } from "./boards/lever";
-import type { Ats, BoardApi, BoardJob, BoardListing } from "./boards/types";
+import type {
+  Ats,
+  BoardApi,
+  BoardJob,
+  BoardListing,
+  Region,
+} from "./boards/types";
 
 /**
  * The extension half of the resolver: performs each lookup task the server hands out, from
@@ -29,7 +35,13 @@ export type LookupTask =
   | { type: "follow-short-link"; url: string }
   | { type: "list-board"; ats: Ats; token: string }
   | { type: "find-board"; employer: string }
-  | { type: "fetch-schema"; ats: Ats; token: string; postingId: string };
+  | {
+      type: "fetch-schema";
+      ats: Ats;
+      token: string;
+      postingId: string;
+      region?: "eu";
+    };
 
 export interface PendingLookup {
   readonly jobId: string;
@@ -205,8 +217,14 @@ async function verifyJob(
   ats: Ats,
   token: string,
   postingId: string,
+  region?: Region,
 ) {
-  const { live, url } = await BOARDS[ats].verify(deps, token, postingId);
+  const { live, url } = await BOARDS[ats].verify(
+    deps,
+    token,
+    postingId,
+    region,
+  );
   const outcome = await deps.submit({
     type: "job",
     ats,
@@ -259,7 +277,14 @@ async function followShortLink(deps: LookupDeps, jobId: string, url: string) {
   // A click-through link (freehire) can land on an Ashby or Lever posting too.
   const link = classifyApplyUrl(landed);
   if (link.kind === "posting")
-    return verifyJob(deps, jobId, link.ats, link.token, link.postingId);
+    return verifyJob(
+      deps,
+      jobId,
+      link.ats,
+      link.token,
+      link.postingId,
+      link.region,
+    );
   return "short link doesn't lead to a Greenhouse, Ashby or Lever posting";
 }
 
@@ -269,10 +294,16 @@ async function fetchSchema(
   ats: Ats,
   token: string,
   postingId: string,
+  region?: Region,
 ) {
-  const payload = await BOARDS[ats].form(deps, token, postingId);
+  const payload = await BOARDS[ats].form(deps, token, postingId, region);
   if (!payload) {
-    const { live, url } = await BOARDS[ats].verify(deps, token, postingId);
+    const { live, url } = await BOARDS[ats].verify(
+      deps,
+      token,
+      postingId,
+      region,
+    );
     // A live posting whose form didn't load is a failed fetch, not a closed posting.
     if (live) throw new Error("form couldn't be fetched, try later");
     const outcome = await deps.submit({
@@ -307,7 +338,14 @@ export async function runTask(
   const { task } = p;
   switch (task.type) {
     case "verify-job":
-      return verifyJob(deps, p.jobId, task.ats, task.token, task.postingId);
+      return verifyJob(
+        deps,
+        p.jobId,
+        task.ats,
+        task.token,
+        task.postingId,
+        task.region,
+      );
     case "resolve-embedded":
       return resolveEmbedded(deps, p.jobId, task.pageUrl, task.postingId);
     case "follow-short-link":
@@ -319,6 +357,13 @@ export async function runTask(
       return boardLookup(deps, p, found, found?.method ?? "name-slug+domain");
     }
     case "fetch-schema":
-      return fetchSchema(deps, p.jobId, task.ats, task.token, task.postingId);
+      return fetchSchema(
+        deps,
+        p.jobId,
+        task.ats,
+        task.token,
+        task.postingId,
+        task.region,
+      );
   }
 }

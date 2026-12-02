@@ -81,7 +81,8 @@ export function pagedFill(url: string): "workday" | "generic" | null {
     const u = new URL(url);
     if (u.protocol !== "https:" || NOT_FILLED.test(u.hostname)) return null;
     // Workday before you start applying (its job page): nothing to fill yet.
-    if (/(^|\.)(myworkdayjobs|myworkdaysite)\.com$/i.test(u.hostname)) return null;
+    if (/(^|\.)(myworkdayjobs|myworkdaysite)\.com$/i.test(u.hostname))
+      return null;
     return "generic";
   } catch {
     return null;
@@ -95,7 +96,7 @@ export function pagedFill(url: string): "workday" | "generic" | null {
 const SUPPORTED_POSTING: readonly RegExp[] = [
   /^([a-z-]+\.)*greenhouse\.io\/[^/]+\/jobs\/\d+/i,
   /^jobs\.ashbyhq\.com\/[^/]+\/[0-9a-f-]{36}/i,
-  /^jobs\.lever\.co\/[^/]+\/[0-9a-f-]{36}/i,
+  /^jobs\.(eu\.)?lever\.co\/[^/]+\/[0-9a-f-]{36}/i,
 ];
 
 export function isSupportedPosting(url: string): boolean {

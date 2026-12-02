@@ -1,4 +1,10 @@
-import { type BoardApi, getJson, getPosting, getText } from "./types";
+import {
+  type BoardApi,
+  getJson,
+  getPosting,
+  getText,
+  type Region,
+} from "./types";
 
 /**
  * Lever: the public postings API for listings and liveness; the form is the <form> of the
@@ -6,6 +12,7 @@ import { type BoardApi, getJson, getPosting, getText } from "./types";
  */
 
 export const LEVER_API = "https://api.lever.co/v0/postings";
+const LEVER_EU_API = "https://api.eu.lever.co/v0/postings";
 
 interface LeverPosting {
   id?: unknown;
@@ -16,16 +23,21 @@ interface LeverPosting {
 }
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
-const site = (token: string) => `${LEVER_API}/${encodeURIComponent(token)}`;
+const site = (token: string, region: Region = "us") =>
+  `${region === "eu" ? LEVER_EU_API : LEVER_API}/${encodeURIComponent(token)}`;
+/** The posting's public pages: jobs.lever.co, or jobs.eu.lever.co for EU postings. */
+const pages = (region: Region = "us") =>
+  region === "eu" ? "https://jobs.eu.lever.co" : "https://jobs.lever.co";
 
 const posting = async (
   deps: Parameters<BoardApi["verify"]>[0],
   token: string,
   postingId: string,
+  region?: Region,
 ) =>
   (await getJson(
     deps,
-    `${site(token)}/${encodeURIComponent(postingId)}?mode=json`,
+    `${site(token, region)}/${encodeURIComponent(postingId)}?mode=json`,
   )) as LeverPosting | null;
 
 /** The application form section of an apply page (the rest is scripts and styles). */
@@ -76,24 +88,23 @@ export const lever: BoardApi = {
     );
   },
 
-  async verify(deps, token, postingId) {
+  async verify(deps, token, postingId, region) {
     const found = (await getPosting(
       deps,
-      `${site(token)}/${encodeURIComponent(postingId)}?mode=json`,
+      `${site(token, region)}/${encodeURIComponent(postingId)}?mode=json`,
     )) as LeverPosting | null;
     return {
       live: found !== null,
-      url:
-        text(found?.hostedUrl) || `https://jobs.lever.co/${token}/${postingId}`,
+      url: text(found?.hostedUrl) || `${pages(region)}/${token}/${postingId}`,
     };
   },
 
-  async form(deps, token, postingId) {
-    const found = await posting(deps, token, postingId);
+  async form(deps, token, postingId, region) {
+    const found = await posting(deps, token, postingId, region);
     if (!found) return null;
     const page = await getText(
       deps,
-      `https://jobs.lever.co/${encodeURIComponent(token)}/${encodeURIComponent(postingId)}/apply`,
+      `${pages(region)}/${encodeURIComponent(token)}/${encodeURIComponent(postingId)}/apply`,
     );
     const formHtml = page ? applicationForm(page) : null;
     if (!formHtml) return null;

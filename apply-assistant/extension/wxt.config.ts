@@ -42,6 +42,8 @@ export default defineConfig({
       "https://jobs.ashbyhq.com/*",
       "https://api.lever.co/*",
       "https://jobs.lever.co/*",
+      "https://api.eu.lever.co/*",
+      "https://jobs.eu.lever.co/*",
       // Workday applications (filled page by page in the tab you're on).
       "https://*.myworkdayjobs.com/*",
       "https://*.myworkdaysite.com/*",

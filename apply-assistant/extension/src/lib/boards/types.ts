@@ -4,6 +4,9 @@ import type { Ats } from "../../../../server/src/ats";
 
 export type { Ats };
 
+/** Lever has separate EU hosts; the other systems ignore this. */
+export type Region = "us" | "eu";
+
 export interface BoardJob {
   readonly id: string;
   readonly title: string;
@@ -40,9 +43,15 @@ export interface BoardApi {
     deps: BoardDeps,
     token: string,
     postingId: string,
+    region?: Region,
   ): Promise<{ live: boolean; url: string }>;
   /** The posting's application-form definition, or null when the posting is gone. */
-  form(deps: BoardDeps, token: string, postingId: string): Promise<unknown>;
+  form(
+    deps: BoardDeps,
+    token: string,
+    postingId: string,
+    region?: Region,
+  ): Promise<unknown>;
 }
 
 export async function getJson(
