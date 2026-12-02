@@ -110,6 +110,22 @@ describe("Claude answerer", () => {
       expect(again.get("q2")).toEqual(first.get("q2"));
     }));
 
+  it("never lets the posting vouch for a draft's claims", () =>
+    runAsUser("u1", async () => {
+      const { answerer } = setup(
+        mapReply([answer({ ref: "q2", kind: "write", answer: [] })]),
+        reply("I have run Kubernetes in production at Acme."),
+      );
+      const answers = await answerer.answer([why], {
+        ...context,
+        job: {
+          ...context.job,
+          description: "You will run Kubernetes in production.",
+        },
+      });
+      expect(answers.get("q2")).toMatchObject({ unverified: ["Kubernetes"] });
+    }));
+
   it("only asks about questions that aren't cached", () =>
     runAsUser("u1", async () => {
       const { create, answerer } = setup(

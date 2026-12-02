@@ -16,7 +16,6 @@ import {
   cacheKey,
   checkMapItem,
   DRAFT_SYSTEM,
-  draftPrompt,
   draftPromptBlocks,
   MAP_SCHEMA,
   MAP_SYSTEM,
@@ -25,6 +24,8 @@ import {
   parseMapReply,
   type Question,
   type QuestionContext,
+  questionForPrompt,
+  resumeForPrompt,
 } from "./questions.js";
 import {
   checkTellReply,
@@ -35,7 +36,11 @@ import {
   tellPrompt,
 } from "./tell.js";
 
-/** A draft with what in it the resume, saved answers and posting don't back. */
+/**
+ * A draft with what in it your resume and saved answers don't back. The posting names the
+ * employer and role but never vouches for a claim: its text lists exactly the skills a draft
+ * might borrow.
+ */
 function factChecked(
   answer: ClaudeAnswer,
   question: Question,
@@ -43,7 +48,10 @@ function factChecked(
 ): ClaudeAnswer {
   if (answer.kind !== "draft") return answer;
   const sources = factSources([
-    draftPrompt(question, context),
+    resumeForPrompt(context.resume),
+    questionForPrompt(question),
+    context.job.title,
+    context.job.employer,
     ...context.bank.values(),
   ]);
   const unverified = unverifiedFacts(answer.value, sources);

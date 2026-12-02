@@ -1,5 +1,6 @@
 import { bankKeyDef, isProtectedKey, splitList } from "../bank/catalogue.js";
-import type { ClaudeAnswer } from "../claude/questions.js";
+import { factSources, unverifiedFacts } from "../claude/fact-guard.js";
+import { type ClaudeAnswer, resumeForPrompt } from "../claude/questions.js";
 import type { LearnedAnswer } from "../store/learned-answers-repo.js";
 import { formatBankValue } from "./bank-format.js";
 import { type ActionClass, classifyField, type FieldRule } from "./classify.js";
@@ -633,7 +634,7 @@ function resolveRule(
       return resolveClaude(field, input, jobCountry);
     case "yours":
       return (
-        fromLearned(field, input.learned) ??
+        fromLearned(field, input.learned, input) ??
         (field.required ? missing("you", rule.reason) : "skip")
       );
   }
@@ -653,10 +654,29 @@ const LEARNED_HOW = {
   accepted: "kept Claude's answer in an application you submitted",
 } as const;
 
+/**
+ * What a reused Claude answer claims that your resume and saved answers don't back: it was
+ * checked for another job, and may name that employer or borrow that posting's claims.
+ */
+function recheck(text: string, input: PlanInput): string | undefined {
+  const unverified = unverifiedFacts(
+    text,
+    factSources([
+      resumeForPrompt(input.resume),
+      input.schema.title,
+      ...input.bank.values(),
+    ]),
+  );
+  return unverified.length
+    ? `Claude's earlier answer, not in your resume: ${unverified.slice(0, 6).join(", ")}`
+    : undefined;
+}
+
 /** Your remembered answer, when it still fits this form's choices. */
 function fromLearned(
   field: FormField,
   lookup: PlanInput["learned"],
+  input?: PlanInput,
 ): Resolved | null {
   const learned = lookup?.(field.label);
   if (!learned) return null;
@@ -671,9 +691,15 @@ function fromLearned(
   )
     return null;
   const when = learned.updatedAt.slice(0, 10);
+  const value = field.type === "multiselect" ? values : values.join(", ");
+  const check =
+    input && learned.how === "accepted" && typeof value === "string"
+      ? recheck(value, input)
+      : undefined;
   return {
-    value: field.type === "multiselect" ? values : values.join(", "),
+    value,
     source: `learned: you ${LEARNED_HOW[learned.how]} on ${when}`,
+    ...(check ? { check } : {}),
   };
 }
 
@@ -704,7 +730,7 @@ function resolveClaude(
   input: PlanInput,
   jobCountry: string | null,
 ): Resolved | "skip" {
-  const remembered = fromLearned(field, input.learned);
+  const remembered = fromLearned(field, input.learned, input);
   if (remembered) return remembered;
   const answer = input.claude?.get(field.ref);
   if (!answer)
@@ -752,7 +778,7 @@ function resolveClaude(
         source: `${by} draft`,
         ...(answer.unverified?.length
           ? {
-              check: `Not in your resume or the posting: ${answer.unverified.slice(0, 6).join(", ")}`,
+              check: `Not in your resume or saved answers: ${answer.unverified.slice(0, 6).join(", ")}`,
             }
           : {}),
       };

@@ -406,7 +406,7 @@ describe("buildPlan with Claude's answers", () => {
     );
     expect(entry(built, TEXT)).toMatchObject({
       status: "fill",
-      check: "Not in your resume or the posting: 12, Initech",
+      check: "Not in your resume or saved answers: 12, Initech",
     });
   });
 
@@ -496,5 +496,60 @@ describe("consent choices, opt-ins and ID numbers", () => {
         status: "needs-you",
         source: "you",
       });
+  });
+});
+
+describe("remembered answers", () => {
+  const schema = {
+    postingId: "1",
+    title: "Engineer",
+    location: "Remote",
+    education: null,
+    hash: "h",
+    fields: [
+      {
+        ref: "q",
+        label: "Why do you want this role?",
+        type: "textarea",
+        required: true,
+        options: [],
+        section: "main",
+        description: null,
+      },
+    ],
+  } as never;
+  const learned = (how: "accepted" | "typed") => () => ({
+    id: 1,
+    questionNorm: "why do you want this role",
+    label: "Why do you want this role?",
+    fieldType: "textarea",
+    value: "At Initech I grew revenue by 40%.",
+    how,
+    lastJobId: "old",
+    updatedAt: "2026-11-30T00:00:00Z",
+  });
+
+  it("re-checks a reused Claude answer against your resume", () => {
+    const plan = buildPlan({
+      schema,
+      resume,
+      bank: fullBank,
+      learned: learned("accepted"),
+    });
+    expect(entry(plan, "q")).toMatchObject({
+      status: "fill",
+      value: "At Initech I grew revenue by 40%.",
+      check: "Claude's earlier answer, not in your resume: Initech, 40%",
+    });
+  });
+
+  it("trusts an answer you typed yourself", () => {
+    const plan = buildPlan({
+      schema,
+      resume,
+      bank: fullBank,
+      learned: learned("typed"),
+    });
+    expect(entry(plan, "q").check).toBeUndefined();
   });
 });
