@@ -1,5 +1,6 @@
 import { logger } from "@infra/logger";
 import * as settingsRepo from "@server/repositories/settings";
+import { getBalanceExhaustedUntil } from "@server/services/llm/balance-exhausted";
 import {
   type CliAuthScope,
   getCliAuthScope,
@@ -195,6 +196,8 @@ export async function resolveScoringPlan(
       concurrency: DEFAULT_SCORING_CONCURRENCY,
       throttled: false,
       beforeScore: async () => undefined,
+      // An API provider out of credit stops scoring like an exhausted subscription.
+      usageExhaustedUntil: () => getBalanceExhaustedUntil(),
     };
   }
   await assertSubscriptionScoringReady(provider, deps);

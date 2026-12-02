@@ -1,3 +1,4 @@
+import { noteLlmBalance } from "@server/services/llm/balance-exhausted";
 import { LlmNotConfiguredError } from "@server/services/scorer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -182,6 +183,17 @@ describe("resolveScoringPlan", () => {
     expect(plan.throttled).toBe(false);
     await plan.beforeScore();
     expect(deps.sleep).not.toHaveBeenCalled();
+  });
+
+  it("stops API-provider scoring while the provider is out of credit", async () => {
+    const plan = await resolveScoringPlan(
+      makeDeps({ resolveScoringProvider: async () => "openai" }),
+    );
+    expect(plan.usageExhaustedUntil?.()).toBeNull();
+    noteLlmBalance({ success: false, error: "Insufficient Balance" });
+    expect(plan.usageExhaustedUntil?.()).toBeGreaterThan(Date.now());
+    noteLlmBalance({ success: true, data: {} });
+    expect(plan.usageExhaustedUntil?.()).toBeNull();
   });
 
   it("throttles subscription providers and runs the login preflight", async () => {

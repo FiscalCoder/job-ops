@@ -1,6 +1,7 @@
 import { logger } from "@infra/logger";
 import { resolveLlmFallbackRuntimeSettings } from "@server/services/modelSelection";
 import { decideApiFallback } from "./api-fallback-policy";
+import { noteLlmBalance } from "./balance-exhausted";
 import { LlmService } from "./service";
 import { callJsonWithSubscriptionRecovery } from "./subscription-fallback";
 import type { LlmRequestOptions, LlmResponse } from "./types";
@@ -24,6 +25,7 @@ export async function callJsonWithFallback<T>(
     primary,
     options,
   );
+  noteLlmBalance(primaryResult);
   if (primaryResult.success || primaryResult.status !== RATE_LIMIT_STATUS) {
     return primaryResult;
   }
@@ -63,6 +65,7 @@ export async function callJsonWithFallback<T>(
     ...options,
     model: fallbackRuntime.model,
   });
+  noteLlmBalance(fallbackResult);
 
   if (fallbackResult.success) {
     logger.info("Fallback LLM provider succeeded after primary rate limit", {
