@@ -67,6 +67,13 @@ describe("prescoreJob", () => {
       "Graduate Programme 2027",
       "Co-founder & CTO",
       "Trainee Developer",
+      // Missed in the 2026-12-02 cross-check; the AI capped each of these.
+      "Working Student AI Engineer – LLMs, RAG & AI Agents",
+      "Werkstudent:in Softwareentwicklung Node.js (m/w/d)",
+      "Pflichtpraktikum im Bereich Tech (m/w/d)",
+      "Initiative Application",
+      "Senior Software Engineer (For Pooling Only)",
+      "Software Engineer _ Trainee_ Immediate Joiner",
     ])
       expect(rulesFor({ title }), title).toContain("not-regular");
     for (const title of [
@@ -91,7 +98,7 @@ describe("prescoreJob", () => {
       "C# Developer",
       "Golang Engineer",
       "Senior Go Engineer",
-      "Full Stack Developer (React/Java)",
+      "Software Engineer - JAVA",
     ])
       expect(rulesFor({ title }), title).toContain("title-language");
     for (const title of [
@@ -100,6 +107,12 @@ describe("prescoreJob", () => {
       "Go-to-market Engineer",
       "Node.js Engineer",
       "DevOps Engineer (Python)",
+      // Real titles the AI scored 82–96 (2026-12-02 cross-check): the JS stack is accepted too.
+      "Staff Software Engineer - (Golang/ Nodejs)",
+      "Senior Software Engineer (Python/Node.JS , AWS)",
+      "Backend Developer – C#/.NET / Node.js",
+      "Senior Software Engineer – Full Stack, Ruby on Rails/Python/React.js",
+      "Full Stack Developer (React/Java)",
     ])
       expect(rulesFor({ title }), title).not.toContain("title-language");
   });
@@ -145,6 +158,24 @@ describe("prescoreJob", () => {
         salaryInterval: "month",
       }),
     ).not.toContain("low-pay");
+    // Real cases from the 2026-12-02 cross-check: "INR 20-30 yearly" means 30 LPA, and
+    // 19 LPA isn't "clearly below" a 20 LPA floor.
+    for (const salaryMaxAmount of [30, 1_900_000])
+      expect(
+        rulesFor({
+          salaryMaxAmount,
+          salaryCurrency: "INR",
+          salaryInterval: "yearly",
+        }),
+        String(salaryMaxAmount),
+      ).not.toContain("low-pay");
+    expect(
+      rulesFor({
+        salaryMaxAmount: 10,
+        salaryCurrency: "INR",
+        salaryInterval: "yearly",
+      }),
+    ).toContain("low-pay"); // 10 LPA
   });
 
   it("returns the lowest bound first, marking which rules are live", () => {

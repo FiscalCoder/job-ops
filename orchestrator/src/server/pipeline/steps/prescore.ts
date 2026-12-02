@@ -85,13 +85,17 @@ export function rulesFromPrompt(prompt: string): PrescoreRules {
   };
 }
 
+// Letters-only edges, so "_Trainee_" counts but "Internal" doesn't.
 const NOT_REGULAR =
-  /\b(intern|internship|trainee|apprentice|apprenticeship|co-?founder)\b|\bgraduate program(me)?\b|\btalent (pool|community)\b|\b(general|open) application\b|\bfuture opportunit/i;
+  /(?<![a-z])(intern|internship|trainee|apprentice|apprenticeship|co-?founder|working student|werkstudent(:?in)?|(pflicht)?praktikum)(?![a-z])|\bgraduate program(me)?\b|\btalent (pool|community)\b|\b(general|open|initiative) application\b|\bfuture opportunit|\bfor pooling\b/i;
 const INFRA_TITLE =
   /\b(sre|devops|dev ops|platform|infrastructure|infra|cloud|reliability)\b/i;
 const NON_JS_WORD =
-  /\b(java|python|golang|kotlin|ruby|rails|php|scala|rust|elixir|swift|ios|android|flutter|dart|angular|django|spring|laravel|perl|dotnet)\b/i;
+  /\b(java|python|golang|kotlin|ruby|rails|php|scala|rust|elixir|swift|flutter|dart|angular|django|spring|laravel|perl|dotnet)\b/i;
 const NON_JS_SYMBOL = /(^|[^a-z0-9])(c\+\+|c#|\.net|asp\.net)(?![a-z0-9])/i;
+/** A JavaScript technology named alongside the other language. */
+const JS_IN_TITLE =
+  /\b(node|nodejs|javascript|typescript|react|reactjs|next\.?js|mern|mean)\b|node\.js|react\.js/i;
 // "Go" counts only next to Developer/Engineer ("Go Developer"), never "Go-to-market".
 const GO_LANGUAGE = /\bgo\s+(developer|engineer|programmer)\b|\(go\)/i;
 const NOT_SOFTWARE_TITLE =
@@ -120,8 +124,15 @@ function annualInr(job: Job, rules: PrescoreRules): number | null {
   const rate =
     currency === "INR" ? 1 : currency === "USD" ? rules.inrPerUsd : undefined;
   const perYear = PER_YEAR[(job.salaryInterval ?? "").trim().toLowerCase()];
-  return rate && perYear ? top * perYear * rate : null;
+  if (!rate || !perYear) return null;
+  // "INR 20-30 yearly" is lakhs written as plain numbers: no salary is under ₹1,000 a year.
+  const amount =
+    currency === "INR" && perYear === 1 && top < 1_000 ? top * 100_000 : top;
+  return amount * perYear * rate;
 }
+
+/** "Clearly below" the floor (the prompt's words): at least this much under it. */
+const CLEARLY_BELOW = 0.9;
 
 function firedRules(job: Job, rules: PrescoreRules): PrescoreRule[] {
   const title = job.title ?? "";
@@ -130,6 +141,8 @@ function firedRules(job: Job, rules: PrescoreRules): PrescoreRule[] {
   if ((job.jobDescription ?? "").trim().length < 50) fired.push("no-listing");
   if (
     !INFRA_TITLE.test(title) &&
+    // "Golang/Node.js", "Ruby/Python/React": the listing accepts the candidate's stack.
+    !JS_IN_TITLE.test(title) &&
     (NON_JS_WORD.test(title) ||
       NON_JS_SYMBOL.test(title) ||
       GO_LANGUAGE.test(title))
@@ -138,7 +151,11 @@ function firedRules(job: Job, rules: PrescoreRules): PrescoreRule[] {
   if (NOT_SOFTWARE_TITLE.test(title) && !SOFTWARE_TITLE.test(title))
     fired.push("not-software");
   const pay = annualInr(job, rules);
-  if (pay !== null && rules.salaryFloorInr && pay < rules.salaryFloorInr)
+  if (
+    pay !== null &&
+    rules.salaryFloorInr &&
+    pay < rules.salaryFloorInr * CLEARLY_BELOW
+  )
     fired.push("low-pay");
   return fired.filter((rule) => rules.bounds[rule] !== undefined);
 }
