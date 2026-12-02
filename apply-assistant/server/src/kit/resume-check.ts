@@ -1,3 +1,5 @@
+import { factSources, unverifiedFacts } from "../claude/fact-guard.js";
+import { resumeForPrompt } from "../claude/questions.js";
 import type { ResumeFacts } from "../plan/resume-facts.js";
 import type { KitGroup, KitItem } from "./kit.js";
 
@@ -35,6 +37,27 @@ const check = (
   label,
   value: problem ?? "OK",
 });
+
+/**
+ * What a tailored summary claims that the base resume doesn't back. Pass the base resume: the
+ * tailored one contains this summary and would vouch for it. "Docker-based" counts as Docker.
+ */
+export function summaryFlags(
+  summary: string | null,
+  base: ResumeFacts,
+  job: { readonly title: string; readonly employer: string },
+): string[] {
+  if (!summary) return [];
+  const sources = factSources([resumeForPrompt(base), job.title, job.employer]);
+  return unverifiedFacts(
+    summary.replace(/\brestful\b/gi, "REST"),
+    sources,
+  ).filter(
+    (flag) =>
+      !flag.includes("-") ||
+      unverifiedFacts(`in ${flag.split("-")[0]}`, sources).length > 0,
+  );
+}
 
 export function checkResume(
   pdf: PdfText,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { checkResume, readPdf } from "../src/kit/resume-check.js";
-import type { ResumeFacts } from "../src/plan/resume-facts.js";
+import { checkResume, readPdf, summaryFlags } from "../src/kit/resume-check.js";
+import { type ResumeFacts, resumeFacts } from "../src/plan/resume-facts.js";
+import { fakeDesignResume } from "./fixtures/fake-resume.js";
 
 /** A one-page PDF whose text layer holds `lines` (enough of the format for a parser). */
 function pdfWith(lines: readonly string[]): Uint8Array {
@@ -15,7 +16,8 @@ function pdfWith(lines: readonly string[]): Uint8Array {
     `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
   ];
-  let body = "%PDF-1.4\n";
+  // Padded to a real file's size: this parser misreads PDFs of about 1 KB ("bad XRef entry").
+  let body = `%PDF-1.4\n%${"x".repeat(16_000)}\n`;
   const offsets: number[] = [];
   objects.forEach((object, i) => {
     offsets.push(body.length);
@@ -82,5 +84,27 @@ describe("resume check", () => {
       "Name, email, phone": "Missing: Bharat, dev@example.com, +91 98765 43210",
       "Section headings": "Missing: Experience, Education",
     });
+  });
+});
+
+describe("summary flags", () => {
+  const base = resumeFacts(fakeDesignResume);
+  const job = { title: "Engineer", employer: "Acme" };
+
+  it("lists claims the base resume doesn't back, accepting the employer's name", () => {
+    expect(
+      summaryFlags(
+        "Excited to join Acme after running Zephyrdb at scale.",
+        base,
+        job,
+      ),
+    ).toEqual(["Zephyrdb"]);
+    expect(
+      summaryFlags("Now building Zephyrdb-based tools.", base, job),
+    ).toEqual(["Zephyrdb-based"]);
+    expect(summaryFlags("Now building Acme-based tools.", base, job)).toEqual(
+      [],
+    );
+    expect(summaryFlags(null, base, job)).toEqual([]);
   });
 });

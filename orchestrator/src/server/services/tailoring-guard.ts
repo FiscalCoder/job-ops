@@ -46,23 +46,92 @@ function resumeText(value: unknown): string[] {
   return [];
 }
 
-/** "ReactJS", "React.js" and "react" are one skill; "C++" and "C#" keep their symbols. */
-const skillForm = (skill: string) =>
-  skill
+/**
+ * One form per skill: "ReactJS"/"React.js" → "react", "HTML5" → "html", "APIs" → "api".
+ * "C++" and "C#" keep their symbols.
+ */
+const skillForm = (skill: string) => {
+  const form = skill
     .toLowerCase()
     .replace(/[^a-z0-9+#]/g, "")
-    .replace(/js$/, "");
+    .replace(/js$/, "")
+    .replace(/\d+$/, "");
+  // "JWTs" → "jwt", but "CSS" and "AWS" stay whole.
+  return form.length > 3 && !form.endsWith("ss")
+    ? form.replace(/s$/, "")
+    : form;
+};
 
-/** Every 1–3 word phrase of the resume, in skill form. */
+/** Wordings a resume backs without saying them (skill forms): "SQL" when it names MySQL. */
+const SKILL_ALIASES: Record<string, readonly string[]> = {
+  sql: ["mysql", "postgresql", "rdbm"],
+  sqldatabase: ["mysql", "postgresql", "rdbm"],
+  relationaldatabase: ["mysql", "postgresql", "rdbm"],
+  nosql: ["mongodb", "redi"],
+  unittesting: ["jest"],
+  automatedtesting: ["jest", "playwright"],
+  testing: ["jest", "playwright"],
+  openapi: ["oas"],
+  swagger: ["oas"],
+  git: ["github", "githubaction"],
+  apidesign: ["restapi", "rest"],
+  infrastructureascode: ["terraform"],
+  iac: ["terraform"],
+  svelte: ["sveltekit"],
+  dataanalytic: ["dataanalysi"],
+  exploratorydataanalysi: ["dataanalysi"],
+  nlu: ["rasa"],
+  eventstreaming: ["kafka"],
+  asynchronousmessaging: ["rabbitmq", "kafka"],
+  shellscripting: ["bash"],
+  scripting: ["bash"],
+};
+
+/**
+ * Writing variants that claim nothing new: "Docker-based" is Docker, "RESTful" is REST,
+ * "WebSockets" is WebSocket.
+ */
+const VARIANTS: ReadonlyArray<[RegExp, string]> = [
+  [
+    /\b([\w.+#/]+)-(based|powered|driven|backed|assisted|native|enabled|first|style|integrated|managed|audited|facing|generated|aligned|centric|heavy|grade|ready|focused)\b/gi,
+    "$1",
+  ],
+  [/\brestful\b/gi, "REST"],
+  [/\b(react|node|next|express|vue)\.?js\b/gi, "$1"],
+  [/\bwebsockets\b/gi, "WebSocket"],
+  [/\boauth\s?2(\.0)?\b/gi, "OAuth"],
+  [/\bci-cd\b/gi, "CI/CD"],
+];
+const plain = (text: string) =>
+  VARIANTS.reduce((out, [pattern, to]) => out.replace(pattern, to), text);
+
+/** Ways of working, not claims about a stack (shortcut: a fixed list; extend it from logs). */
+const VOCABULARY = "Agile Scrum Kanban SDLC Testing SPA SPAs";
+
+/** Every 1–5 word phrase of the resume, in skill form. */
 function resumePhrases(text: string): Set<string> {
-  const words = text.split(/[\s,;:/()|[\]{}"'•·–—]+/).filter(Boolean);
+  const words = plain(text)
+    .split(/[\s,;:/()|[\]{}"'•·–—]+/)
+    .filter(Boolean);
   const phrases = new Set<string>();
   for (let i = 0; i < words.length; i++)
-    for (let n = 1; n <= 3 && i + n <= words.length; n++)
+    for (let n = 1; n <= 5 && i + n <= words.length; n++)
       phrases.add(skillForm(words.slice(i, i + n).join(" ")));
   phrases.delete("");
   return phrases;
 }
+
+/** Words that add no claim of their own: "Microservices Architecture" is Microservices. */
+const FILLER =
+  /\b(apache|web|software|cloud|services?|architectures?|design|development|integrations?|workflows?|version control|lifecycle|management|specifications?|frameworks?|concepts|principles|patterns|programming|databases?)\b/gi;
+
+/** "Unit Testing (Jest)" is one skill said two ways; "Java/JavaScript" is two skills. */
+const saidAs = (keyword: string) =>
+  plain(keyword)
+    .split(/[()]/)
+    .filter((part) => part.trim());
+const skillsIn = (part: string) =>
+  part.split(/[/,&]|\band\b/i).filter((skill) => skill.trim());
 
 const SENIORITY = /\b(senior|lead|staff|principal|head|director|architect)\b/gi;
 
@@ -73,7 +142,19 @@ export function guardTailoring(
 ): { data: TailoredData; report: GuardReport } {
   const resume = resumeText(profile).join("\n");
   const phrases = resumePhrases(resume);
-  const backed = (keyword: string) => phrases.has(skillForm(keyword));
+  // Whole phrases only: "Scala" must not pass on "scalable".
+  const named = (skill: string) =>
+    [skill, skill.replace(FILLER, " ")]
+      .map(skillForm)
+      .some(
+        (form) =>
+          form.length >= 2 &&
+          (phrases.has(form) ||
+            (SKILL_ALIASES[form] ?? []).some((alias) => phrases.has(alias))),
+      );
+  const backed = (keyword: string) =>
+    named(keyword) ||
+    saidAs(keyword).some((part) => named(part) || skillsIn(part).every(named));
 
   const droppedSkills: string[] = [];
   const baseCategories = profile.sections?.skills?.items ?? [];
@@ -97,10 +178,17 @@ export function guardTailoring(
     };
   });
 
-  const sources = factSources([resume, job.employer ?? "", job.title ?? ""]);
+  const noSql = /mongodb|redis|dynamodb|cassandra/i.test(resume) ? "NoSQL" : "";
+  const sources = factSources([
+    plain(resume),
+    job.employer ?? "",
+    job.title ?? "",
+    VOCABULARY,
+    noSql,
+  ]);
   const sentences = data.summary.split(/(?<=[.!?])\s+/).filter(Boolean);
   const droppedSentences = sentences.filter(
-    (sentence) => unverifiedFacts(sentence, sources).length > 0,
+    (sentence) => unverifiedFacts(plain(sentence), sources).length > 0,
   );
   const kept = sentences.filter((s) => !droppedSentences.includes(s));
   const baseSummary =

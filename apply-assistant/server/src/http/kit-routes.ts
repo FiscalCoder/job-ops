@@ -6,7 +6,7 @@ import type { ClaudeAnswer } from "../claude/questions.js";
 import { traceUsage } from "../claude/usage-trace.js";
 import { type JobOpsApi, JobOpsError } from "../jobops/client.js";
 import { buildKit, type KitGroup } from "../kit/kit.js";
-import { checkResume, readPdf } from "../kit/resume-check.js";
+import { checkResume, readPdf, summaryFlags } from "../kit/resume-check.js";
 import { resumeFacts } from "../plan/resume-facts.js";
 import { tailoredFor } from "../plan/tailored-resume.js";
 import type { AnswerBankRepo } from "../store/answer-bank-repo.js";
@@ -115,7 +115,8 @@ export function createKitRoutes(deps: KitRoutesDeps) {
       ]);
       const target = targets.get(jobId);
       const posting = target?.status === "matched" ? target.postingUrl : null;
-      const resume = tailoredFor(resumeFacts(design), job);
+      const base = resumeFacts(design);
+      const resume = tailoredFor(base, job);
       const bank = bankMap();
       const resumeCheck: KitGroup | null = pdf
         ? checkResume(pdf, resume, bank.get("identity.first_name") ?? null)
@@ -135,6 +136,7 @@ export function createKitRoutes(deps: KitRoutesDeps) {
           bank,
           plan: planStore.get(jobId)?.plan ?? null,
           resumeCheck,
+          summaryFlags: summaryFlags(job.tailoredSummary ?? null, base, job),
         }),
       );
     } catch (error) {

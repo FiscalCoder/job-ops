@@ -74,6 +74,31 @@ describe("guardTailoring", () => {
     expect(report.droppedSkills).toEqual(["Angular", "Go"]);
   });
 
+  it("reads through wording variants, but never passes a skill on a lookalike", () => {
+    const keywords = [
+      "Unit Testing (Jest)",
+      "RESTful Web Services",
+      "Scala",
+      "Java/TypeScript",
+      "Software Architecture",
+    ];
+    const { report } = guardTailoring(
+      { headline: "", summary: "", skills: [{ name: "x", keywords }] },
+      {
+        sections: {
+          summary: {
+            content: "Scalable REST APIs in TypeScript, tested with Jest.",
+          },
+        },
+      } as unknown as ResumeProfile,
+    );
+    expect(report.droppedSkills).toEqual([
+      "Scala",
+      "Java/TypeScript",
+      "Software Architecture",
+    ]);
+  });
+
   it("drops summary sentences with unbacked claims, keeping backed ones", () => {
     const { data, report } = guardTailoring(tailored, profile);
     expect(data.summary).toBe(

@@ -46,6 +46,8 @@ export interface KitInput {
   readonly plan: FillPlan | null;
   /** The tailored PDF checked as a parser reads it (resume-check.ts); absent when there's no PDF. */
   readonly resumeCheck?: KitGroup | null;
+  /** Claims in the tailored summary the base resume doesn't back (resume-check.ts). */
+  readonly summaryFlags?: readonly string[];
 }
 
 /** Answer-bank keys shown under "Work and location", in this order. */
@@ -249,7 +251,7 @@ const planValue = (value: string | readonly string[] | null) =>
       ? value.join(", ")
       : (value as string);
 
-function thisJobGroup({ job, plan, bank }: KitInput): KitGroup {
+function thisJobGroup({ job, plan, bank, summaryFlags }: KitInput): KitGroup {
   const shownElsewhere = (e: FillPlan["entries"][number]) =>
     COVERED_SOURCES.some((s) => e.source.startsWith(s)) ||
     (e.bankKey !== undefined &&
@@ -263,6 +265,11 @@ function thisJobGroup({ job, plan, bank }: KitInput): KitGroup {
     name: "This job",
     items: present([
       item("jobops:tailored_summary", "Tailored summary", job.tailoredSummary),
+      item(
+        "check:summary",
+        "Summary: not in your resume",
+        summaryFlags?.join(", "),
+      ),
       ...fromPlan,
     ]),
   };
