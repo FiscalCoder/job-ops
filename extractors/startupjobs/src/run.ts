@@ -145,6 +145,17 @@ function mapStartupJob(row: StartupJobRecord): CreateJobInput | null {
   };
 }
 
+/**
+ * Fork: names startup.jobs' place lookup gets wrong, and the name it places right
+ * ("Bengaluru" resolves to a town in Kerala, "Bangalore" to the city; checked 2026-12-03).
+ */
+const STARTUP_JOBS_PLACE_NAMES: Record<string, string> = {
+  bengaluru: "Bangalore",
+};
+
+export const startupJobsPlaceName = (location: string): string =>
+  STARTUP_JOBS_PLACE_NAMES[location.trim().toLowerCase()] ?? location;
+
 function resolveRunLocations(args: {
   selectedCountry?: string;
   locations?: string[];
@@ -207,7 +218,7 @@ export async function runStartupJobs(
           query: searchTerm,
           requestedCount: maxJobsPerTerm,
           enrichDetails: true,
-          location: location ?? undefined,
+          location: location ? startupJobsPlaceName(location) : undefined,
           workplaceType,
         });
 

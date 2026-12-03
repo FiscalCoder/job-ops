@@ -11,6 +11,7 @@ import {
   postingText,
   resolveNaukriMaxJobsPerTerm,
   slugifyKeyword,
+  takeInTurns,
   withFullPostings,
 } from "../src/run";
 
@@ -255,5 +256,30 @@ describe("naukri freshness for a search window", () => {
     expect(naukriFreshnessFor("10000")).toBe("30");
     expect(naukriFreshnessFor(undefined)).toBeUndefined();
     expect(naukriFreshnessFor("0")).toBeUndefined();
+  });
+});
+
+describe("naukri per-run cap", () => {
+  it("takes one job from each search in turn, so every city is reached", () => {
+    const remote = ["r1", "r2", "r3", "r4"];
+    const chennai = ["c1", "c2"];
+    const pune = ["p1", "p2", "p3"];
+    expect(takeInTurns([remote, chennai, [], pune], 6)).toEqual([
+      "r1",
+      "c1",
+      "p1",
+      "r2",
+      "c2",
+      "p2",
+    ]);
+    expect(takeInTurns([remote, chennai], 99)).toEqual([
+      "r1",
+      "c1",
+      "r2",
+      "c2",
+      "r3",
+      "r4",
+    ]);
+    expect(takeInTurns([], 5)).toEqual([]);
   });
 });

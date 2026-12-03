@@ -73,6 +73,26 @@ describe("runStartupJobs", () => {
     );
   });
 
+  it("asks startup.jobs for Bangalore, which its place lookup puts in the right city", async () => {
+    const { scrapeStartupJobsViaAlgolia } = await import(
+      "startup-jobs-scraper"
+    );
+    const scrapeMock = vi.mocked(scrapeStartupJobsViaAlgolia);
+    scrapeMock.mockResolvedValue([]);
+
+    const { runStartupJobs } = await import("../src/run");
+
+    await runStartupJobs({
+      searchTerms: ["software engineer"],
+      locations: ["bengaluru", "chennai"],
+    });
+
+    expect(scrapeMock.mock.calls.map(([options]) => options.location)).toEqual([
+      "Bangalore",
+      "Chennai",
+    ]);
+  });
+
   it("passes workplaceType to the scraper", async () => {
     const { scrapeStartupJobsViaAlgolia } = await import(
       "startup-jobs-scraper"

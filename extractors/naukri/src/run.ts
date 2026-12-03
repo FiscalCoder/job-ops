@@ -669,6 +669,23 @@ async function collectForTerm(params: {
   }
 }
 
+/**
+ * Fork: up to `limit` jobs, one from each search in turn, so a per-run cap
+ * reaches every city and term instead of only the first searches.
+ */
+export function takeInTurns<T>(batches: readonly T[][], limit: number): T[] {
+  const taken: T[] = [];
+  for (let i = 0; taken.length < limit; i++) {
+    const round = batches.filter((batch) => i < batch.length);
+    if (round.length === 0) break;
+    for (const batch of round) {
+      if (taken.length >= limit) break;
+      taken.push(batch[i]);
+    }
+  }
+  return taken;
+}
+
 export async function runNaukri(
   options: RunNaukriOptions = {},
 ): Promise<NaukriResult> {
@@ -681,6 +698,7 @@ export async function runNaukri(
   const freshness = options.freshness ?? DEFAULT_FRESHNESS;
   const termTotal = searchTerms.length * runLocations.length;
   const allJobs: CreateJobInput[] = [];
+  const batches: CreateJobInput[][] = [];
   let runIndex = 0;
   let browser: Browser | undefined;
   let userAgent: string | undefined;
@@ -747,6 +765,7 @@ export async function runNaukri(
           ...allJobs.map((job) => job.jobUrl),
         ]).slice(0, maxJobsPerTerm);
         allJobs.push(...fresh);
+        batches.push(fresh);
         options.onProgress?.({
           type: "term_complete",
           termIndex: runIndex,
@@ -765,10 +784,10 @@ export async function runNaukri(
         userAgent,
         cookieStorageDir: options.cookieStorageDir,
         // Fork: no more new jobs than can be opened; the next run finds the rest.
-        jobs: dedupeNaukriJobs(allJobs, options.existingJobUrls).slice(
-          0,
-          MAX_POSTINGS_OPENED,
-        ),
+        jobs: dedupeNaukriJobs(
+          takeInTurns(batches, Number.POSITIVE_INFINITY),
+          options.existingJobUrls,
+        ).slice(0, MAX_POSTINGS_OPENED),
         shouldCancel: options.shouldCancel,
       }),
     };
