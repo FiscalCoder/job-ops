@@ -27,7 +27,8 @@ export type FieldRule =
   /** An upload that isn't for the resume ("Supporting documents"): yours to pick. */
   | { kind: "attachment" }
   | { kind: "education"; part: "school" | "degree" | "discipline" }
-  | { kind: "consent" }
+  /** `key`: agreed to only when that saved answer is Yes. */
+  | { kind: "consent"; key?: string }
   | { kind: "eeo"; key: string }
   /** A Yes/No "Are you located in <place>?": answered from your saved location. */
   | { kind: "located-in"; place: string }
@@ -109,12 +110,26 @@ const CONSENT_OBJECT =
 /** Opt-ins worded like consent (talent pools, marketing, texts, checks): never ticked for you. */
 const NOT_CONSENT =
   /futur|talent (pool|community|network)|marketing|newsletter|\bsms\b|text messages?|promotion|background check|criminal/;
+/** Agreeing to a check, never saying what one would find. */
+const BACKGROUND_CHECK =
+  /\b(agree|consent|acknowledge|understand|willing|comfortable|authori[sz]e)\b.{0,160}\bbackground (check|verification|screening)/;
+const CHECK_FINDINGS = /reveal|disclos|anything|adverse|fail|criminal|convict/;
+/** Willing to work from an office; not an interview there, where you live, or work rights. */
+const OFFICE = /\b(office|on-?site|hybrid)\b/;
+const WILLING = /\b(willing|able|available|open|comfortable|ok|okay)\b/;
+const NOT_OFFICE =
+  /interview|\b(based|live|living|located|reside)\b|legally|authori[sz]|sponsor|visa|\bonly\b|remote/;
 /** Government and tax ID numbers: typed by you, never drafted by Claude. */
 const IDENTITY_NUMBER =
   /\bssn\b|social security|aadhaa?r|\bpan (card|number|no)\b|^pan\b|passport (no|num)|national id|tax id/;
 
 /** Ordered label rules: the first match wins. */
 const LABEL_RULES: readonly [RegExp, FieldRule][] = [
+  [
+    /^(what is )?(your )?(full )?legal (full )?(first and last )?name\s*[?*]*$/,
+    { kind: "full-name" },
+  ],
+  [/^preferred (last|family) name|^preferred surname/, bank("identity.last_name")],
   // "Are you at least 18 years of age?", "Are you over the age of 18?": you are.
   [
     /\b(at least|over|above|older than)( the age of)? 18\b|\b18 (years )?(of age )?or (older|above)|\bage of 18\b/,
@@ -282,7 +297,19 @@ function ruleFor(field: FormField): FieldRule {
   const isChoice = field.type === "select" || field.type === "multiselect";
   if (IDENTITY_NUMBER.test(label))
     return { kind: "yours", reason: "An ID number: type it yourself" };
-  if (isChoice && CONSENT_VERB.test(label) && CONSENT_OBJECT.test(label))
+  if (
+    isChoice &&
+    BACKGROUND_CHECK.test(label) &&
+    !CHECK_FINDINGS.test(label) &&
+    !/futur|marketing/.test(label)
+  )
+    return { kind: "consent", key: "work.background_check" };
+  // "Processing of Personal Data", with "Acknowledge/Confirm" as its only choice.
+  const agrees =
+    CONSENT_VERB.test(label) ||
+    (field.options.length === 1 &&
+      CONSENT_VERB.test(field.options[0]?.label.toLowerCase() ?? ""));
+  if (isChoice && agrees && CONSENT_OBJECT.test(label))
     return NOT_CONSENT.test(label)
       ? { kind: "yours", reason: "An opt-in, not just consent: your call" }
       : { kind: "consent" };
@@ -292,6 +319,8 @@ function ruleFor(field: FormField): FieldRule {
     // Only a Yes/No on willingness: not "Which shifts?", "Have you worked shifts?", "restrictions on shifts".
     if (/\b(willing|able|available|open|comfortable|ok|okay)\b.{0,30}\bshifts?\b/.test(label))
       return bank("work.shifts");
+    if (OFFICE.test(label) && WILLING.test(label) && !NOT_OFFICE.test(label))
+      return bank("work.onsite");
     const rule = LABEL_RULES.find(([pattern]) => pattern.test(label))?.[1];
     return rule && answersYesNo(rule) ? rule : { kind: "question" };
   }

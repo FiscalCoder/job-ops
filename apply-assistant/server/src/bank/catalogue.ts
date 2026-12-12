@@ -68,6 +68,9 @@ export const BANK_KEYS: readonly BankKeyDef[] = [
       hint: "Left empty, your first name is used.",
     },
   ),
+  def("identity.legal_name", "Full legal name", "Identity", "text", "Priya", {
+    hint: "As on your ID, for forms that ask for your legal name. Left empty, your first and last name.",
+  }),
   def(
     "identity.date_of_birth",
     "Date of birth",
@@ -137,7 +140,28 @@ export const BANK_KEYS: readonly BankKeyDef[] = [
   ),
   def(
     "work.shifts",
-    "Willing to work in shifts",
+    "Willing to work shifts or other time zones' hours (US: PST/ET)",
+    "Work authorisation",
+    "yesno",
+    "Yes",
+  ),
+  def(
+    "work.onsite",
+    "Comfortable working from the office (any days, hybrid or full-time)",
+    "Work authorisation",
+    "yesno",
+    "Yes",
+  ),
+  def(
+    "work.travel",
+    "Comfortable travelling for work or company events",
+    "Work authorisation",
+    "yesno",
+    "Yes",
+  ),
+  def(
+    "work.background_check",
+    "Agree to a pre-employment background check",
     "Work authorisation",
     "yesno",
     "Yes",
@@ -155,7 +179,7 @@ export const BANK_KEYS: readonly BankKeyDef[] = [
     "Work authorisation",
     "list",
     "Chennai, Bengaluru, Remote",
-    { hint: "For 'which cities are you available to work in'." },
+    { hint: "For 'which cities are you available to work in'. Your first choice first." },
   ),
   def(
     "comp.current",
@@ -241,6 +265,14 @@ export const BANK_KEYS: readonly BankKeyDef[] = [
     "Profile",
     "number",
     "6",
+  ),
+  def(
+    "profile.skill_years",
+    "Years with particular skills, and managing people",
+    "Profile",
+    "text",
+    "Python 1, Java 1, managing people 3",
+    { hint: "For 'how many years of … do you have'." },
   ),
   def(
     "profile.languages",

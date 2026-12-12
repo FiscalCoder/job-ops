@@ -96,6 +96,13 @@ describe("checking Claude's reply", () => {
     expect(() => parseMapReply("not json")).toThrow();
   });
 
+  it("never fills the whole list of years per skill", () => {
+    const pointed = (bank_key: string) =>
+      checkMapItem(yesNo, item({ kind: "bank", bank_key, answer: [] }), "m").kind;
+    expect(pointed("profile.skill_years")).toBe("unknown");
+    expect(pointed("work.onsite")).toBe("bank");
+  });
+
   it("accepts a choice only when it is one of the form's choices", () => {
     expect(checkMapItem(yesNo, item({ answer: ["yes"] }), "m")).toMatchObject({
       kind: "answer",

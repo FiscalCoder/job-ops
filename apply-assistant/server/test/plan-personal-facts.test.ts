@@ -84,3 +84,69 @@ describe("personal facts", () => {
     expect(answerTo("Earliest start date", false)?.value).toBe("2026-12-13");
   });
 });
+
+describe("where, how and on what terms you'll work", () => {
+  const yours = new Map([
+    ...bank,
+    ["identity.first_name", "Priya"],
+    ["identity.last_name", "S"],
+    ["identity.legal_name", "Priya"],
+    ["work.onsite", "Yes"],
+    ["work.background_check", "Yes"],
+  ]);
+  const plan = (f: FormField, saved: ReadonlyMap<string, string> = yours) =>
+    buildPlan({
+      schema: { hash: "h", location: "Bengaluru, India", fields: [f] } as never,
+      resume: resumeFacts(fakeDesignResume),
+      bank: saved,
+    }).entries[0];
+
+  it.each([
+    "The working model is 5 days in the office. Are you comfortable with that?",
+    "Are you willing to work from the office 5 days a week?",
+    "Open to hybrid mode of work? (2 days office, 3 days WFH)",
+    "Are you willing and able to work from our central Hyderabad office location?",
+  ])("office: %s", (label) => {
+    expect(plan(field(label))).toMatchObject({ status: "fill", value: "Yes", bankKey: "work.onsite" });
+  });
+
+  it.each([
+    "Are you comfortable attending an in-person interview at our Bangalore office on December 04?",
+    "This is a hybrid role (2 days at office). Are you currently based in Bangalore and able to commute?",
+    "Are you legally authorized and willing to work from our London office?",
+    "Are you willing to work only remotely?",
+  ])("not the office answer: %s", (label) => {
+    expect(plan(field(label))?.bankKey).not.toBe("work.onsite");
+  });
+
+  it("agrees to a background check only when you said so", () => {
+    const f = field("I understand that if I receive an offer, a background check will be performed on my behalf.");
+    expect(plan(f)).toMatchObject({ status: "fill", value: "Yes" });
+    expect(plan(f, bank)?.status).toBe("needs-you");
+    for (const label of [
+      "Do you understand a background check may reveal a criminal conviction, and do you have one?",
+      "Please confirm whether anything would show up in a background check.",
+    ])
+      expect(plan(field(label))?.status).toBe("needs-you");
+  });
+
+  it("a legal name is your legal name, else the usual full name", () => {
+    const f = field("What is your Legal first and last name?", false);
+    expect(plan(f)?.value).toBe("Priya");
+    expect(plan({ ...f, label: "Full legal name" })?.value).toBe("Priya");
+    expect(plan({ ...f, label: "Full name", ref: "full_name" })?.value).toBe("Priya S");
+    const unsaved = new Map([...yours].filter(([k]) => k !== "identity.legal_name"));
+    expect(plan(f, unsaved)?.value).toBe("Priya S");
+    expect(plan({ ...f, label: "Preferred Last Name" })?.value).toBe("S");
+  });
+
+  it("acknowledges a data notice whose only choice is to", () => {
+    const only = (label: string, choice: string) =>
+      ({ ...field(label), options: [{ label: choice, value: "1" }] }) as FormField;
+    expect(plan(only("Processing of Personal Data", "Acknowledge/Confirm"))).toMatchObject({
+      status: "fill",
+      source: "rule:consent",
+    });
+    expect(plan(only("Use of personal data for future talent pools", "I agree"))?.status).toBe("needs-you");
+  });
+});

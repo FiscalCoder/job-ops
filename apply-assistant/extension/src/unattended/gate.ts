@@ -9,6 +9,9 @@ import type { Step } from "../fill/supervisor";
 export const SENSITIVE =
   /visa|sponsor|work (permit|authori[sz]ation)|(authori[sz]ed|eligible|legal(ly)?|right) to work|citizen|nationality|immigration|salary|compensation|\bctc\b|\b(expected|current|base|desired) pay\b|remuneration|criminal|convict|felony|background check|non-?compete|sanction|export control|security clearance|disabilit|veteran/i;
 
+/** The server's note on a low-confidence answer (planner.ts, unsure). */
+const BEST_GUESS = /^Claude was unsure/;
+
 /** Claude chose the answer itself, rather than picking one of your saved answers. */
 const guessed = (step: Step): boolean =>
   (step.entry.source.startsWith("claude:") &&
@@ -36,7 +39,9 @@ export function holdReason(
     if (step.state !== "done") continue;
     if (SENSITIVE.test(label) && guessed(step))
       return `"${label}" has no saved answer of yours`;
-    if (check) return `Unsure about "${label}": ${check}`;
+    // A best estimate goes in when you're away (you asked for that); a claim nothing backs doesn't.
+    if (check && (SENSITIVE.test(label) || !BEST_GUESS.test(check)))
+      return `Unsure about "${label}": ${check}`;
   }
   return problems[0] ? `The page says: ${problems[0]}` : null;
 }

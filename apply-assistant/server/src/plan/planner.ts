@@ -576,6 +576,13 @@ function resolveRule(
     case "bank":
       return resolveBank(rule, input.bank, field, jobCountry);
     case "full-name": {
+      const legal = input.bank.get("identity.legal_name")?.trim();
+      if (legal && /\blegal\b/i.test(field.label))
+        return {
+          value: legal,
+          source: "bank:identity.legal_name",
+          bankKey: "identity.legal_name",
+        };
       const first = input.bank.get("identity.first_name")?.trim();
       const last = input.bank.get("identity.last_name")?.trim();
       return first
@@ -613,6 +620,12 @@ function resolveRule(
     case "education":
       return resolveEducation(rule.part, input.resume);
     case "consent": {
+      if (rule.key && !/^yes\b/i.test(input.bank.get(rule.key)?.trim() ?? ""))
+        return missing(
+          `bank:${rule.key}`,
+          "No saved answer in your answer bank",
+          rule.key,
+        );
       const agreeing =
         field.options.length === 1
           ? field.options

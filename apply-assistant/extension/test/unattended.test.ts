@@ -23,6 +23,12 @@ const step = (label: string, entry: Partial<PlanEntry> = {}, more: Partial<Step>
 });
 
 describe("holdReason", () => {
+  it("sends a best estimate, but never one about pay or work rights", () => {
+    const check = "Claude was unsure (35%) about Yes";
+    expect(holdReason([step("Have you worked fully remote before?", { check })], [])).toBeNull();
+    expect(holdReason([step("Is the salary range acceptable?", { check })], [])).toMatch(/salary/i);
+  });
+
   it("sends saved answers and drafts that passed the fact check", () => {
     expect(holdReason([step("Expected salary"), step("Why us?", { source: "claude:haiku draft" })], [])).toBeNull();
     expect(holdReason([step("Will you need sponsorship?", { source: "claude:haiku → bank:work.authorized_countries (90%)" })], [])).toBeNull();
