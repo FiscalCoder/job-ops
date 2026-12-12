@@ -151,20 +151,22 @@ export function pickVerification(
 
 type Payload = NonNullable<GmailFullMessage["payload"]>;
 
-/** Every link in the email's HTML (the text version drops them). */
+/** Every link in the email, also one only written out as text (Workday's activation link). */
 export function linksIn(payload: GmailFullMessage["payload"]): string[] {
   if (!payload) return [];
   const own =
-    /text\/html/i.test(payload.mimeType ?? "") && payload.body?.data
+    /^text\//i.test(payload.mimeType ?? "") && payload.body?.data
       ? [
           ...Buffer.from(payload.body.data, "base64url")
             .toString("utf8")
-            .matchAll(/href\s*=\s*["'](https:\/\/[^"']+)["']/gi),
-        ].map((match) => (match[1] ?? "").replace(/&amp;/g, "&"))
+            .matchAll(/https:\/\/[^\s"'<>]+/gi),
+        ].map(([url]) => url.replace(/&amp;/g, "&").replace(/[).,;\]]+$/, ""))
       : [];
   return [
-    ...own,
-    ...(payload.parts ?? []).flatMap((part) => linksIn(part as Payload)),
+    ...new Set([
+      ...own,
+      ...(payload.parts ?? []).flatMap((part) => linksIn(part as Payload)),
+    ]),
   ];
 }
 

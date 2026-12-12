@@ -116,3 +116,28 @@ it("linksIn reads nested HTML parts", () => {
     }),
   ).toEqual(["https://a.example/verify?a=1&b=2"]);
 });
+
+it("linksIn reads a link only written out as text (Workday's activation link)", () => {
+  const link =
+    "https://acme.wd108.myworkdayjobs.com/careers/activate/abc123/?redirect=%2Fjob&x=1";
+  const data = Buffer.from(
+    `<p>Click this link to confirm your email address<br/>${link.replace("&", "&amp;")}</p><p>The link will expire.</p>`,
+  ).toString("base64url");
+  const links = linksIn({
+    mimeType: "multipart/mixed",
+    parts: [{ mimeType: "text/html", body: { data } }],
+  });
+  expect(links).toEqual([link]);
+  expect(
+    pickVerification(
+      [
+        email({
+          from: "Acme <people@acme.com>",
+          text: "Click this link to confirm your email address",
+          links,
+        }),
+      ],
+      { host: "acme.wd108.myworkdayjobs.com", employer: "Acme" },
+    ),
+  ).toEqual({ code: null, link });
+});
