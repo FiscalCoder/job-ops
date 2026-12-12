@@ -15,11 +15,11 @@ const SERVER_HOST = "apply.hueint.com";
 const PASSWORD = "Xk7!mPq2@vRt9$Lw";
 const at = (id, p = "/job") => `https://careers.${id}.example:8443${p}`;
 
-const IDS = ["code", "signup", "silent", "captcha", "salary", "unsure", "exists", "refused", "closed", "dead", "sentbefore", "notasked"];
+const IDS = ["code", "signup", "silent", "captcha", "salary", "unsure", "exists", "refused", "closed", "dead", "workday", "slow", "school", "sentbefore", "notasked"];
 const JOBS = IDS.map((jobId, i) => ({
   jobId,
   score: 99 - i,
-  jobUrl: jobId === "dead" ? "https://careers.dead.invalid/job" : at(jobId),
+  jobUrl: jobId === "dead" ? "https://careers.dead.invalid/job" : jobId === "workday" ? "https://acme.workday.myworkdayjobs.com:8443/en-US/careers/job/Engineer_R1" : at(jobId),
   title: `Engineer ${jobId}`,
   employer: jobId,
   applicationLink: null,
@@ -114,11 +114,82 @@ const SITES = {
   "https://www.recaptcha.example:8443/recaptcha/anchor": page("I'm not a robot"),
 };
 
+// Workday: ways to apply in a pop-up, "Sign in with email" first, an account refused until its
+// emailed link is opened, an emailed code at sign-in, a blank page between steps, then the wizard.
+const WD = "https://acme.workday.myworkdayjobs.com:8443";
+const STEP = (name) => `<ol><li data-automation-id="progressBarActiveStep">${name}</li></ol>`;
+SITES[`${WD}/en-US/careers/job/Engineer_R1`] = page(
+  `<header><button>Sign In</button></header><h1>Engineer</h1><a role="button" href="#" id="a">Apply</a><div id="pop"></div>`,
+  `document.getElementById("a").onclick = (e) => { e.preventDefault(); document.getElementById("pop").innerHTML =
+    '<div role="dialog"><h2>Start Your Application</h2><a role="button" href="/en-US/careers/job/Engineer_R1/apply/applyManually">Apply Manually</a></div>'; };`,
+);
+SITES[`${WD}/activate?t=1`] = page("<h1>Verified</h1>", `localStorage.ok = "1"; ${hit("verified")}`);
+SITES[`${WD}/en-US/careers/job/Engineer_R1/apply/applyManually`] = page(
+  `<header><button>Sign In</button></header><div data-automation-id="applyFlowPage" id="app"></div>`,
+  String.raw`const app = document.getElementById("app");
+   const tell = (what, d) => fetch("/hit?what=" + what + "&data=" + encodeURIComponent(JSON.stringify(d ?? null)));
+   const on = (id, fn) => { document.getElementById(id).onclick = fn; };
+   const val = (id) => document.getElementById(id).value;
+   const draw = (step, html, then) => {
+     app.innerHTML = step ? '<ol><li data-automation-id="progressBarActiveStep">' + step + '</li></ol>' : "";
+     setTimeout(() => { app.innerHTML += html; then?.(); }, 2500);
+   };
+   const SIGN = "Create Account/Sign In";
+   const box = (id, label, type = "text") => '<div data-automation-id="formField-' + id + '" data-fkit-id="f--' + id + '"><label for="f--' + id + '">' + label + '<abbr>*</abbr></label><input id="f--' + id + '" type="' + type + '" aria-required="true"></div>';
+   // As on the real page, a filter sits over the button and takes the click.
+   const covered = (id, label) => '<div style="position:relative;width:200px"><button type="button">' + label + '</button><div id="' + id + '" role="button" aria-label="' + label + '" style="position:absolute;inset:0"></div></div>';
+   const signIn = (say = "") => draw(SIGN, '<h2>Sign In</h2><div role="alert">' + say + '</div>' + box("email", "Email Address") + box("password", "Password", "password") + covered("go", "Sign In") + '<button id="up">Create Account</button>', () => {
+     on("up", signUp);
+     on("go", () => { tell("signin"); if (!localStorage.ok) return signIn("Wrong email or password, or the account isn't verified"); code(); });
+   });
+   const signUp = () => draw(SIGN, '<h2>Create Account</h2>' + box("email", "Email Address") + box("password", "Password", "password") + box("verifyPassword", "Verify New Password", "password") + covered("go", "Create Account") + '<button id="in">Sign In</button>', () => {
+     on("in", () => signIn());
+     on("go", () => { tell("signup", { email: val("f--email"), p1: val("f--password"), p2: val("f--verifyPassword") }); app.innerHTML = ""; setTimeout(signIn, 2000); });
+   });
+   const code = () => draw(SIGN, '<h2>Check your email</h2><label>Verification code <input id="c"></label><button id="go">Verify</button>', () =>
+     on("go", () => { tell("code-" + val("c")); if (val("c") === "481920") info(); }));
+   const info = () => draw("My Information", box("name", "Full name") + box("mail", "Email") + '<footer><button id="next">Save and Continue</button></footer>', () =>
+     on("next", () => { tell("next", { name: val("f--name") }); review(); }));
+   const review = () => draw("Review", '<h2>Review</h2><p>Full name: Testy</p><footer><button id="next">Submit</button></footer>', () =>
+     on("next", () => { tell("submit"); app.innerHTML = "<h2>Application Submitted</h2>"; }));
+   draw(SIGN, '<h2>Sign In</h2><button>Sign in with Google</button><button id="mail">Sign in with email</button>', () => on("mail", () => signIn()));`,
+);
+// Its form is there, but one picture never loads: Chrome calls the tab loading for good.
+SITES[at("slow")] = jobPage("/form");
+SITES[at("slow", "/form")] = form(`<img src="/hang">`, THANKS);
+
+// Greenhouse's School list: it doesn't have yours, and Enter with nothing to pick sends the form.
+SITES[at("school")] = page(
+  `<h1>Apply</h1><form id="f">${FIELDS}
+   <p><label for="club">Club</label><input id="club" role="combobox" aria-autocomplete="list"></p>
+   <p><label for="sch">School</label><input id="sch" role="combobox" aria-autocomplete="list"><span id="one"></span></p>
+   <div id="menu" class="select__menu"></div><button type="submit">Submit application</button></form>`,
+  `const menu = document.getElementById("menu");
+   for (const box of document.querySelectorAll("[role=combobox]")) {
+     box.addEventListener("input", () => {
+       menu.textContent = "Loading...";
+       setTimeout(() => {
+         if (box.id === "sch" && box.value === "Other") {
+           menu.innerHTML = '<div role="option">Christian Brothers University</div><div role="option">Other</div>';
+           menu.lastChild.onclick = () => { document.getElementById("one").textContent = "Other"; box.dataset.picked = "Other"; box.value = "Other"; menu.innerHTML = ""; };
+         } else menu.textContent = "No options";
+       }, 300);
+     });
+     box.addEventListener("blur", () => setTimeout(() => { if (!box.dataset.picked) box.value = ""; }, 100));
+   }
+   document.getElementById("f").addEventListener("submit", (e) => {
+     e.preventDefault();
+     fetch("/hit?what=submit&data=" + encodeURIComponent(JSON.stringify({ school: document.getElementById("sch").dataset.picked ?? "" })));
+     ${THANKS}
+   });`,
+);
+
 const VALUES = { "Full name": "Testy", Email: "testy@example.com", Phone: "9876543210" };
 const attempts = new Map([["sentbefore", { jobId: "sentbefore", runId: "old", status: "sending", reason: "", updatedAt: "" }]]);
 const history = [];
 const accounts = new Map();
 const expired = [];
+const readyAfter = [];
 const ended = [];
 const trail = [];
 const takeovers = [];
@@ -149,11 +220,11 @@ function stubServer(route, url) {
       if (!accounts.has(host)) accounts.set(host, { host, email: "testy@example.com", password: PASSWORD, ready: false });
       return ok(route, accounts.get(host));
     }
-    if (what === "account/ready") return accounts.set(host, { ...accounts.get(host), ready: true }), ok(route, {});
+    if (what === "account/ready") return readyAfter.push([id, at_(id).some((h) => h.what === "verified")]), accounts.set(host, { ...accounts.get(host), ready: true }), ok(route, {});
     if (what === "verification")
       return ok(route, {
-        code: host.includes("code") ? "481920" : null,
-        link: host.includes("signup") ? at("signup", "/verify?t=1") : null,
+        code: host.includes("code") || at_("workday").some((h) => h.what === "verified") ? "481920" : null,
+        link: host.includes("workday") ? `${WD}/activate?t=1` : host.includes("signup") ? at("signup", "/verify?t=1") : null,
       });
   }
   if (/\/operate$/.test(url.pathname)) return takeovers.push(url.pathname), route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ ok: false, error: { code: "NO_KEY", message: "no key" } }) });
@@ -164,9 +235,10 @@ function stubServer(route, url) {
       entries: body().fields.map((f) => {
         const pay = f.label.startsWith("Expected salary");
         const unsure = f.label.startsWith("Team size");
-        const value = unsure ? "12" : (VALUES[f.label] ?? null);
+        const list = { School: "My Own College", Club: "Chess" }[f.label];
+        const value = list ? list : unsure ? "12" : (VALUES[f.label] ?? null);
         return {
-          ref: f.ref, label: f.label, section: "main", type: "text", required: true, actionClass: "auto",
+          ref: f.ref, label: f.label, section: "main", type: list ? "select" : "text", ...(list ? { widget: "combobox", alternatives: f.label === "School" ? ["Other"] : [] } : {}), required: f.label !== "Club", actionClass: "auto",
           status: pay ? "needs-you" : value ? "fill" : "skip", value, optionValues: null, source: unsure ? "claude:haiku draft" : "bank:stub",
           ...(pay ? { reason: "No saved answer" } : {}),
           ...(unsure ? { check: "Not in your resume or saved answers: 12" } : {}),
@@ -194,6 +266,7 @@ const sites = https.createServer({ key: readFileSync(keyFile), cert: readFileSyn
     hits.push({ host: req.headers.host, what: url.searchParams.get("what"), data: JSON.parse(url.searchParams.get("data") ?? "null") });
     return res.end();
   }
+  if (url.pathname === "/hang") return;
   if (url.pathname !== "/favicon.ico") opened.add(url.hostname);
   const body = SITES[url.href];
   res.writeHead(body ? 200 : 404, { "content-type": "text/html; charset=utf-8" });
@@ -205,7 +278,7 @@ const context = await chromium.launchPersistentContext(profile, {
   headless: true,
   viewport: { width: 1280, height: 900 },
   ignoreHTTPSErrors: true,
-  args: [`--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`, "--host-resolver-rules=MAP *.example 127.0.0.1", "--ignore-certificate-errors"],
+  args: [`--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`, "--host-resolver-rules=MAP *.example 127.0.0.1, MAP *.myworkdayjobs.com 127.0.0.1", "--ignore-certificate-errors"],
 });
 const failures = [];
 const check = (name, pass, detail = "") => {
@@ -236,15 +309,23 @@ try {
   check("the account is kept as working", accounts.get("careers.signup.example")?.ready === true);
   check("no confirmation: Submit clicked once, never again, and reported unconfirmed", submits("silent") === 1 && status("silent") === "unconfirmed", about("silent"));
   check("a captcha: held, nothing sent", submits("captcha") === 0 && status("captcha") === "held" && /captcha/i.test(why("captcha")), about("captcha"));
-  check("no saved salary: held, nothing sent, Claude not asked", submits("salary") === 0 && status("salary") === "held" && /salary/i.test(why("salary")) && takeovers.length === 0, about("salary") + takeovers);
+  check("no saved salary: held, nothing sent, Claude not asked", submits("salary") === 0 && status("salary") === "held" && /salary/i.test(why("salary")) && !takeovers.some((t) => t.includes("salary")), about("salary") + takeovers);
   check("an unverified claim in a draft: held, nothing sent", submits("unsure") === 0 && status("unsure") === "held", about("unsure"));
   check("an account you already have: one sign-in tried, then held", status("exists") === "held" && at_("exists").filter((h) => h.what === "signin").length === 1, about("exists"));
   check("a refused Submit isn't clicked again", submits("refused") === 1 && status("refused") === "unconfirmed", about("refused"));
   check("only the posting that says it's closed is expired; a dead link is held", JSON.stringify(expired) === '["closed"]' && status("dead") === "held", JSON.stringify(expired) + about("dead"));
   check("a job it may have sent before is never opened again", !opened.has("careers.sentbefore.example"));
   check("a job not on the list is never opened", !opened.has("careers.notasked.example"));
-  check("\"sending\" is saved before every Submit", history.filter((h) => h.status === "sending").every((h) => h.submits === 0) && history.filter((h) => h.status === "sending").length === 4, JSON.stringify(history));
-  check("marked applied only when confirmed", ended.filter((o) => o === "submitted").length === 2, JSON.stringify(ended));
+  check("\"sending\" is saved before every Submit", history.filter((h) => h.status === "sending").every((h) => h.submits === 0) && history.filter((h) => h.status === "sending").length === 7, JSON.stringify(history));
+  check("marked applied only when confirmed", ended.filter((o) => o === "submitted").length === 5, JSON.stringify(ended));
+  const wd = at_("workday");
+  const wdMade = wd.find((h) => h.what === "signup")?.data;
+  check("Workday: Apply Manually, sign in with email, makes the account with your email and the site's password", wdMade?.email === "testy@example.com" && wdMade.p1 === PASSWORD && wdMade.p2 === PASSWORD, about("workday"));
+  check("Workday: opens the emailed link, enters the emailed code", wd.some((h) => h.what === "verified") && wd.some((h) => h.what === "code-481920"), about("workday"));
+  check("Workday: the account counts as working only once confirmed", readyAfter.filter(([id]) => id === "workday").every(([, ok]) => ok) && readyAfter.length === 2, JSON.stringify(readyAfter));
+  check("Workday: fills My Information, goes on and submits once", wd.find((h) => h.what === "next")?.data?.name === "Testy" && submits("workday") === 1 && status("workday") === "submitted", about("workday"));
+  check("a page Chrome never calls loaded is still filled and sent", submits("slow") === 1 && status("slow") === "submitted", about("slow"));
+  check("a school the list doesn't have: Other; Enter never sends the form; an optional list it can't fill is left empty", submits("school") === 1 && at_("school")[0]?.data?.school === "Other" && status("school") === "submitted", about("school"));
   check("no password or code in the trail", !JSON.stringify(trail).includes(PASSWORD) && !JSON.stringify(trail).includes("481920"));
   check("no errors in the side panel", errors.length === 0, errors.join("; "));
 } catch (error) {

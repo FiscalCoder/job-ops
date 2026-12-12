@@ -1,3 +1,4 @@
+import { pressEnter } from "./enter";
 import type {
   ElementHandle,
   Page,
@@ -720,7 +721,7 @@ export class WorkdayDriver extends TrustedDriver {
     const stale = (await this.shownChoices()).join("|");
     await this.focusAndClear(input);
     await this.page.keyboard.sendCharacter(text.slice(0, 60));
-    await this.page.keyboard.press("Enter");
+    await pressEnter(this.page, this.frame);
     const deadline = Date.now() + STALE_LIST_MS;
     while (
       stale &&

@@ -12,11 +12,30 @@ import type { FormDriver } from "./trusted";
 
 const TAB_LOAD_TIMEOUT_MS = 30_000;
 
-function waitForTabLoad(tabId: number): Promise<void> {
+const shownUrl = async (tabId: number): Promise<string> =>
+  (await chrome.webNavigation.getFrame({ tabId, frameId: 0 }).catch(() => null))?.url ?? "";
+
+/**
+ * The tab shows a page, though Chrome still calls it loading (one script or image hangs): what
+ * reads it next says whether it's any use. `before`: the page it was moved away from.
+ */
+async function readable(tabId: number, before: string): Promise<boolean> {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab) return false;
+  if (tab.status === "complete") return true;
+  // On its way to another address: what's on screen is the page before.
+  if (tab.pendingUrl && tab.pendingUrl !== tab.url) return false;
+  const url = await shownUrl(tabId);
+  return /^https?:/.test(url) && url !== before;
+}
+
+function waitForTabLoad(tabId: number, before = ""): Promise<void> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       chrome.tabs.onUpdated.removeListener(listener);
-      reject(new Error("The posting took too long to load"));
+      void readable(tabId, before).then((ok) =>
+        ok ? resolve() : reject(new Error("The posting took too long to load")),
+      );
     }, TAB_LOAD_TIMEOUT_MS);
     const listener = (id: number, info: { status?: string }) => {
       if (id === tabId && info.status === "complete") {
@@ -40,6 +59,9 @@ export async function waitForTabSettled(tabId: number): Promise<void> {
     const tab = await chrome.tabs.get(tabId).catch(() => null);
     if (tab?.status !== "loading") return;
     await waitForTabLoad(tabId);
+    // Still loading after the full wait, but usable: waiting again won't finish it.
+    const after = await chrome.tabs.get(tabId).catch(() => null);
+    if (after?.status === "loading") return;
   }
 }
 
@@ -64,7 +86,7 @@ export async function openForm(
     if (current.status !== "complete") await waitForTabLoad(tabId);
     return (await chrome.tabs.update(tabId, { active: true })) ?? current;
   }
-  const loading = waitForTabLoad(tabId);
+  const loading = waitForTabLoad(tabId, await shownUrl(tabId));
   const moved = await chrome.tabs.update(tabId, { url, active: true });
   await loading;
   await waitForTabSettled(tabId);

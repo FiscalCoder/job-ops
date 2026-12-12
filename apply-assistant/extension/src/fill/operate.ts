@@ -1,3 +1,4 @@
+import { pressEnter } from "./enter";
 import type {
   Frame,
   Page,
@@ -211,7 +212,8 @@ export async function operateField(
       if (refused) return { ok: false, text: refused };
     }
     for (let i = 0; i < repeat; i++) {
-      await page.keyboard.press(name as "Enter");
+      if (name === "Enter") await pressEnter(page, await focusedFrame());
+      else await page.keyboard.press(name as "Tab");
       if (STEP_KEYS.has(name)) steps.push({ action: "press", value: name });
       else learnable = false;
     }

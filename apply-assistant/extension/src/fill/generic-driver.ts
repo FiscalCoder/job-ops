@@ -1,3 +1,4 @@
+import { pressEnter } from "./enter";
 import type {
   Frame,
   Page,
@@ -69,6 +70,14 @@ const MAX_UNLISTED_TAGS = 3;
 const SEARCH_LIST_MS = 1_500;
 /** What a search list shows when it finds nothing: never a choice. */
 const NO_RESULTS = /^no (results?|matches|options|items)( found)?\.?$/i;
+
+/** An open list showing only "No options"; runs inside the page. */
+function listSaysNone(pattern: string): boolean {
+  const none = new RegExp(pattern, "i");
+  return [...document.querySelectorAll<HTMLElement>("[class*='menu' i], [role='listbox']")].some(
+    (list) => list.offsetParent !== null && none.test((list.textContent ?? "").trim()),
+  );
+}
 
 /** Fewer digits than this isn't a phone number. */
 const MIN_PHONE_DIGITS = 7;
@@ -656,7 +665,7 @@ export class GenericDriver extends TrustedDriver {
         continue;
       }
       await this.page.keyboard.sendCharacter(item.slice(0, 80));
-      await this.page.keyboard.press("Enter");
+      await pressEnter(this.page, this.frame);
       await sleep(250);
       if (!(await this.boxText(ref))) {
         added++;
@@ -848,7 +857,7 @@ export class GenericDriver extends TrustedDriver {
     if (gathered) return gathered;
     await this.clearSearch(ref);
     await this.page.keyboard.sendCharacter(wanted.slice(0, 80));
-    await this.page.keyboard.press("Enter");
+    await pressEnter(this.page, this.frame);
     await sleep(200);
     return this.verify(ref, wanted);
   }
@@ -980,7 +989,10 @@ export class GenericDriver extends TrustedDriver {
    */
   private async pickAfterEnter(candidate: string): Promise<string | null> {
     if ((await visibleChoices(this.frame, 300)).length) return null;
-    await this.page.keyboard.press("Enter");
+    // It searched already and says it has nothing like that.
+    if (await this.frame.evaluate(listSaysNone, NO_RESULTS.source).catch(() => false))
+      return null;
+    await pressEnter(this.page, this.frame);
     return pickOpenChoice(this.frame, candidate);
   }
 

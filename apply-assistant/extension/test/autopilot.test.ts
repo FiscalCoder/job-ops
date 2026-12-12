@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { APPLY, CLOSED, NEVER, readNavPage } from "../src/autopilot/nav-page";
+import { APPLY, CLOSED, NEVER, readNavPage, SECURITY_CHECK } from "../src/autopilot/nav-page";
 import { savedRef } from "../src/autopilot/navigator";
 import { autopilotOrder, openLink, startLink } from "../src/autopilot/runner";
 import type { QueueItem } from "../src/lib/api";
@@ -81,6 +81,22 @@ describe("reading a page on the way to the form", () => {
   });
 });
 
+describe("Workday", () => {
+  const page = (step: string, rest = "") => {
+    document.body.innerHTML = `<ol><li data-automation-id="progressBarActiveStep">${step}</li></ol>${rest}`;
+    return readNavPage();
+  };
+  it("every step past signing in is the form; signing in, or a page still empty, isn't", () => {
+    expect(page("current step 2 of 6 My Information").form).toBe(true);
+    expect(page("current step 1 of 6 Create Account/Sign In", "<button>Sign in with email</button>").form).toBe(false);
+    expect(page("").form).toBe(false);
+  });
+  it("its robot check is told from a page that only mentions one", () => {
+    expect(SECURITY_CHECK.test("Security Check Support ID: a68f")).toBe(true);
+    expect(SECURITY_CHECK.test("Engineer. You pass a security check")).toBe(false);
+  });
+});
+
 describe("wording", () => {
   it("closed postings", () => {
     for (const text of [
@@ -88,6 +104,7 @@ describe("wording", () => {
       "The job you are looking for is no longer available",
       "We are not accepting applications for this role",
       "Page not found",
+      "The page you are looking for doesn't exist.",
       "This job posting has expired",
     ])
       expect(CLOSED.test(text), text).toBe(true);
@@ -96,7 +113,7 @@ describe("wording", () => {
   });
 
   it("Apply buttons, and what's never clicked", () => {
-    for (const text of ["Apply", "Apply now", "Apply for this job", "Apply on company site", "Start application"])
+    for (const text of ["Apply", "Apply now", "Apply for this job", "Apply Manually", "Apply on company site", "Start application"])
       expect(APPLY.test(text), text).toBe(true);
     for (const text of ["Applying to Acme", "Apply filters", "Save job"])
       expect(APPLY.test(text), text).toBe(false);

@@ -69,6 +69,12 @@ describe("watchForm", () => {
     });
   });
 
+  it("never reads a code the site emailed, whatever its box is called", () => {
+    document.body.innerHTML = `<label>Verification code <input id="c" value="481920"></label>
+      <input aria-label="Digit 1" maxlength="1" value="7"><label>Postal code <input value="600001"></label>`;
+    expect(watchForm(false).fields.map((f) => f.value)).toEqual(["", "", "600001"]);
+  });
+
   it("reports each answer you change, and the whole page when you click a step button", async () => {
     document.body.innerHTML = page();
     watchForm(true);

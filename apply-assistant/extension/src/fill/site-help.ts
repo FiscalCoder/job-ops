@@ -13,6 +13,7 @@ import {
   selectionMatches,
   sleep,
 } from "./options";
+import { pressEnter } from "./enter";
 import { equivalentTerms } from "./equivalents";
 import { takeoverSkipped } from "./takeover-policy";
 import { deepChoices, deepFind } from "./locate";
@@ -423,7 +424,8 @@ async function runSteps(
         break;
       case "press":
         if (!ALLOWED_KEYS.has(value)) return false;
-        await page.keyboard.press(value as "Enter");
+        if (value === "Enter") await pressEnter(page, frame);
+        else await page.keyboard.press(value as "Tab");
         break;
       case "pick":
         if (!(await pickOpenChoice(frame, value))) return false;

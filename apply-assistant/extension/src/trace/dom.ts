@@ -25,6 +25,12 @@ export function captureDom(maxChars: number): DomCapture {
   const KEEP_ATTR =
     /^(id|class|name|type|value|checked|selected|disabled|required|readonly|multiple|for|role|href|placeholder|autocomplete|title|alt|src|tabindex|aria-.*|data-.*)$/;
   const SECRET = /password|one-time-code/i;
+  /** A code the site emailed or texted, told by its label, or one box of it. */
+  const codeBox = (el: HTMLInputElement) =>
+    el.maxLength === 1 ||
+    /pass(word|code)|one.?time|\botp\b|(verification|validation|security|access|log ?in|confirmation) code|code digit/i.test(
+      `${[...(el.labels ?? [])].map((l) => l.textContent).join(" ")} ${el.getAttribute("aria-label") ?? ""} ${el.placeholder ?? ""} ${el.name ?? ""} ${el.id}`,
+    );
 
   // Web components (open shadow roots, nested too) are marked, to write their insides in.
   const hosts: Element[] = [];
@@ -44,7 +50,7 @@ export function captureDom(maxChars: number): DomCapture {
     const from = live[i] as HTMLInputElement;
     const to = copies[i] as HTMLElement;
     const secret =
-      SECRET.test(from.type ?? "") || SECRET.test(from.autocomplete ?? "");
+      SECRET.test(from.type ?? "") || SECRET.test(from.autocomplete ?? "") || codeBox(from);
     if (from.type !== "hidden" && from.offsetParent === null)
       to.setAttribute("data-ac-hidden", "1");
     if (from.tagName === "SELECT") {
@@ -85,7 +91,7 @@ export function captureDom(maxChars: number): DomCapture {
       } else if (from.type === "file")
         to.setAttribute("data-ac-files", [...(from.files ?? [])].map((f) => f.name).join(", "));
       else if (from.tagName === "TEXTAREA") to.textContent = from.value;
-      else if (from.tagName !== "SELECT" && !SECRET.test(from.type ?? "") && !SECRET.test(from.autocomplete ?? ""))
+      else if (from.tagName !== "SELECT" && !SECRET.test(from.type ?? "") && !SECRET.test(from.autocomplete ?? "") && !codeBox(from))
         to.setAttribute("value", from.value);
     }
     at.append(box);

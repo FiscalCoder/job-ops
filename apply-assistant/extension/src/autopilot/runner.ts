@@ -273,14 +273,19 @@ export class Autopilot {
           await this.whilePaused();
           if (stopped()) return;
           status("filling");
-          const end = await this.deps.fill(
-            item,
-            outcome.tabId,
-            // Greenhouse's own plan leaves out its Employment section: read from the page.
-            ats && item.target.ats !== "greenhouse"
-              ? null
-              : (pagedFill(outcome.url) ?? "generic"),
-          );
+          const found = outcome;
+          const fill = () =>
+            this.deps.fill(
+              item,
+              found.tabId,
+              // Greenhouse's own plan leaves out its Employment section: read from the page.
+              ats && item.target.ats !== "greenhouse"
+                ? null
+                : (pagedFill(found.url) ?? "generic"),
+            );
+          let end = await fill();
+          // It never started, so nothing was filled or sent: one more try without you.
+          if (help && end === "failed" && !stopped()) end = await fill();
           if (help) {
             // The run held it itself, with its reason; one that never started is held here.
             if (end === "failed")

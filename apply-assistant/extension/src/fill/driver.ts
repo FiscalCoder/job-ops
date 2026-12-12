@@ -1,3 +1,4 @@
+import { pressEnter } from "./enter";
 import type {
   ElementHandle,
   Page,
@@ -255,7 +256,7 @@ export class GreenhouseDriver extends TrustedDriver {
       )
         await this.page.keyboard.press("ArrowDown");
       if ((await this.focusedOption()) !== target) break;
-      await this.page.keyboard.press("Enter");
+      await pressEnter(this.page, this.frame);
       return target;
     }
     await this.page.keyboard.press("Escape");

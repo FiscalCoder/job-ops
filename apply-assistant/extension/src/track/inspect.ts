@@ -46,6 +46,9 @@ export type WatchMessage =
 
 export function watchForm(install: boolean): FormPage {
   const SECRET = /password|one-time-code|otp/i;
+  /** A code the site emailed or texted, told by its label (Workday's box has no other sign). */
+  const CODE_LABEL =
+    /pass(word|code)|one.?time|\botp\b|(verification|validation|security|access|log ?in|confirmation) code|code digit/i;
   const SKIP = /^(hidden|submit|button|reset|image)$/i;
   const STEP = /\b(next|continue|submit|save|review|apply|finish|send)\b/i;
   const text = (el: Element | null | undefined) =>
@@ -110,7 +113,10 @@ export function watchForm(install: boolean): FormPage {
     const secret =
       SECRET.test(input.type ?? "") ||
       SECRET.test(el.getAttribute("autocomplete") ?? "") ||
-      SECRET.test(input.name ?? "");
+      SECRET.test(input.name ?? "") ||
+      input.maxLength === 1 ||
+      /^(code|password)$/.test(el.getAttribute("data-ac-wall") ?? "") ||
+      CODE_LABEL.test(`${labelOf(el)} ${el.getAttribute("aria-label") ?? ""} ${input.placeholder ?? ""} ${el.id}`);
     let value: string | string[] = "";
     let options: string[] = [];
     if (tag === "select") {

@@ -78,6 +78,14 @@ describe("readWall", () => {
     expect(read(`<input aria-label="Postal code"><input aria-label="Name">`).kind).toBeNull();
   });
 
+  it("Workday's first choice of ways to sign in: the email one, not the header's or Google's", () => {
+    const html = `<header><button>Sign In</button></header><li data-automation-id="progressBarActiveStep">Create Account/Sign In</li>
+      <button>Sign in with Google</button><button>Sign in with email</button>`;
+    expect(read(html)).toMatchObject({ kind: "method", submit: true, signingIn: true });
+    expect(document.querySelector("[data-ac-wall='submit']")?.textContent).toBe("Sign in with email");
+    expect(read(`${html}<input type="email"><input type="password"><button>Sign In</button>`).kind).toBe("signin");
+  });
+
   it("an application form, a job alert box and a plain page are no wall", () => {
     expect(read(`<input name="name"><input type="email"><input type="file"><button>Next</button>`).kind).toBeNull();
     expect(read(`<p>Get job alerts</p><input type="email"><button>Submit</button>`).kind).toBeNull();

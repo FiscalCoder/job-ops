@@ -152,6 +152,7 @@ describe("captureDom", () => {
         <input name="first" onclick="x()" style="color:red">
         <input name="pw" type="password">
         <input name="otp" autocomplete="one-time-code">
+        <label>Verification code <input name="c1"></label>
         <input name="ok" type="checkbox">
         <textarea name="why"></textarea>
         <select name="country"><option>India</option><option>Peru</option></select>
@@ -162,6 +163,7 @@ describe("captureDom", () => {
     (form.elements.namedItem("first") as HTMLInputElement).value = "Ada";
     (form.elements.namedItem("pw") as HTMLInputElement).value = "hunter2";
     (form.elements.namedItem("otp") as HTMLInputElement).value = "123456";
+    (form.elements.namedItem("c1") as HTMLInputElement).value = "481920";
     (form.elements.namedItem("ok") as HTMLInputElement).checked = true;
     (form.elements.namedItem("why") as HTMLTextAreaElement).value = "Because";
     (form.elements.namedItem("country") as HTMLSelectElement).value = "Peru";
@@ -172,6 +174,7 @@ describe("captureDom", () => {
     expect(html).toContain('value="Ada"');
     expect(html).not.toContain("hunter2");
     expect(html).not.toContain("123456");
+    expect(html).not.toContain("481920");
     expect(html).toMatch(/name="ok" type="checkbox"[^>]*checked/);
     expect(html).toContain(">Because</textarea>");
     expect(html).toMatch(/<option selected="">Peru<\/option>/);

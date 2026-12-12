@@ -198,6 +198,8 @@ export class RunController {
   private early: { readonly step: string; readonly entries: PlanEntry[] } | null = null;
   /** How often each step went to Claude by itself: at most MAX_CLAUDE_TRIES (no loops). */
   private readonly escalated = new Map<number, number>();
+  /** Optional fields that couldn't be filled and show nothing (by step number). */
+  private readonly stillEmpty = new Set<number>();
   /** Claude's budget for this application is spent: no more hand-overs. */
   private claudeSpent = false;
   /** Autopilot checked this page's filled fields once at review (redone what didn't hold). */
@@ -1705,7 +1707,11 @@ export class RunController {
               : {}),
           },
         );
-      else await this.traceFailure(step, outcome.reason);
+      else {
+        await this.traceFailure(step, outcome.reason);
+        if (this.unattended && !step.entry.required && !(await this.driver.readBack(step.entry)).trim())
+          this.stillEmpty.add(step.seq);
+      }
       if (!outcome.ok && step.operate && BUDGET_SPENT.test(outcome.reason))
         this.claudeSpent = true;
       // You skipped it meanwhile: the result no longer counts; the field is left as it is.
@@ -1774,11 +1780,13 @@ export class RunController {
     if (unanswered && step.entry.required)
       return this.escalate(step, step.note ?? "no saved answer");
     // Tried already and it failed: Claude had its turn (escalate), so it's yours now.
-    if (step.state === "awaiting-you") return false;
-    if (unanswered) {
+    const gaveUp = step.state === "awaiting-you";
+    // Optional and still empty: the application goes without it rather than waiting for you.
+    if (gaveUp && !this.stillEmpty.has(step.seq)) return false;
+    if (unanswered || gaveUp) {
       this.trace.event(
         "decision",
-        `Autopilot left "${step.entry.label}" empty (optional, no answer of yours)`,
+        `Autopilot left "${step.entry.label}" empty (optional, ${gaveUp ? "it couldn't be filled" : "no answer of yours"})`,
         { stepSeq: step.seq },
       );
       this.apply({ type: "skip", by: "autopilot" });

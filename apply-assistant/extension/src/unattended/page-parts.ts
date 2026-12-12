@@ -5,13 +5,15 @@
 
 export interface Wall {
   /** What stands between you and the form; null when nothing does. */
-  readonly kind: "signup" | "signin" | "email" | "code" | null;
+  readonly kind: "signup" | "signin" | "email" | "code" | "method" | null;
   /** A code was sent to your phone, not your email. */
   readonly sms: boolean;
   /** A captcha is showing and isn't solved. */
   readonly captcha: boolean;
   /** The page says it emailed you to confirm the account. */
   readonly verify: boolean;
+  /** Workday's "Create Account/Sign In" step is still on, whatever it shows between two pages. */
+  readonly signingIn: boolean;
   readonly toSignin: boolean;
   readonly toSignup: boolean;
   readonly submit: boolean;
@@ -22,7 +24,7 @@ export interface Wall {
   readonly fingerprint: string;
 }
 
-/** Marks: data-ac-wall = email | password | terms | code | submit | to-signin | to-signup. */
+/** Marks: data-ac-wall = email | password | terms | code | submit | to-signin | to-signup. `method`: only ways to sign in, its email one marked submit. */
 export function readWall(): Wall {
   const MARK = "data-ac-wall";
   const squash = (t: string | null | undefined) =>
@@ -115,6 +117,14 @@ export function readWall(): Wall {
   const signIn = find(SIGN_IN);
   const signUp = find(SIGN_UP);
   const onward = find(ONWARD);
+  // Workday's first choice: Apple, Google, LinkedIn or email, with no box to type in yet.
+  const byEmail = typed.length
+    ? undefined
+    : buttons.find(
+        (b) =>
+          !b.closest("header, nav, footer") &&
+          /^(sign|log) ?in with (your )?e-?mail( address)?$/i.test(wordsOf(b)),
+      );
 
   let kind: Wall["kind"] = null;
   let submit = false;
@@ -139,6 +149,9 @@ export function readWall(): Wall {
   ) {
     kind = "email";
     submit = mark(onward, "submit");
+  } else if (byEmail) {
+    kind = "method";
+    submit = mark(byEmail, "submit");
   }
   if (kind && kind !== "code") {
     if (email) mark(email, "email");
@@ -193,7 +206,10 @@ export function readWall(): Wall {
       !/e-?mail/i.test(text),
     captcha,
     verify:
-      /(verify|confirm|activate) your (e-?mail|account)|check your (e-?mail|inbox)|(sent|emailed) (you )?(an? )?(e-?mail|(verification|confirmation|activation) (link|e-?mail))/i.test(text),
+      /(verify|confirm|activate) your (new |candidate )?(e-?mail|account)|e-?mail (has been|was) sent to|check your (e-?mail|inbox)|(sent|emailed) (you )?(an? )?(e-?mail|(verification|confirmation|activation) (link|e-?mail))/i.test(text),
+    signingIn: /sign ?in|account/i.test(
+      document.querySelector("[data-automation-id='progressBarActiveStep']")?.textContent ?? "",
+    ),
     toSignin: kind === "signup" && signIn !== undefined,
     toSignup: kind === "signin" && signUp !== undefined,
     submit,

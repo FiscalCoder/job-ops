@@ -32,11 +32,15 @@ export interface NavPage {
 
 /** Wording of a closed, expired or missing posting. */
 export const CLOSED =
-  /no longer (available|accepting|open|active|exists)|(job|position|posting|vacancy|role|requisition|opening) (has been|is|was) (closed|filled|removed|expired|deleted|unpublished)|(has|have) (expired|been filled)|not accepting (new )?applications|applications (are|have) closed|page (not found|doesn'?t exist|cannot be found)|job not found|(posting|job) (is )?(no longer|not) available|\b(404|410)\b.*(not found|gone)|this job is unavailable/i;
+  /no longer (available|accepting|open|active|exists)|(job|position|posting|vacancy|role|requisition|opening) (has been|is|was) (closed|filled|removed|expired|deleted|unpublished)|(has|have) (expired|been filled)|not accepting (new )?applications|applications (are|have) closed|page (you are looking for )?(not found|doesn'?t exist|cannot be found)|job not found|(posting|job) (is )?(no longer|not) available|\b(404|410)\b.*(not found|gone)|this job is unavailable/i;
 
 /** Worded like Apply. */
 export const APPLY =
-  /^(apply( now| today| here| online| for (this|the) (job|position|role|opening))?|apply on (the )?(company|employer)('?s)? (site|website)|start (your |an )?application|i'?m interested|submit (your )?(cv|resume|interest))$/i;
+  /^(apply( now| today| here| online| manually| for (this|the) (job|position|role|opening))?|apply on (the )?(company|employer)('?s)? (site|website)|start (your |an )?application|i'?m interested|submit (your )?(cv|resume|interest))$/i;
+
+/** A check for robots that usually clears by itself in a real browser (Workday's "Security Check"). */
+export const SECURITY_CHECK =
+  /^\W*(security check|just a moment|checking your browser|verify(ing)? (that )?you are (a )?human|attention required)/i;
 
 /** Never clicked: someone else's apply flow, or anything that sends. */
 export const NEVER =
@@ -44,9 +48,9 @@ export const NEVER =
 
 export function readNavPage(): NavPage {
   const CLOSED_IN =
-    /no longer (available|accepting|open|active|exists)|(job|position|posting|vacancy|role|requisition|opening) (has been|is|was) (closed|filled|removed|expired|deleted|unpublished)|(has|have) (expired|been filled)|not accepting (new )?applications|applications (are|have) closed|page (not found|doesn'?t exist|cannot be found)|job not found|(posting|job) (is )?(no longer|not) available|\b(404|410)\b.*(not found|gone)|this job is unavailable/i;
+    /no longer (available|accepting|open|active|exists)|(job|position|posting|vacancy|role|requisition|opening) (has been|is|was) (closed|filled|removed|expired|deleted|unpublished)|(has|have) (expired|been filled)|not accepting (new )?applications|applications (are|have) closed|page (you are looking for )?(not found|doesn'?t exist|cannot be found)|job not found|(posting|job) (is )?(no longer|not) available|\b(404|410)\b.*(not found|gone)|this job is unavailable/i;
   const APPLY_IN =
-    /^(apply( now| today| here| online| for (this|the) (job|position|role|opening))?|apply on (the )?(company|employer)('?s)? (site|website)|start (your |an )?application|i'?m interested|submit (your )?(cv|resume|interest))$/i;
+    /^(apply( now| today| here| online| manually| for (this|the) (job|position|role|opening))?|apply on (the )?(company|employer)('?s)? (site|website)|start (your |an )?application|i'?m interested|submit (your )?(cv|resume|interest))$/i;
   const NEVER_IN =
     /linkedin|indeed|easy apply|with (google|facebook|seek)|^save|share|submit application|send application|refer a friend/i;
   const MAX_ELEMENTS = 120;
@@ -90,7 +94,15 @@ export function readNavPage(): NavPage {
   );
   // An email box alone is a job alert (Danaher's page), not the application: that asks for
   // your name or a resume too.
-  const form = !login && inputs.length >= 3 && (file || (email && named));
+  // Workday names its steps; past "Create Account/Sign In", every one of them is the form.
+  const step = squash(
+    document.querySelector(
+      "[data-automation-id='progressBarActiveStep']",
+    )?.textContent,
+  );
+  const workdayForm = step !== "" && !password && !/sign ?in|account/i.test(step);
+  const form =
+    workdayForm || (!login && inputs.length >= 3 && (file || (email && named)));
 
   const clickables = [
     ...document.querySelectorAll<HTMLElement>(

@@ -49,6 +49,7 @@ const TIMING: WallTiming = {
   mailWaitMs: 120_000,
 };
 const MAX_ROUNDS = 10;
+const EMPTY_READS = 3;
 const READ_MS = 10_000;
 
 const EXISTS =
@@ -104,10 +105,14 @@ const hostOf = (frame: Frame): string => new URL(frame.url()).hostname;
 /** Waits until the page differs from `before`; what it shows then (or still). */
 async function settled(page: Page, before: string, ms: number) {
   const deadline = Date.now() + ms;
+  let empty = 0;
   for (;;) {
     await sleep(Math.min(1_000, ms / 4));
     const now = await findWall(page);
-    if (now && (now.wall.fingerprint !== before || now.wall.message)) return now;
+    const between = now?.wall.kind === null && now.wall.signingIn && !now.wall.verify;
+    // Nothing in the way is believed only when it stays so: sites show a blank page in between.
+    empty = now?.wall.kind === null && !now.wall.message && !now.wall.verify ? empty + 1 : 0;
+    if (now && !between && (empty === 0 || empty > EMPTY_READS) && (now.wall.fingerprint !== before || now.wall.message)) return now;
     if (Date.now() > deadline) return now;
   }
 }
@@ -147,6 +152,8 @@ export async function passWall(
   /** The account exists now: sign in, don't sign up. */
   let signIn = false;
   let touched = false;
+  /** When an account was made here just now: its confirmation email comes after that. */
+  let madeAt = "";
   let usedCode = "";
   const tried = new Map<string, number>();
   /** Times this kind of page was answered already: the same page again means it was refused. */
@@ -195,14 +202,24 @@ export async function passWall(
       continue;
     }
 
-    // It emailed a link to confirm the account you just made.
-    if (touched && wall.verify && !tried.has("link")) {
+    if (wall.kind === "method") {
+      if (again("method") > 3) return held(`Signing in with email doesn't open on ${host}`);
+      await (await marked(frame, "submit"))[0]?.click();
+      touched = true;
+      found = await settled(page, wall.fingerprint, timing.settleMs);
+      continue;
+    }
+
+    // It emailed a link to confirm the account you just made (or refuses it until you do).
+    const refusedNew = madeAt !== "" && wall.kind === "signin" && wall.message !== "" && tried.has("signin");
+    if (touched && (wall.verify || refusedNew) && !tried.has("link")) {
       again("link");
       api.note(`${host} wants the new account confirmed by email`);
-      const mail = await waitForMail(api, host, since, timing, options.stopped);
+      const mail = await waitForMail(api, host, madeAt || since, timing, options.stopped);
       if (!mail?.link) return held("The email to confirm the new account didn't arrive");
       await api.openLink(mail.link);
       signIn = true;
+      tried.delete("signin");
       await page.reload({ waitUntil: "domcontentloaded" }).catch(() => null);
       found = await settled(page, "", timing.settleMs);
       continue;
@@ -252,9 +269,10 @@ export async function passWall(
       // Made by an earlier try that stopped before saying so, or yours from before: one sign-in tells.
       signIn = true;
       tried.delete("signup");
-    } else if (found?.wall.kind === "signin" && signIn && !account.ready && found.wall.message && tried.get("signin"))
+    } else if (wall.kind === "signup" && found?.wall.kind !== "signup") madeAt = since;
+    if (!madeAt && found?.wall.kind === "signin" && signIn && !account.ready && found.wall.message && tried.get("signin"))
       return held(`You already have an account on ${host}, with your own password`);
-    else if (wall.kind === "signup" && found?.wall.kind === "signin") signIn = true;
+    if (wall.kind === "signup" && found?.wall.kind === "signin") signIn = true;
   }
   return held("Couldn't get past the site's sign-in");
 }

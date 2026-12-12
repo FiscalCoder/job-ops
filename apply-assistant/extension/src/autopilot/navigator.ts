@@ -9,8 +9,9 @@ import { waitForTabSettled } from "../fill/controller";
 import { labelKey, recipeHost } from "../fill/site-help";
 import type { ApplyClient } from "../lib/api";
 import { errorText, type TraceRecorder } from "../trace/recorder";
+import { isWorkdayApply } from "../track/job-match";
 import type { WallResult } from "../unattended/wall";
-import { NEVER, type NavPage, readNavPage } from "./nav-page";
+import { NEVER, type NavPage, readNavPage, SECURITY_CHECK } from "./nav-page";
 
 /**
  * Autopilot (AUTOPILOT_PLAN.md §C): from a job's link to its application form, in your visible
@@ -35,6 +36,11 @@ export type NavOutcome =
 export const PAGE_SAYS = "The page says";
 const MAX_HOPS = 8;
 const CLICK_SETTLE_MS = 2_500;
+/** A page still drawing itself (Workday's) or checking your browser is read again this often. */
+const DRAW_TRIES = 8;
+const DRAW_WAIT_MS = 2_500;
+/** Where Workday sends you once the account is made, and from where back to the form. */
+const WORKDAY_LOGIN = /^https:\/\/[^/]+\.myworkday(jobs|site)\.com[^?#]*\/login\b/i;
 /** Below this, a screenshot is too small to read; above, it costs more than it tells. */
 const SHOT_QUALITY = 55;
 const BROKEN = /^chrome-error:|^edge-error:|^about:neterror/i;
@@ -251,6 +257,7 @@ async function walk(
   const history: string[] = [];
   const triedTexts = new Set<string>();
   let clickedAt = new Date();
+  let drawing = 0;
   for (let hop = 0; hop <= MAX_HOPS; hop++) {
     if (deps.stopped()) return { kind: "stuck", tabId, url: "", reason: "You stopped it" };
     await waitForTabSettled(tabId);
@@ -297,10 +304,22 @@ async function walk(
         return { kind: "login", tabId, url: info.url, reason: wall.reason };
       if (wall?.kind === "passed") {
         history.push("got past the site's sign-in");
+        // It may put you back on the job's page: Apply again.
+        triedTexts.clear();
         continue;
       }
       if (info.login)
         return { kind: "login", tabId, url: info.url, reason: "The site asks you to sign in or create an account" };
+      const checking = SECURITY_CHECK.test(`${info.title} ${info.text}`) || SECURITY_CHECK.test(info.text);
+      if (checking || ((isWorkdayApply(info.url) || WORKDAY_LOGIN.test(info.url)) && !info.apply.length)) {
+        if (drawing++ < DRAW_TRIES) {
+          hop--;
+          await new Promise((r) => setTimeout(r, DRAW_WAIT_MS));
+          continue;
+        }
+        if (checking)
+          return { kind: "login", tabId, url: info.url, reason: "The site shows a security check (a captcha)" };
+      }
       if (hop === MAX_HOPS) break;
 
       // This site's saved way first, then the best Apply button not tried yet, then Claude.
