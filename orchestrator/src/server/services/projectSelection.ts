@@ -3,7 +3,7 @@
  */
 
 import { stripHtmlTags } from "@shared/utils/string";
-import { callJsonWithSubscriptionRecovery } from "./llm/subscription-fallback";
+import { callJsonWithFallback } from "./llm/fallback";
 import type { JsonSchemaDefinition } from "./llm/types";
 import { createConfiguredLlmService, resolveLlmModel } from "./modelSelection";
 import type { ResumeProjectSelectionItem } from "./resumeProjects";
@@ -47,7 +47,7 @@ export async function pickProjectIdsForJob(args: {
       resolveLlmModel("projectSelection"),
       createConfiguredLlmService("projectSelection"),
     ]);
-    const result = await callJsonWithSubscriptionRecovery<{
+    const result = await callJsonWithFallback<{
       selectedProjectIds: string[];
     }>(llm, {
       model,

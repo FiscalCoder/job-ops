@@ -15,6 +15,8 @@ describe("claude cli error mapping", () => {
     "You've hit your usage limit",
     "5-hour limit reached ∙ resets 9pm (UTC)",
     "Weekly limit reached · resets Dec 2, 4am",
+    "You've hit your 5-hour limit · resets 1:50pm (UTC)",
+    "You've hit your weekly limit · resets Dec 9, 4am",
     "You've hit your limit · resets 3am (Asia/Kolkata)",
     'API Error: 429 {"type":"error","error":{"type":"rate_limit_error"}}',
     "rate_limit_error",

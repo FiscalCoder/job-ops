@@ -1,8 +1,4 @@
-import type {
-  JsonSchemaDefinition,
-  LlmMessage,
-  ResponseMode,
-} from "../types";
+import type { JsonSchemaDefinition, LlmMessage, ResponseMode } from "../types";
 
 /**
  * In json_schema mode the provider API enforces the response shape itself.

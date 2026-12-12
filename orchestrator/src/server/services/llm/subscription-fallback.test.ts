@@ -186,7 +186,8 @@ describe("callJsonWithSubscriptionRecovery", () => {
     expect(result).toBe(OK);
     expect(deps.isConnected).toHaveBeenCalledWith(SCOPE, "codex");
     expect(deps.createService).toHaveBeenCalledWith("codex");
-    expect(fallbackCall.mock.calls[0]?.[0].model).toBe("gpt-5.4-mini");
+    // Empty: the model the ChatGPT account itself defaults to.
+    expect(fallbackCall.mock.calls[0]?.[0].model).toBe("");
   });
 
   it("falls back to the user's Claude login when Codex is limited, using Haiku", async () => {
@@ -195,6 +196,63 @@ describe("callJsonWithSubscriptionRecovery", () => {
     await callJsonWithSubscriptionRecovery(primary, OPTIONS, deps);
     expect(deps.createService).toHaveBeenCalledWith("claude_cli");
     expect(fallbackCall.mock.calls[0]?.[0].model).toBe("claude-haiku-5-5");
+  });
+
+  it("doesn't wait out a limit that states its reset", async () => {
+    const primary = primaryWith("claude_cli", {
+      ...LIMIT,
+      error: "You've hit your 5-hour limit · resets 9pm (UTC)",
+    });
+    const { deps, exhausted } = makeDeps();
+    await expect(
+      callJsonWithSubscriptionRecovery(primary, OPTIONS, deps),
+    ).resolves.toBe(OK);
+    expect(deps.waitForBackoff).not.toHaveBeenCalled();
+    expect(primary.callJson).toHaveBeenCalledTimes(1);
+    expect(exhausted.get("user-a:claude_cli")).toBe(
+      Date.UTC(2026, 10, 27, 21, 0),
+    );
+  });
+
+  it("never makes a waiting person sit through the backoff", async () => {
+    const primary = primaryWith("claude_cli", LIMIT);
+    const { deps, exhausted } = makeDeps();
+    await expect(
+      callJsonWithSubscriptionRecovery(
+        primary,
+        { ...OPTIONS, interactive: true },
+        deps,
+      ),
+    ).resolves.toBe(OK);
+    expect(deps.waitForBackoff).not.toHaveBeenCalled();
+    expect(exhausted.size).toBe(0);
+  });
+
+  it("doesn't send images to Codex, which can't see them", async () => {
+    const primary = primaryWith("claude_cli", LOGIN_MISSING);
+    const { deps } = makeDeps();
+    await expect(
+      callJsonWithSubscriptionRecovery(
+        primary,
+        {
+          ...OPTIONS,
+          messages: [
+            {
+              role: "user",
+              content: [
+                {
+                  type: "image",
+                  imageUrl: "data:image/png;base64,AAA",
+                  mediaType: "image/png",
+                },
+              ],
+            },
+          ],
+        },
+        deps,
+      ),
+    ).resolves.toBe(LOGIN_MISSING);
+    expect(deps.createService).not.toHaveBeenCalled();
   });
 
   it("falls back without backing off when the login is missing", async () => {
@@ -226,6 +284,24 @@ describe("callJsonWithSubscriptionRecovery", () => {
     expect(deps.waitForBackoff).not.toHaveBeenCalled();
   });
 
+  it("falls back to Claude when ChatGPT no longer offers the chosen model", async () => {
+    const primary = primaryWith("codex", {
+      success: false,
+      error:
+        '{"type":"error","status":400,"error":{"message":"The \'gpt-x\' model is not supported when using Codex with a ChatGPT account.","code":"model_not_found"}}',
+    });
+    const { deps, fallbackCall } = makeDeps();
+    const result = await callJsonWithSubscriptionRecovery(
+      primary,
+      OPTIONS,
+      deps,
+    );
+    expect(result).toEqual(OK);
+    expect(deps.createService).toHaveBeenCalledWith("claude_cli");
+    expect(fallbackCall).toHaveBeenCalledTimes(1);
+    expect(deps.waitForBackoff).not.toHaveBeenCalled();
+  });
+
   it("respects a disabled subscriptionFallback setting", async () => {
     const primary = primaryWith("claude_cli", LOGIN_MISSING);
     const { deps } = makeDeps({ isFallbackEnabled: vi.fn(async () => false) });
@@ -252,12 +328,28 @@ describe("callJsonWithSubscriptionRecovery", () => {
     ).resolves.toBe(LOGIN_MISSING);
   });
 
-  it("does not fall back for ordinary per-request failures", async () => {
-    const primary = primaryWith("claude_cli", PARSE_FAIL);
-    const { deps } = makeDeps();
+  it.each([
+    "codex",
+    "claude_cli",
+  ])("any other %s failure goes to the other subscription, once", async (provider) => {
+    const primary = primaryWith(provider, PARSE_FAIL);
+    const { deps, fallbackCall } = makeDeps();
     await expect(
       callJsonWithSubscriptionRecovery(primary, OPTIONS, deps),
-    ).resolves.toBe(PARSE_FAIL);
+    ).resolves.toEqual(OK);
+    expect(primary.callJson).toHaveBeenCalledTimes(1);
+    expect(fallbackCall).toHaveBeenCalledTimes(1);
+    expect(deps.waitForBackoff).not.toHaveBeenCalled();
+  });
+
+  it("a cancelled call isn't tried elsewhere", async () => {
+    const primary = primaryWith("codex", PARSE_FAIL);
+    const { deps } = makeDeps();
+    await callJsonWithSubscriptionRecovery(
+      primary,
+      { ...OPTIONS, signal: AbortSignal.abort() },
+      deps,
+    );
     expect(deps.createService).not.toHaveBeenCalled();
   });
 

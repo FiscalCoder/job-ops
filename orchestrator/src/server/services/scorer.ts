@@ -12,6 +12,7 @@ import {
   PATCHABLE_JOB_FIELDS,
   validateAndApplyJobPatches,
 } from "./job-fact-patches";
+import { noteLlmBalance } from "./llm/balance-exhausted";
 import { callJsonWithFallback } from "./llm/fallback";
 import { isConfigurationFailure } from "./llm/policies/configuration-error";
 import type { JsonSchemaDefinition } from "./llm/types";
@@ -441,6 +442,7 @@ export async function scoreJobSuitability(
     maxRetries: 2,
     jobId: job.id,
   });
+  noteLlmBalance(result);
 
   if (!result.success) {
     if (isConfigurationFailure(result.error)) {

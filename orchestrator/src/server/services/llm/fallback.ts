@@ -1,9 +1,12 @@
 import { logger } from "@infra/logger";
 import { resolveLlmFallbackRuntimeSettings } from "@server/services/modelSelection";
 import { decideApiFallback } from "./api-fallback-policy";
-import { noteLlmBalance } from "./balance-exhausted";
 import { LlmService } from "./service";
-import { callJsonWithSubscriptionRecovery } from "./subscription-fallback";
+import { isSubscriptionProvider } from "./subscription-auth/status";
+import {
+  callJsonWithSubscriptionRecovery,
+  type PrimaryService,
+} from "./subscription-fallback";
 import type { LlmRequestOptions, LlmResponse } from "./types";
 
 const RATE_LIMIT_STATUS = 429;
@@ -16,7 +19,7 @@ const RATE_LIMIT_STATUS = 429;
  * for "primary is out of quota right now", not to mask real errors.
  */
 export async function callJsonWithFallback<T>(
-  primary: LlmService,
+  primary: PrimaryService,
   options: LlmRequestOptions<T>,
 ): Promise<LlmResponse<T>> {
   // Fork: subscription CLIs first back off / switch to the user's other
@@ -25,8 +28,15 @@ export async function callJsonWithFallback<T>(
     primary,
     options,
   );
-  noteLlmBalance(primaryResult);
-  if (primaryResult.success || primaryResult.status !== RATE_LIMIT_STATUS) {
+  if (primaryResult.success) return primaryResult;
+  // Fork: after a subscription, any failure goes on to the API; an API primary
+  // keeps the quota-only rule above.
+  const limited = primaryResult.status === RATE_LIMIT_STATUS;
+  if (
+    !limited &&
+    (options.signal?.aborted ||
+      !isSubscriptionProvider(primary.getProvider?.()))
+  ) {
     return primaryResult;
   }
 
@@ -65,7 +75,6 @@ export async function callJsonWithFallback<T>(
     ...options,
     model: fallbackRuntime.model,
   });
-  noteLlmBalance(fallbackResult);
 
   if (fallbackResult.success) {
     logger.info("Fallback LLM provider succeeded after primary rate limit", {
@@ -80,5 +89,7 @@ export async function callJsonWithFallback<T>(
     });
   }
 
-  return fallbackResult;
+  // Fork: one job's failure stays that: the last resort's own error (a rejected
+  // key) would read as "AI isn't set up" and pause the whole run.
+  return fallbackResult.success || limited ? fallbackResult : primaryResult;
 }

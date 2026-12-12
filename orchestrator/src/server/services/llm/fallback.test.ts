@@ -223,5 +223,33 @@ describe("callJsonWithFallback", () => {
       const init = vi.mocked(fetch).mock.calls[0]?.[1];
       expect(JSON.stringify(init?.headers)).toContain("tenant-key");
     });
+
+    it("after any other subscription failure too; if that also fails, the subscription's own error stands", async () => {
+      vi.mocked(getSetting).mockResolvedValue("tenant-key");
+      vi.mocked(resolveLlmFallbackRuntimeSettings).mockResolvedValue({
+        provider: "openai_compatible",
+        baseUrl: "https://api.deepseek.com",
+        apiKey: "tenant-key",
+        model: "deepseek-chat",
+      });
+      const failure = { success: false as const, error: "Unusable reply" };
+      const primary = {
+        getProvider: () => "codex",
+        callJson: vi.fn().mockResolvedValue(failure),
+      } as unknown as LlmService;
+
+      expect(await callJsonWithFallback(primary, baseOptions)).toEqual({
+        success: true,
+        data: { score: 70 },
+      });
+
+      // A rejected key here must not read as "AI isn't set up": that pauses the run.
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 401,
+        text: async () => "bad key",
+      }) as unknown as typeof fetch;
+      expect(await callJsonWithFallback(primary, baseOptions)).toEqual(failure);
+    });
   });
 });

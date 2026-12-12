@@ -525,9 +525,7 @@ describe("provider adapters", () => {
       system: "You are concise.",
     });
 
-    const longSystemPrompt = "You are a careful assistant. "
-      .repeat(200)
-      .trim();
+    const longSystemPrompt = "You are a careful assistant. ".repeat(200).trim();
     expect(longSystemPrompt.length).toBeGreaterThan(4000);
 
     const longRequest = anthropicStrategy.buildRequest({

@@ -1,5 +1,6 @@
 import { logger } from "@infra/logger";
 import * as settingsRepo from "@server/repositories/settings";
+import { decideApiFallback } from "@server/services/llm/api-fallback-policy";
 import { getBalanceExhaustedUntil } from "@server/services/llm/balance-exhausted";
 import {
   type CliAuthScope,
@@ -11,7 +12,10 @@ import {
   type SubscriptionProvider,
 } from "@server/services/llm/subscription-auth/status";
 import { getUsageExhaustedUntil } from "@server/services/llm/subscription-auth/usage-backoff";
-import { resolveLlmRuntimeSettings } from "@server/services/modelSelection";
+import {
+  resolveLlmFallbackRuntimeSettings,
+  resolveLlmRuntimeSettings,
+} from "@server/services/modelSelection";
 import { LlmNotConfiguredError } from "@server/services/scorer";
 import { settingsRegistry } from "@shared/settings-registry";
 
@@ -48,6 +52,8 @@ export type CliScoringDeps = {
     provider: SubscriptionProvider,
   ) => Promise<boolean>;
   isFallbackEnabled: () => Promise<boolean>;
+  /** The user's own API key can score when neither login can. */
+  hasApiFallback?: () => Promise<boolean>;
   sleep: (ms: number) => Promise<void>;
   getExhaustedUntil?: (key: string) => number | null;
 };
@@ -159,6 +165,12 @@ export async function assertSubscriptionScoringReady(
     );
     return;
   }
+  if (await deps.hasApiFallback?.()) {
+    logger.warn("No subscription login for scoring — using the API fallback", {
+      fromProvider: provider,
+    });
+    return;
+  }
   throw new LlmNotConfiguredError(LOGIN_MISSING_MESSAGES[provider]);
 }
 
@@ -184,6 +196,13 @@ const defaultDeps: CliScoringDeps = {
   resolveScope: getCliAuthScope,
   isConnected: (scope, provider) => isSubscriptionConnected(scope, provider),
   isFallbackEnabled: readFallbackEnabled,
+  hasApiFallback: async () => {
+    const fallback = await resolveLlmFallbackRuntimeSettings();
+    return (
+      fallback !== null &&
+      (await decideApiFallback("codex", fallback.apiKey)).allowed
+    );
+  },
   sleep: defaultSleep,
 };
 

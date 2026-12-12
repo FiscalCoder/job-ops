@@ -37,6 +37,7 @@ import {
   reserveHostedUsage,
   settleHostedUsageReservation,
 } from "./hosted-usage";
+import { callJsonWithFallback } from "./llm/fallback";
 import { LlmService } from "./llm/service";
 import type { JsonSchemaDefinition } from "./llm/types";
 import { resolveLlmRuntimeSettings as resolveRuntimeLlmSettings } from "./modelSelection";
@@ -775,7 +776,7 @@ async function runAssistantReply(
       allowCliProviders: llmConfig.allowCliProviders,
     });
 
-    const llmResult = await llm.callJson<{ response: string }>({
+    const llmResult = await callJsonWithFallback<{ response: string }>(llm, {
       model: llmConfig.model,
       messages: [
         {
@@ -825,6 +826,7 @@ async function runAssistantReply(
       retryDelayMs: 300,
       jobId: options.jobId,
       signal: controller.signal,
+      interactive: true,
     });
 
     if (!llmResult.success) {

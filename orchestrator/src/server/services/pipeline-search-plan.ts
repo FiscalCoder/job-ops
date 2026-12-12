@@ -37,6 +37,7 @@ import {
   MIN_PIPELINE_RUN_BUDGET,
 } from "@shared/types";
 import { normalizeSearchTerms } from "@shared/utils/search-terms";
+import { callJsonWithFallback } from "./llm/fallback";
 import type { JsonSchemaDefinition } from "./llm/types";
 
 const WORKPLACE_TYPE_VALUES = ["remote", "hybrid", "onsite"] as const;
@@ -508,7 +509,7 @@ export async function planPipelineSearch(
     try {
       const model = await resolveLlmModel("tailoring");
       const llm = await createConfiguredLlmService("tailoring");
-      const result = await llm.callJson<SearchPlanModelResponse>({
+      const result = await callJsonWithFallback<SearchPlanModelResponse>(llm, {
         model,
         messages: [
           {
@@ -522,6 +523,7 @@ export async function planPipelineSearch(
           },
         ],
         jsonSchema: SEARCH_PLAN_SCHEMA,
+        interactive: true,
       });
 
       if (!result.success) {

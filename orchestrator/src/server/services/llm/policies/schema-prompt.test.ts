@@ -24,21 +24,22 @@ describe("withSchemaInstruction", () => {
     );
   });
 
-  it.each(["json_object", "text", "none"] as const)(
-    "appends a trailing system schema instruction in %s mode",
-    (mode) => {
-      const result = withSchemaInstruction(mode, MESSAGES, SCHEMA);
+  it.each([
+    "json_object",
+    "text",
+    "none",
+  ] as const)("appends a trailing system schema instruction in %s mode", (mode) => {
+    const result = withSchemaInstruction(mode, MESSAGES, SCHEMA);
 
-      expect(result).toHaveLength(MESSAGES.length + 1);
-      expect(result.slice(0, MESSAGES.length)).toEqual(MESSAGES);
+    expect(result).toHaveLength(MESSAGES.length + 1);
+    expect(result.slice(0, MESSAGES.length)).toEqual(MESSAGES);
 
-      const instruction = result.at(-1);
-      expect(instruction?.role).toBe("system");
-      expect(instruction?.content).toContain("JSON");
-      expect(instruction?.content).toContain('"required":["response"]');
-      expect(instruction?.content).toContain("job_chat_response");
-    },
-  );
+    const instruction = result.at(-1);
+    expect(instruction?.role).toBe("system");
+    expect(instruction?.content).toContain("JSON");
+    expect(instruction?.content).toContain('"required":["response"]');
+    expect(instruction?.content).toContain("job_chat_response");
+  });
 
   it("does not mutate the input messages array", () => {
     const input = [...MESSAGES];

@@ -151,6 +151,18 @@ describe("assertSubscriptionScoringReady", () => {
     ).rejects.toBeInstanceOf(LlmNotConfiguredError);
   });
 
+  it("doesn't pause while the user's own API key can score", async () => {
+    await expect(
+      assertSubscriptionScoringReady(
+        "codex",
+        makeDeps({
+          isConnected: async () => false,
+          hasApiFallback: async () => true,
+        }),
+      ),
+    ).resolves.toBeUndefined();
+  });
+
   it("pauses when the run has no signed-in user", async () => {
     const deps = makeDeps({
       resolveScope: () => {

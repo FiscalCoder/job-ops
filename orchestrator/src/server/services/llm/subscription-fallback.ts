@@ -2,10 +2,8 @@ import { logger } from "@infra/logger";
 import * as settingsRepo from "@server/repositories/settings";
 import {
   DEFAULT_CLAUDE_CLI_SCORING_MODEL,
-  DEFAULT_CODEX_MODEL,
   settingsRegistry,
 } from "@shared/settings-registry";
-import { isConfigurationFailure } from "./policies/configuration-error";
 import { LlmService } from "./service";
 import { type CliAuthScope, getCliAuthScope } from "./subscription-auth/scope";
 import {
@@ -20,20 +18,25 @@ import {
   parseUsageResetAt,
   waitForUsageBackoff,
 } from "./subscription-auth/usage-backoff";
-import type { LlmRequestOptions, LlmResponse } from "./types";
+import {
+  hasImageInput,
+  type LlmRequestOptions,
+  type LlmResponse,
+} from "./types";
 
 /**
  * Fork: recovery for calls made through a user's subscription CLI.
- *  1. Usage limit (429): wait out a shared per-user backoff, retry once.
- *  2. Still limited, or the login is missing/expired: if the user enabled
- *     `subscriptionFallback` and has the OTHER subscription connected, retry
- *     the call through it. Only the same user's scope is ever used.
- * Anything else is returned unchanged for the existing fallback/pause logic.
+ *  1. Usage limit (429): wait out a shared per-user backoff, retry once
+ *     (skipped when the limit states its reset, or a person is waiting).
+ *  2. Any failure that's left (limit, login, a model the plan dropped, a bad
+ *     reply): if the user enabled `subscriptionFallback` and has the OTHER
+ *     subscription connected, retry the call through it, once. Only the same
+ *     user's scope is ever used.
  */
 type JsonCaller = {
   callJson: <T>(options: LlmRequestOptions<T>) => Promise<LlmResponse<T>>;
 };
-type PrimaryService = JsonCaller & { getProvider?: () => string };
+export type PrimaryService = JsonCaller & { getProvider?: () => string };
 
 export type SubscriptionRecoveryDeps = {
   resolveScope: () => CliAuthScope;
@@ -51,8 +54,6 @@ export type SubscriptionRecoveryDeps = {
 };
 
 const RATE_LIMIT_STATUS = 429;
-/** Set by the CLI clients only when the CLI's own error field says so. */
-const AUTH_FAILURE_STATUS = 401;
 
 async function readSubscriptionFallbackSetting(): Promise<boolean> {
   try {
@@ -95,16 +96,8 @@ function otherSubscription(
 function fallbackModelFor(provider: SubscriptionProvider): string {
   return provider === "claude_cli"
     ? DEFAULT_CLAUDE_CLI_SCORING_MODEL
-    : DEFAULT_CODEX_MODEL;
-}
-
-function isRecoverable(result: LlmResponse<unknown>): boolean {
-  return (
-    !result.success &&
-    (result.status === RATE_LIMIT_STATUS ||
-      result.status === AUTH_FAILURE_STATUS ||
-      isConfigurationFailure(result.error))
-  );
+    : // The account's own default: which models a ChatGPT plan allows varies.
+      "";
 }
 
 export async function callJsonWithSubscriptionRecovery<T>(
@@ -129,7 +122,7 @@ export async function callJsonWithSubscriptionRecovery<T>(
     pausedUntil !== null
       ? exhaustedResponse<T>(pausedUntil)
       : await primary.callJson<T>(options);
-  if (first.success || !isRecoverable(first) || !scope || !usageKey) {
+  if (first.success || !scope || !usageKey || options.signal?.aborted) {
     return first;
   }
 
@@ -139,18 +132,23 @@ export async function callJsonWithSubscriptionRecovery<T>(
     !first.success &&
     first.status === RATE_LIMIT_STATUS
   ) {
-    logger.warn("Subscription usage limit hit — backing off before retry", {
-      jobId: options.jobId ?? "unknown",
-      provider,
-    });
-    await deps.waitForBackoff(usageKey);
-    latest = await primary.callJson<T>(options);
-    if (latest.success || !isRecoverable(latest)) return latest;
-    if (latest.status === RATE_LIMIT_STATUS) {
-      const now = deps.now();
-      const resetAt =
-        parseUsageResetAt(latest.error, now) ??
-        now + DEFAULT_USAGE_EXHAUSTED_MS;
+    let resetAt = parseUsageResetAt(first.error, deps.now());
+    if (resetAt === null && !options.interactive) {
+      logger.warn("Subscription usage limit hit — backing off before retry", {
+        jobId: options.jobId ?? "unknown",
+        provider,
+      });
+      await deps.waitForBackoff(usageKey);
+      latest = await primary.callJson<T>(options);
+      if (latest.success) return latest;
+      if (latest.status === RATE_LIMIT_STATUS) {
+        const now = deps.now();
+        resetAt =
+          parseUsageResetAt(latest.error, now) ??
+          now + DEFAULT_USAGE_EXHAUSTED_MS;
+      }
+    }
+    if (resetAt !== null) {
       deps.markExhausted(usageKey, resetAt);
       logger.warn("Subscription out of usage — skipping it until reset", {
         provider,
@@ -160,6 +158,10 @@ export async function callJsonWithSubscriptionRecovery<T>(
   }
 
   const fallbackProvider = otherSubscription(provider);
+  // The Codex client only sends text.
+  if (fallbackProvider === "codex" && hasImageInput(options.messages)) {
+    return latest;
+  }
   const [enabled, connected] = await Promise.all([
     deps.isFallbackEnabled(),
     deps.isConnected(scope, fallbackProvider),

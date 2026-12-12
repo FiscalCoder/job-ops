@@ -8,6 +8,7 @@ import type {
   DesignResumeJson,
 } from "@shared/types";
 import { withHostedUsageReservation } from "../hosted-usage";
+import { callJsonWithFallback } from "../llm/fallback";
 import type { JsonSchemaDefinition } from "../llm/types";
 import { createConfiguredLlmService, resolveLlmModel } from "../modelSelection";
 import {
@@ -245,15 +246,16 @@ async function generateDesignResumeFieldSuggestionImpl(
     buildPrompt(input),
   ]);
   const llm = await createConfiguredLlmService("tailoring");
-  const result = await llm.callJson<{
+  const result = await callJsonWithFallback<{
     message: string;
     suggestion: string | string[];
-  }>({
+  }>(llm, {
     model,
     messages: [{ role: "user", content: prompt }],
     jsonSchema: FIELD_SUGGESTION_SCHEMA,
     maxRetries: 1,
     retryDelayMs: 300,
+    interactive: true,
   });
 
   if (!result.success) {

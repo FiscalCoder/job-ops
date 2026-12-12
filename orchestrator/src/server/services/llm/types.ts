@@ -59,6 +59,8 @@ export interface LlmRequestOptions<_T> {
   jobId?: string;
   /** Optional abort signal for cancellation */
   signal?: AbortSignal;
+  /** Fork: a person is waiting, so a usage limit goes straight to the fallbacks. */
+  interactive?: boolean;
 }
 
 export interface LlmResult<T> {
@@ -129,4 +131,12 @@ export function getLlmMessageText(content: LlmMessageContent): string {
         : `[Attached image: ${part.name || part.mediaType}]`,
     )
     .join("\n");
+}
+
+export function hasImageInput(messages: LlmMessage[]): boolean {
+  return messages.some(
+    (message) =>
+      typeof message.content !== "string" &&
+      message.content.some((part) => part.type === "image"),
+  );
 }

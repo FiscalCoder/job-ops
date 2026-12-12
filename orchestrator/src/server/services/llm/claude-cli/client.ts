@@ -11,6 +11,7 @@ import {
 } from "../subscription-auth/claude-runtime";
 import {
   getLlmMessageText,
+  hasImageInput,
   type JsonSchemaDefinition,
   type LlmRequestOptions,
 } from "../types";
@@ -127,16 +128,6 @@ type ClaudeCliInputBlock =
         data: string;
       };
     };
-
-function hasImageInput(
-  messages: LlmRequestOptions<unknown>["messages"],
-): boolean {
-  return messages.some(
-    (message) =>
-      typeof message.content !== "string" &&
-      message.content.some((part) => part.type === "image"),
-  );
-}
 
 function formatMessagesStreamInput(
   messages: LlmRequestOptions<unknown>["messages"],

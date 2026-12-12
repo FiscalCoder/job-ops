@@ -1,4 +1,5 @@
 import { withHostedUsageReservation } from "@server/services/hosted-usage";
+import { callJsonWithFallback } from "@server/services/llm/fallback";
 import type { JsonSchemaDefinition } from "@server/services/llm/types";
 import {
   createConfiguredLlmService,
@@ -208,14 +209,14 @@ ${llmEmailText}`,
   ];
 
   const llm = await createConfiguredLlmService();
-  const result = await llm.callJson<{
+  const result = await callJsonWithFallback<{
     bestMatchIndex: number | null;
     confidence: number;
     stageTarget: string;
     isRelevant: boolean;
     stageEventPayload: Record<string, unknown> | null;
     reason: string;
-  }>({
+  }>(llm, {
     model,
     messages,
     jsonSchema: SMART_ROUTER_SCHEMA,

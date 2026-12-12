@@ -14,6 +14,7 @@ import {
   normalizeSearchTerms,
 } from "@shared/utils/search-terms";
 import { withHostedUsageReservation } from "./hosted-usage";
+import { callJsonWithFallback } from "./llm/fallback";
 import type { JsonSchemaDefinition } from "./llm/types";
 import { getProfile } from "./profile";
 
@@ -193,11 +194,13 @@ async function suggestOnboardingSearchTermsImpl(): Promise<SearchTermsSuggestion
   try {
     const model = await resolveLlmModel("tailoring");
     const llm = await createConfiguredLlmService("tailoring");
-    const result = await llm.callJson<SearchTermSuggestionModelResponse>({
-      model,
-      messages: [{ role: "user", content: buildPrompt(context) }],
-      jsonSchema: SEARCH_TERMS_SCHEMA,
-    });
+    const result =
+      await callJsonWithFallback<SearchTermSuggestionModelResponse>(llm, {
+        model,
+        messages: [{ role: "user", content: buildPrompt(context) }],
+        jsonSchema: SEARCH_TERMS_SCHEMA,
+        interactive: true,
+      });
 
     if (!result.success) {
       logger.warn(

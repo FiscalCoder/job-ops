@@ -6,6 +6,7 @@ import { logger } from "@infra/logger";
 import type { ManualJobDraft } from "@shared/types";
 import { stripHtmlTags } from "@shared/utils/string";
 import { withHostedUsageReservation } from "./hosted-usage";
+import { callJsonWithFallback } from "./llm/fallback";
 import type { JsonSchemaDefinition } from "./llm/types";
 import { createConfiguredLlmService, resolveLlmModel } from "./modelSelection";
 
@@ -108,10 +109,11 @@ async function inferManualJobDetailsImpl(
   const prompt = buildInferencePrompt(stripHtmlTags(jobDescription));
 
   const llm = await createConfiguredLlmService();
-  const result = await llm.callJson<ManualJobApiResponse>({
+  const result = await callJsonWithFallback<ManualJobApiResponse>(llm, {
     model,
     messages: [{ role: "user", content: prompt }],
     jsonSchema: MANUAL_JOB_SCHEMA,
+    interactive: true,
   });
 
   if (!result.success) {

@@ -1,9 +1,7 @@
 import { badRequest, serviceUnavailable, tooManyRequests } from "@infra/errors";
 import { asyncRoute, fail, ok } from "@infra/http";
-import { logger } from "@infra/logger";
-import { recordLlmUsageSafely } from "@server/services/ai-spend/usage-recorder";
 import { ClaudeCliClient } from "@server/services/llm/claude-cli/client";
-import { getLlmErrorStatus } from "@server/services/llm/claude-cli/errors";
+import { callClaudeMessages } from "@server/services/llm/claude-messages-call";
 import { getCliAuthScope } from "@server/services/llm/subscription-auth/scope";
 import type {
   JsonSchemaDefinition,
@@ -15,9 +13,10 @@ import { z } from "zod";
 import { createScopeRateLimiter, toRetryAfterSeconds } from "./llm-auth-guards";
 
 /**
- * Fork: one Claude call on the caller's own Claude subscription login (the
- * Claude CLI), for the apply-assistant. Answers with the model's text and token
- * usage; the apply-assistant falls back to its API key on any failure.
+ * Fork: one AI call for the apply-assistant: the caller's own Claude login (the
+ * Claude CLI), then their ChatGPT login and API fallback like any Job Ops call.
+ * Answers with the text, Claude's token usage and whether Claude answered; the
+ * apply-assistant falls back to its API key on any failure.
  */
 export const claudeMessagesRouter = Router();
 
@@ -104,32 +103,27 @@ claudeMessagesRouter.post(
     const client = new ClaudeCliClient(
       body.effort ? { resolveEffort: async () => body.effort ?? "low" } : {},
     );
-    try {
-      const result = await client.callJson({
+    const result = await callClaudeMessages(
+      {
         model: body.model,
         messages: toLlmMessages(body),
         jsonSchema: {
           name: `apply_${purpose}`,
           schema: body.schema as JsonSchemaDefinition["schema"],
         },
-      });
-      recordLlmUsageSafely({
-        provider: "claude_cli",
-        baseUrl: "",
-        model: body.model,
-        feature: `apply:${purpose}`,
-        response: { usage: result.usage },
-      });
-      ok(res, { text: result.text, usage: result.usage ?? null });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      logger.warn("Subscription Claude call failed", { purpose, message });
-      fail(
-        res,
-        getLlmErrorStatus(error) === 429
-          ? tooManyRequests(message)
-          : serviceUnavailable(message),
-      );
+      },
+      purpose,
+      client,
+    );
+    if (result.success) {
+      ok(res, result.data);
+      return;
     }
+    fail(
+      res,
+      result.status === 429
+        ? tooManyRequests(result.error)
+        : serviceUnavailable(result.error),
+    );
   }),
 );
