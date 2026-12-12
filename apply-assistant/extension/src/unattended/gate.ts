@@ -1,0 +1,42 @@
+import type { Step } from "../fill/supervisor";
+
+/**
+ * Unattended autopilot sends a page only when nothing on it would have needed you. Anything
+ * else holds the application (nothing sent) with the reason.
+ */
+
+/** Never guessed for you: work rights, pay, and legal or personal declarations. */
+export const SENSITIVE =
+  /visa|sponsor|work (permit|authori[sz]ation)|(authori[sz]ed|eligible|legal(ly)?|right) to work|citizen|nationality|immigration|salary|compensation|\bctc\b|\b(expected|current|base|desired) pay\b|remuneration|criminal|convict|felony|background check|non-?compete|sanction|export control|security clearance|disabilit|veteran/i;
+
+/** Claude chose the answer itself, rather than picking one of your saved answers. */
+const guessed = (step: Step): boolean =>
+  (step.entry.source.startsWith("claude:") &&
+    !step.entry.source.includes("→ bank:")) ||
+  step.operate === true ||
+  (step.entry.status === "needs-you" && step.state === "done");
+
+/**
+ * A list without your diploma was given the nearest degree above it ("Master of Science"): yours
+ * to choose when you're there, never claimed for you when you aren't.
+ */
+export const overstatesDegree = (step: Step, shown: string): boolean =>
+  /diploma/i.test([step.value ?? ""].flat().join(" ")) &&
+  !/diploma/i.test(shown) &&
+  /\bmaster|\bm\.?sc?\b/i.test(shown);
+
+/** Why this page can't be sent without you, or null when it can. */
+export function holdReason(
+  steps: readonly Step[],
+  problems: readonly string[],
+): string | null {
+  for (const step of steps) {
+    const { label, required, check } = step.entry;
+    if (step.state === "skipped" && required) return `No answer for "${label}"`;
+    if (step.state !== "done") continue;
+    if (SENSITIVE.test(label) && guessed(step))
+      return `"${label}" has no saved answer of yours`;
+    if (check) return `Unsure about "${label}": ${check}`;
+  }
+  return problems[0] ? `The page says: ${problems[0]}` : null;
+}

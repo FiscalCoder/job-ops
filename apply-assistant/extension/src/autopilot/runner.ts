@@ -1,8 +1,10 @@
+import type { Page } from "puppeteer-core/lib/puppeteer/puppeteer-core-browser.js";
 import { openForm } from "../fill/controller";
 import type { ApplyClient, QueueItem } from "../lib/api";
 import { errorText, TraceRecorder } from "../trace/recorder";
 import { pagedFill } from "../track/job-match";
-import { findForm, type NavOutcome } from "./navigator";
+import type { UnattendedHelp } from "../unattended/helper";
+import { findForm, type NavOutcome, PAGE_SAYS } from "./navigator";
 
 /**
  * Autopilot over the queue (AUTOPILOT_PLAN.md §E): highest score first, each job opened in a
@@ -51,7 +53,14 @@ export interface AutopilotDeps {
   readonly status: (status: AutopilotStatus) => void;
   /** Your setting: mark postings that look closed expired without asking. */
   readonly autoExpire: () => Promise<boolean>;
+  /** Without you: gets past sign-ups and emailed codes, and holds what it can't decide. */
+  readonly unattended?: {
+    readonly help: (jobId: string) => UnattendedHelp;
+  };
 }
+
+/** The run id of what was held before its form was even open. */
+const NO_RUN = "autopilot";
 
 /** Hosts autopilot never opens a job on: their apply flows aren't automated. */
 const NOT_OURS =
@@ -228,6 +237,7 @@ export class Autopilot {
     const trace = new TraceRecorder(this.deps.client, item.jobId);
     trace.event("autopilot", `Autopilot opened ${link}`, { data: { link, score: item.score } });
     const stopped = () => this.stopped || this.skipping;
+    const help = this.deps.unattended?.help(item.jobId);
     // Anything going wrong while looking is put to you, never skipped silently.
     const look = (tabId: number): Promise<NavOutcome> =>
       findForm(tabId, {
@@ -237,6 +247,12 @@ export class Autopilot {
         stopped,
         checkOnly: ats,
         link,
+        ...(help
+          ? {
+              passWall: (page: Page, since: Date) =>
+                help.pass(page, trace, { since, stopped }),
+            }
+          : {}),
       }).catch((error: unknown) => {
         const why = errorText(error);
         trace.event("error", `Couldn't find the form: ${why}`);
@@ -265,11 +281,29 @@ export class Autopilot {
               ? null
               : (pagedFill(outcome.url) ?? "generic"),
           );
+          if (help) {
+            // The run held it itself, with its reason; one that never started is held here.
+            if (end === "failed")
+              await help.attempt(NO_RUN, "held", "The form couldn't be opened or read");
+            return;
+          }
           await this.afterRun(item, end);
           return;
         }
+        // Your connection is down, not the posting: nothing is held against the job.
+        if (help && outcome.kind === "stuck" && outcome.unreachable) {
+          trace.event("held", `Autopilot stopped: ${outcome.reason}`);
+          return this.stop();
+        }
+        // Only the page's own words expire a job without you, never a dead link or a guess.
+        if (help && !(outcome.kind === "closed" && outcome.reason.startsWith(PAGE_SAYS))) {
+          status("finding the form", `Held: ${outcome.reason}`);
+          trace.event("held", `Held, nothing sent: ${outcome.reason}`);
+          await help.attempt(NO_RUN, "held", outcome.reason);
+          return;
+        }
         const choice =
-          outcome.kind === "closed" && (await this.deps.autoExpire())
+          outcome.kind === "closed" && (help || (await this.deps.autoExpire()))
             ? "expire"
             : (status("waiting for you", outcome.reason),
               await this.deps.ask({ kind: outcome.kind, item, reason: outcome.reason }));

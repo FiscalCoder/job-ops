@@ -6,7 +6,7 @@ import { NotPlannableError, type PlansService } from "../plan/plans-service.js";
 import type { SiteRecipesRepo } from "../store/site-recipes-repo.js";
 import type { TraceRecord } from "../store/trace-store.js";
 import type { AuthedRequest } from "./auth.js";
-import { sendError, sendOk } from "./envelope.js";
+import { sendClaudeFailure, sendError, sendOk } from "./envelope.js";
 
 /**
  * Any company's own form: Claude's steps for a field the extension couldn't fill, and the
@@ -79,7 +79,7 @@ export function createSiteRoutes(deps: {
           sendError(res, 422, "NO_ANSWER", "Claude's steps for this field weren't usable");
           return;
         }
-        sendError(res, 502, "CLAUDE_FAILED", "Claude couldn't be reached; try again");
+        sendClaudeFailure(res, error);
       }
     },
   );

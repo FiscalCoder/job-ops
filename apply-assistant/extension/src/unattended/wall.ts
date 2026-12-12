@@ -1,0 +1,260 @@
+import type {
+  ElementHandle,
+  Frame,
+  Page,
+} from "puppeteer-core/lib/puppeteer/puppeteer-core-browser.js";
+import { sleep } from "../fill/options";
+import { readWall, type Wall } from "./page-parts";
+
+/**
+ * Past a site's sign-up, sign-in or emailed code on your behalf: your email, a password of the
+ * site's own (kept by the server) and the code read from your Gmail. A captcha, a code sent to
+ * your phone, or an account you already have there holds the application instead.
+ */
+
+export interface SiteAccount {
+  readonly host: string;
+  readonly email: string;
+  readonly password: string;
+  /** The site accepted it before: sign in rather than up. */
+  readonly ready: boolean;
+}
+
+export interface WallApi {
+  readonly account: (host: string) => Promise<SiteAccount>;
+  readonly accountReady: (host: string) => Promise<unknown>;
+  /** The code or link the site emailed since then; both null when none came yet. */
+  readonly verification: (
+    host: string,
+    since: string,
+  ) => Promise<{ readonly code: string | null; readonly link: string | null }>;
+  /** Opens a confirmation link, away from the application's own tab. */
+  readonly openLink: (url: string) => Promise<void>;
+  readonly note: (message: string) => void;
+}
+
+/** none: nothing in the way; passed: something was, and isn't now; held: it needs you. */
+export type WallResult =
+  | { readonly kind: "none" | "passed" }
+  | { readonly kind: "held"; readonly reason: string };
+
+export interface WallTiming {
+  readonly settleMs: number;
+  readonly mailPollMs: number;
+  readonly mailWaitMs: number;
+}
+const TIMING: WallTiming = {
+  settleMs: 12_000,
+  mailPollMs: 5_000,
+  mailWaitMs: 120_000,
+};
+const MAX_ROUNDS = 10;
+const READ_MS = 10_000;
+
+const EXISTS =
+  /already (exists?|registered|in use|taken|have an account|associated)|(account|user|e-?mail).{0,30}(exists|in use|taken)/i;
+
+const held = (reason: string): WallResult => ({ kind: "held", reason });
+
+/** The frame with the wall in it (iCIMS signs you in inside a frame). */
+async function findWall(page: Page): Promise<{ frame: Frame; wall: Wall } | null> {
+  const main = page.mainFrame();
+  let first: { frame: Frame; wall: Wall } | null = null;
+  for (const frame of [main, ...main.childFrames()].slice(0, 6)) {
+    const wall = await Promise.race([
+      frame.evaluate(readWall).catch(() => null),
+      sleep(READ_MS).then(() => null),
+    ]);
+    if (!wall) continue;
+    if (wall.kind) return { frame, wall };
+    first ??= { frame, wall };
+  }
+  return first;
+}
+
+const CAPTCHA_WAIT_MS = 12_000;
+
+/** An unsolved captcha on the page; some clear by themselves, so it's given a moment. */
+export async function captchaShowing(page: Page): Promise<boolean> {
+  const deadline = Date.now() + CAPTCHA_WAIT_MS;
+  for (;;) {
+    const main = page.mainFrame();
+    const walls = await Promise.all(
+      [main, ...main.childFrames()].map((f) => f.evaluate(readWall).catch(() => null)),
+    );
+    if (!walls.some((w) => w?.captcha)) return false;
+    if (Date.now() > deadline) return true;
+    await sleep(1_500);
+  }
+}
+
+async function type(page: Page, box: ElementHandle, value: string): Promise<void> {
+  await box.click();
+  await page.keyboard.down("Control");
+  await page.keyboard.press("a");
+  await page.keyboard.up("Control");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type(value);
+}
+
+const marked = (frame: Frame, as: string) => frame.$$(`[data-ac-wall="${as}"]`);
+
+const hostOf = (frame: Frame): string => new URL(frame.url()).hostname;
+
+/** Waits until the page differs from `before`; what it shows then (or still). */
+async function settled(page: Page, before: string, ms: number) {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    await sleep(Math.min(1_000, ms / 4));
+    const now = await findWall(page);
+    if (now && (now.wall.fingerprint !== before || now.wall.message)) return now;
+    if (Date.now() > deadline) return now;
+  }
+}
+
+async function waitForMail(
+  api: WallApi,
+  host: string,
+  since: string,
+  timing: WallTiming,
+  stopped: () => boolean,
+) {
+  const deadline = Date.now() + timing.mailWaitMs;
+  while (!stopped()) {
+    const found = await api.verification(host, since);
+    if (found.code || found.link) return found;
+    if (Date.now() > deadline) return null;
+    await sleep(timing.mailPollMs);
+  }
+  return null;
+}
+
+export async function passWall(
+  page: Page,
+  api: WallApi,
+  options: {
+    /** When whatever emails the code was clicked. */
+    readonly since: Date;
+    readonly stopped: () => boolean;
+    /** After Submit: only a code is expected, never a sign-up. */
+    readonly codeOnly?: boolean;
+    readonly timing?: WallTiming;
+  },
+): Promise<WallResult> {
+  const timing = options.timing ?? TIMING;
+  let since = options.since.toISOString();
+  let account: SiteAccount | null = null;
+  /** The account exists now: sign in, don't sign up. */
+  let signIn = false;
+  let touched = false;
+  let usedCode = "";
+  const tried = new Map<string, number>();
+  /** Times this kind of page was answered already: the same page again means it was refused. */
+  const again = (kind: string) => {
+    const times = (tried.get(kind) ?? 0) + 1;
+    tried.set(kind, times);
+    return times;
+  };
+  let found = await findWall(page);
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    if (options.stopped()) return held("Stopped");
+    if (!found) return touched ? { kind: "passed" } : { kind: "none" };
+    const { frame, wall } = found;
+    const relevant = options.codeOnly ? wall.kind === "code" : wall.kind !== null;
+    if (!relevant && !(touched && wall.verify)) {
+      if (account && !account.ready) await api.accountReady(account.host);
+      return touched ? { kind: "passed" } : { kind: "none" };
+    }
+    if (wall.captcha) return held("The site shows a captcha");
+    if (wall.sms) return held("The site sent a code to your phone");
+    const host = hostOf(frame);
+
+    if (wall.kind === "code") {
+      if (again("code") > 2) return held(`The site didn't accept the emailed code (${wall.message || "no reason given"})`);
+      api.note(`${host} asks for the code it emailed`);
+      const mail = await waitForMail(api, host, since, timing, options.stopped);
+      if (!mail?.code || mail.code === usedCode)
+        return held("The code the site emailed didn't arrive");
+      usedCode = mail.code;
+      const boxes = await marked(frame, "code");
+      if (!boxes[0]) return held("The code's box went away");
+      if (boxes.length > 1 && boxes.length >= mail.code.length) {
+        for (const [i, digit] of [...mail.code].entries())
+          if (boxes[i]) await type(page, boxes[i], digit);
+      } else await type(page, boxes[0], mail.code);
+      touched = true;
+      since = new Date().toISOString();
+      await sleep(500);
+      // Some sites go on by themselves once the last digit is in.
+      const after = await findWall(page);
+      if (after?.wall.kind === "code") {
+        const [go] = await marked(after.frame, "submit");
+        if (go) await go.click();
+        found = await settled(page, after.wall.fingerprint, timing.settleMs);
+      } else found = after ?? (await settled(page, wall.fingerprint, timing.settleMs));
+      continue;
+    }
+
+    // It emailed a link to confirm the account you just made.
+    if (touched && wall.verify && !tried.has("link")) {
+      again("link");
+      api.note(`${host} wants the new account confirmed by email`);
+      const mail = await waitForMail(api, host, since, timing, options.stopped);
+      if (!mail?.link) return held("The email to confirm the new account didn't arrive");
+      await api.openLink(mail.link);
+      signIn = true;
+      await page.reload({ waitUntil: "domcontentloaded" }).catch(() => null);
+      found = await settled(page, "", timing.settleMs);
+      continue;
+    }
+    if (wall.kind === null) return held("The site wants the new account confirmed first");
+
+    account ??= await api.account(host);
+    const creating = !account.ready && !signIn;
+    if (wall.kind === "signup" && !creating) {
+      if (!wall.toSignin || again("to-signin") > 2) return held(`Couldn't find the sign-in on ${host}`);
+      await (await marked(frame, "to-signin"))[0]?.click();
+      touched = true;
+      found = await settled(page, wall.fingerprint, timing.settleMs);
+      continue;
+    }
+    if (wall.kind === "signin" && creating) {
+      if (!wall.toSignup || again("to-signup") > 1)
+        return held(`${host} wants a sign-in and shows no way to make an account`);
+      await (await marked(frame, "to-signup"))[0]?.click();
+      touched = true;
+      found = await settled(page, wall.fingerprint, timing.settleMs);
+      continue;
+    }
+    if (again(wall.kind) > (wall.kind === "email" ? 1 : 2))
+      return held(`${host} didn't accept the ${wall.kind === "signup" ? "new account" : "sign-in"}${wall.message ? `: ${wall.message}` : ""}`);
+
+    const [email] = await marked(frame, "email");
+    if (email) await type(page, email, account.email);
+    for (const box of await marked(frame, "password"))
+      await type(page, box, account.password);
+    for (const box of await marked(frame, "terms")) {
+      await box.click().catch(() => {});
+      // A styled box: its own input is covered, so it's ticked from inside the page.
+      if (!(await box.evaluate((b) => (b as HTMLInputElement).checked)))
+        await box.evaluate((b) => (b as HTMLInputElement).click());
+    }
+    const [go] = await marked(frame, "submit");
+    if (!go) return held(`No button to go on with on ${host}`);
+    since = new Date().toISOString();
+    await go.click();
+    touched = true;
+    api.note(
+      wall.kind === "signup" ? `Made an account on ${host}` : `Signed in on ${host}`,
+    );
+    found = await settled(page, wall.fingerprint, timing.settleMs);
+    if (found?.wall.kind === "signup" && EXISTS.test(found.wall.message)) {
+      // Made by an earlier try that stopped before saying so, or yours from before: one sign-in tells.
+      signIn = true;
+      tried.delete("signup");
+    } else if (found?.wall.kind === "signin" && signIn && !account.ready && found.wall.message && tried.get("signin"))
+      return held(`You already have an account on ${host}, with your own password`);
+    else if (wall.kind === "signup" && found?.wall.kind === "signin") signIn = true;
+  }
+  return held("Couldn't get past the site's sign-in");
+}

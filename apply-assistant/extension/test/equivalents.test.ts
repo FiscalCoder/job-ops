@@ -14,6 +14,10 @@ describe("the same answer worded another way", () => {
     expect(short[bestOption(short, "Doctorate") ?? -1]).toBe("PhD");
     const pg = ["Diploma", "Post-Graduate Diploma", "Bachelor's"];
     expect(pg[bestOption(pg, "PG Diploma") ?? -1]).toBe("Post-Graduate Diploma");
+    // No diploma listed: Master of Science, as you picked by hand.
+    const noPg = ["Bachelor of Science (B.S)", "Master of Business Administration", "Master of Science"];
+    expect(noPg[bestOption(noPg, "PG Diploma") ?? -1]).toBe("Master of Science");
+    expect(bestOption([...noPg, "Post-Graduate Diploma"], "PG Diploma")).toBe(3);
     const btech = ["High School", "Bachelor of Technology (B.Tech)", "Master of Technology"];
     expect(btech[bestOptionAmong(btech, ["Bachelor's Degree", "B.Tech"]) ?? -1]).toBe(
       "Bachelor of Technology (B.Tech)",

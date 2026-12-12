@@ -93,6 +93,9 @@ const MAX_FOUND = 300;
 /** How long a search waits for the last search's list to give way to its own. */
 const STALE_LIST_MS = 1_500;
 
+/** How long a clicked radio or checkbox gets to show as selected before it's tried another way. */
+const CHOICE_WAIT_MS = 1_000;
+
 /** Workday's placeholder choice in every dropdown. */
 const PLACEHOLDER = /^select one$/i;
 
@@ -164,6 +167,14 @@ export function readWorkdayPage(): WorkdayPage {
     else if (box.querySelector("input[type=file]")) {
       // Already attached (Autofill with Resume uploads it): nothing to do.
       if (box.querySelector("[data-automation-id='file-upload-successful']"))
+        continue;
+      // Optional extra documents, where the resume has its own upload: not the resume again.
+      if (
+        /^additional/i.test(ref) &&
+        !labelEl?.querySelector("abbr") &&
+        !box.querySelector("[aria-required='true']") &&
+        document.querySelector("[data-fkit-id^='resumeAttachments']")
+      )
         continue;
       kind = "file";
     } else if (box.querySelector("textarea")) kind = "textarea";
@@ -282,6 +293,35 @@ function shownValue(box: Element | null): string {
   return input?.value ?? "";
 }
 
+/**
+ * An open list's choice as it reads, or null: hidden, or in a list another field's button holds
+ * open (Workday can leave a list open after Escape). Runs inside the page.
+ */
+export function openLabel(el: Element, own: string): string | null {
+  if ((el as HTMLElement).offsetParent === null) return null;
+  const id = el.closest("[role='listbox']")?.id;
+  const owner = id
+    ? document.querySelector(
+        `button[aria-haspopup='listbox'][aria-expanded='true'][aria-controls~="${CSS.escape(id)}"]`,
+      )
+    : null;
+  if (owner && !(own && owner.closest(own))) return null;
+  return (el.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
+/** A dropdown whose own list still shows choices; runs inside the page. */
+export function listStillOpen(button: Element): boolean {
+  const list = document.getElementById(
+    button.getAttribute("aria-controls") ?? "",
+  );
+  return (
+    button.getAttribute("aria-expanded") === "true" &&
+    [...(list?.querySelectorAll<HTMLElement>("[role='option']") ?? [])].some(
+      (o) => o.offsetParent !== null,
+    )
+  );
+}
+
 /** Picks the closest of a field's choices to your answer (Claude, on the server), or null. */
 export type Chooser = (
   label: string,
@@ -375,9 +415,11 @@ export class WorkdayDriver extends TrustedDriver {
       const button = await this.frame.$(
         `[data-fkit-id="${clean(field.ref)}"] button[aria-haspopup='listbox']`,
       );
+      this.own = boxOf(field.ref);
       const options = button ? await this.listChoices(button) : [];
       await this.page.keyboard.press("Escape");
       await sleep(POLL_MS);
+      await this.closeLists();
       fields.push({
         ...field,
         options: options
@@ -387,6 +429,46 @@ export class WorkdayDriver extends TrustedDriver {
       });
     }
     return { step: page.step, fields, sections: page.sections };
+  }
+
+  /** The field being read or filled: another field's list is never taken for its own. */
+  private own = "";
+
+  /**
+   * Lists still open after Escape (Lowe's: Country's stayed open, so Phone Type read its choices
+   * and clicks on the fields under it changed the country): Escape from the button itself, then
+   * a click on it, then Tab away. Nothing is done when every list closed.
+   */
+  private async closeLists(): Promise<void> {
+    const opened = await this.frame
+      .$$("button[aria-haspopup='listbox'][aria-expanded='true']")
+      .catch(() => []);
+    for (const button of opened) {
+      const open = () => button.evaluate(listStillOpen).catch(() => false);
+      if (!(await open())) continue;
+      await button.focus().catch(() => undefined);
+      await this.page.keyboard.press("Escape");
+      await sleep(POLL_MS);
+      if (!(await open())) continue;
+      // Not where another open list lies over it: the click would pick from that list.
+      const covered = await button
+        .evaluate((el) => {
+          el.scrollIntoView({ block: "center" });
+          const r = el.getBoundingClientRect();
+          const top = document.elementFromPoint(
+            r.left + r.width / 2,
+            r.top + r.height / 2,
+          );
+          return !top || !el.contains(top);
+        })
+        .catch(() => true);
+      if (!covered) await button.click().catch(() => undefined);
+      await sleep(POLL_MS);
+      if (!(await open())) continue;
+      await button.focus().catch(() => undefined);
+      await this.page.keyboard.press("Tab");
+      await sleep(POLL_MS);
+    }
   }
 
   /** The open listbox's choices (labels and handles), once they stop changing. */
@@ -401,11 +483,7 @@ export class WorkdayDriver extends TrustedDriver {
       const handles: ElementHandle[] = [];
       const labels: string[] = [];
       for (const option of await this.frame.$$(OPEN_OPTIONS)) {
-        const label = await option.evaluate((el) =>
-          (el as HTMLElement).offsetParent === null
-            ? null
-            : (el.textContent ?? "").replace(/\s+/g, " ").trim(),
-        );
+        const label = await option.evaluate(openLabel, this.own);
         if (label === null) continue;
         handles.push(option);
         labels.push(label);
@@ -456,6 +534,8 @@ export class WorkdayDriver extends TrustedDriver {
         };
       const wanted = Array.isArray(value) ? value : [value as string];
       const first = wanted[0] ?? "";
+      this.own = box;
+      await this.closeLists();
       switch (kind) {
         case "file":
           return resume
@@ -523,6 +603,7 @@ export class WorkdayDriver extends TrustedDriver {
     }
     if (!picked) {
       await this.page.keyboard.press("Escape");
+      await this.closeLists();
       return { ok: false, reason: `No choice matching "${wanted}"` };
     }
     const shown = await this.readBackRef(ref);
@@ -656,14 +737,16 @@ export class WorkdayDriver extends TrustedDriver {
   private lastResults: readonly string[] = [];
 
   /** The choices an open list shows right now (no waiting). */
-  private shownChoices(): Promise<string[]> {
-    return this.frame
-      .$$eval(OPEN_OPTIONS, (options) =>
-        options
-          .filter((el) => (el as HTMLElement).offsetParent !== null)
-          .map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim()),
-      )
-      .catch(() => []);
+  private async shownChoices(): Promise<string[]> {
+    try {
+      const options = await this.frame.$$(OPEN_OPTIONS);
+      const labels = await Promise.all(
+        options.map((option) => option.evaluate(openLabel, this.own)),
+      );
+      return labels.filter((label) => label !== null);
+    } catch {
+      return [];
+    }
   }
 
   /** Clicks the result that best matches; a category opens its own list, so picks again there. */
@@ -898,6 +981,7 @@ export class WorkdayDriver extends TrustedDriver {
           ));
         await target?.click();
         await sleep(200);
+        await this.clickAgain(ref, index ?? 0);
       }
       picked.push(choice.label);
     }
@@ -911,6 +995,31 @@ export class WorkdayDriver extends TrustedDriver {
           ok: true,
           result: `picked ${picked.map((p) => `"${p}"`).join(", ")}`,
         };
+  }
+
+  /** A choice its label's click didn't select: the input itself, then Space on it. */
+  private async clickAgain(ref: string, index: number): Promise<void> {
+    const input = () =>
+      this.frame
+        .$$(`:is(${boxOf(ref)}) :is(input[type=radio], input[type=checkbox])`)
+        .then((inputs) => inputs[index]);
+    // Workday may take a moment to show it: never clicked again while it might still turn on.
+    const selected = async () => {
+      const deadline = Date.now() + CHOICE_WAIT_MS;
+      for (;;) {
+        const on = await (await input())
+          ?.evaluate((el) => (el as HTMLInputElement).checked)
+          .catch(() => false);
+        if (on || Date.now() > deadline) return on === true;
+        await sleep(POLL_MS);
+      }
+    };
+    if (await selected()) return;
+    await (await input())?.click().catch(() => undefined);
+    if (await selected()) return;
+    await (await input())?.focus().catch(() => undefined);
+    await this.page.keyboard.press("Space");
+    await selected();
   }
 
   /**
@@ -933,6 +1042,13 @@ export class WorkdayDriver extends TrustedDriver {
       ok: false,
       reason: "Workday didn't confirm the upload; check it on the page",
     };
+  }
+
+  /** A list field has a pick (a tag, a chosen option); text typed into its box isn't one. */
+  async hasPick(ref: string): Promise<boolean> {
+    const kind = await this.frame.$eval(boxOf(ref), controlKind).catch(() => null);
+    if (kind !== "search" && kind !== "dropdown") return true;
+    return (await this.readBackRef(ref)).trim() !== "";
   }
 
   private readBackRef(ref: string): Promise<string> {

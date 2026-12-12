@@ -178,7 +178,7 @@ describe("apply-assistant HTTP app", () => {
     expect(res.status).toBe(400);
   });
 
-  it("returns 502 with a clear message when Job Ops is unreachable", async () => {
+  it("returns 503 with a clear message when Job Ops is unreachable", async () => {
     const { call } = await start(
       fakeJobOps({
         me: async () => {
@@ -187,7 +187,7 @@ describe("apply-assistant HTTP app", () => {
       }),
     );
     const res = await call("/answer-bank", { token: "good" });
-    expect(res.status).toBe(502);
+    expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({
       ok: false,
       error: { code: "JOBOPS_UNREACHABLE" },

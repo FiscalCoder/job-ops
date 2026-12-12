@@ -250,6 +250,6 @@ describe("GET /usage/deepseek", () => {
         throw new JobOpsError(503, "UNAVAILABLE", "down");
       },
     });
-    expect((await t.me("GET", "/usage/deepseek")).status).toBe(502); // Job Ops 5xx is a bad gateway here
+    expect((await t.me("GET", "/usage/deepseek")).status).toBe(503); // never 502: Cloudflare replaces that body
   });
 });

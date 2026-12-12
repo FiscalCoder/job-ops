@@ -114,6 +114,33 @@ describe("buildPlan", () => {
     });
   });
 
+  it("no job country: the one the question itself asks about, never the pronoun us", () => {
+    const ask = (label: string) => {
+      const schema = parseGreenhouseSchema(withLocation(newrelic, "Remote"));
+      return entry(
+        buildPlan({
+          schema: {
+            ...schema,
+            fields: schema.fields.map((f) =>
+              f.ref === "question_18984074008" ? { ...f, label } : f,
+            ),
+          },
+          resume,
+          bank: fullBank,
+        }),
+        "question_18984074008",
+      );
+    };
+    expect(ask("Are you legally authorized to work in Germany/the EU?")).toMatchObject({
+      status: "fill",
+      value: "No",
+    });
+    expect(ask("Are you legally authorized to work in India?")).toMatchObject({ value: "Yes" });
+    expect(ask("Are you legally authorized to work with us?")).toMatchObject({
+      status: "needs-you",
+    });
+  });
+
   it("uses Job Ops' location when the posting's doesn't name a country, else asks you", () => {
     const remote = parseGreenhouseSchema(withLocation(newrelic, "Remote"));
     const fromJobOps = buildPlan({

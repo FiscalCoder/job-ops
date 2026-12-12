@@ -79,6 +79,10 @@ export const BANK_KEYS: readonly BankKeyDef[] = [
       hint: "Only used when a form requires it.",
     },
   ),
+  def("identity.citizenship", "Citizenship", "Identity", "text", "India", {
+    protected: true,
+    hint: "Full country name. For citizenship and nationality questions.",
+  }),
   def("location.current_city", "Current city", "Location", "text", "Chennai", {
     hint: "For 'where are you based' questions; never put on your resume.",
   }),
@@ -127,6 +131,13 @@ export const BANK_KEYS: readonly BankKeyDef[] = [
   def(
     "work.relocation",
     "Willing to relocate",
+    "Work authorisation",
+    "yesno",
+    "Yes",
+  ),
+  def(
+    "work.shifts",
+    "Willing to work in shifts",
     "Work authorisation",
     "yesno",
     "Yes",
@@ -183,6 +194,28 @@ export const BANK_KEYS: readonly BankKeyDef[] = [
     "yesno",
     "No",
     { hint: "Usually No; you can change it on a single application." },
+  ),
+  def(
+    "history.relatives_at_company",
+    "A relative or spouse working at the company you're applying to?",
+    "History",
+    "yesno",
+    "No",
+  ),
+  def(
+    "work.other_offers",
+    "Other job offers right now?",
+    "Work authorisation",
+    "yesno",
+    "Yes",
+  ),
+  def(
+    "history.public_office",
+    "Ever a government official or politically exposed?",
+    "History",
+    "yesno",
+    "No",
+    { hint: "For compliance questions about political or public office." },
   ),
   def(
     "history.employer_addresses",

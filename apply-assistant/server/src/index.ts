@@ -8,6 +8,7 @@ import { openStore } from "./store/db.js";
 import { createAiCallStore } from "./store/ai-call-store.js";
 import { createAppliedCleanup } from "./store/applied-cleanup.js";
 import { createRunsRepo } from "./store/runs-repo.js";
+import { loadAccountKey } from "./store/site-accounts-repo.js";
 import { createTraceStore } from "./store/trace-store.js";
 import { createUserSettingsRepo } from "./store/user-settings-repo.js";
 import { backfillRunCosts, createSpendService } from "./usage/spend-service.js";
@@ -77,6 +78,7 @@ const app = createApp({
   jobOps,
   db,
   authCacheSeconds: config.authCacheSeconds,
+  accountKey: loadAccountKey(path.join(config.dataDir, ".account-key")),
   claude: {
     messages: config.claude.apiKey
       ? new Anthropic({ apiKey: config.claude.apiKey }).messages

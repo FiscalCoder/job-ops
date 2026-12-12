@@ -27,7 +27,13 @@ const WIZARD = String.raw`<!doctype html><html><head><title>Acme Careers</title>
 <script>
 const $ = (s, r = document) => r.querySelector(s);
 // Only the pop-up lists: a search field's picked tags are a listbox too.
-const closeLists = () => document.querySelectorAll("[role=listbox][data-popup]").forEach((l) => l.remove());
+// As at Lowe's, Country's list ignores Escape (and other lists opening): only its own button
+// closes it.
+const closeLists = () => document.querySelectorAll("[role=listbox][data-popup]:not([data-sticky])").forEach((l) => l.remove());
+const closeCountry = () => {
+  document.querySelector("[data-sticky]")?.remove();
+  document.querySelector("#country--country")?.setAttribute("aria-expanded", "false");
+};
 function openList(anchor, labels, onPick) {
   closeLists();
   const list = document.createElement("ul");
@@ -40,10 +46,11 @@ function openList(anchor, labels, onPick) {
     const li = document.createElement("li");
     li.setAttribute("role", "option");
     li.innerHTML = "<div>" + label + "</div>";
-    li.addEventListener("click", () => { closeLists(); onPick(label); });
+    li.addEventListener("click", () => { closeLists(); if (list.hasAttribute("data-sticky")) closeCountry(); onPick(label); });
     list.append(li);
   }
   document.body.append(list);
+  return list;
 }
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeLists(); });
 window.opened = [];
@@ -180,11 +187,19 @@ function fill(step) {
   }
   const country = $("#country--country");
   country.addEventListener("click", () => {
+    if (document.querySelector("[data-sticky]")) return closeCountry();
     window.opened.push("country");
     // Workday's Country list is ~250 long.
     const others = Array.from({ length: 248 }, (_, i) => "Country " + i);
-    openList(country, ["Select One", "India", "United States of America", ...others], (label) => { country.textContent = label; });
+    const list = openList(country, ["Select One", "India", "United States of America", ...others], (label) => { country.textContent = label; });
+    list.id = "w9s81";
+    list.setAttribute("data-sticky", "");
+    list.setAttribute("style", list.getAttribute("style") + ";max-height:200px;overflow:auto");
+    country.setAttribute("aria-controls", "w9s81");
+    country.setAttribute("aria-expanded", "true");
   });
+  // The "No" radio doesn't take a click on its label: only on itself.
+  document.querySelector("label[for=pw2]").addEventListener("click", (e) => e.preventDefault());
 }
 $("#next").addEventListener("click", () => {
   const at = STEPS.indexOf($("#step").textContent.replace(/^current step \d+ of \d+ /, ""));

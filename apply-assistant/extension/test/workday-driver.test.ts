@@ -2,7 +2,12 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { readWorkdayPage, workdayStep } from "../src/fill/workday-driver";
+import {
+  listStillOpen,
+  openLabel,
+  readWorkdayPage,
+  workdayStep,
+} from "../src/fill/workday-driver";
 import { isWorkdayApply } from "../src/track/job-match";
 
 /**
@@ -150,9 +155,62 @@ describe("readWorkdayPage", () => {
     ]);
   });
 
+  it("optional extra attachments beside the resume's own upload aren't offered the resume", () => {
+    load("guidehouse-my-experience");
+    for (const done of document.querySelectorAll(
+      "[data-automation-id='file-upload-successful']",
+    ))
+      done.remove();
+    const resume = document.querySelector(
+      "[data-fkit-id='resumeAttachments--attachments']",
+    );
+    const extra = resume?.cloneNode(true) as HTMLElement;
+    extra.setAttribute("data-fkit-id", "additionalAttachments--attachments");
+    for (const mark of extra.querySelectorAll("abbr")) mark.remove();
+    for (const el of extra.querySelectorAll("[aria-required]"))
+      el.removeAttribute("aria-required");
+    resume?.after(extra);
+    const files = () =>
+      readWorkdayPage()
+        .fields.filter((f) => f.kind === "file")
+        .map((f) => f.ref);
+    expect(files()).toEqual(["resumeAttachments--attachments"]);
+    // Required, it's still listed.
+    extra.querySelector("label, legend")?.append(document.createElement("abbr"));
+    expect(files()).toContain("additionalAttachments--attachments");
+  });
+
   it("Review: nothing to fill", () => {
     load("review");
     expect(readWorkdayPage()).toMatchObject({ step: "Review", fields: [] });
+  });
+});
+
+describe("a list left open (Lowe's)", () => {
+  const field = (id: string, list: string, open: boolean, option: string) =>
+    `<div data-fkit-id="${id}"><button aria-haspopup="listbox" aria-expanded="${open}" aria-controls="${list}"></button></div>
+     <ul role="listbox" id="${list}"><li role="option">${option}</li></ul>`;
+
+  it("is never taken for another field's, and is known to be open", () => {
+    // jsdom has no layout: everything counts as shown.
+    const layout = vi
+      .spyOn(HTMLElement.prototype, "offsetParent", "get")
+      .mockReturnValue(document.body);
+    document.body.innerHTML =
+      field("country", "w9s81", true, "Hungary") +
+      field("phoneType", "w9s88", true, "Mobile") +
+      '<ul role="listbox"><li role="option">No owner</li></ul>';
+    const options = [...document.querySelectorAll("[role=option]")];
+    const read = (own: string) => options.map((o) => openLabel(o, own));
+    expect(read('[data-fkit-id="phoneType"]')).toEqual([null, "Mobile", "No owner"]);
+    expect(read('[data-fkit-id="country"]')).toEqual(["Hungary", null, "No owner"]);
+    const [country] = document.querySelectorAll("button");
+    expect(country && listStillOpen(country)).toBe(true);
+    country?.setAttribute("aria-expanded", "false");
+    expect(country && listStillOpen(country)).toBe(false);
+    // Once closed, nothing is excluded: exactly the lookup as before.
+    expect(read('[data-fkit-id="phoneType"]')[0]).toBe("Hungary");
+    layout.mockRestore();
   });
 });
 

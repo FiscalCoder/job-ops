@@ -87,14 +87,15 @@ export function createAuthMiddleware(
 /** Maps a Job Ops call failure to a response the caller can act on. */
 export function sendJobOpsFailure(res: Response, error: unknown): void {
   if (error instanceof JobOpsError) {
-    const status = error.status >= 500 ? 502 : error.status;
+    // 503, never 502: Cloudflare replaces a 502's body, so the message would be lost.
+    const status = error.status >= 500 ? 503 : error.status;
     sendError(res, status, error.code, error.message);
     return;
   }
   console.error("[apply-assistant] Job Ops request failed:", error);
   sendError(
     res,
-    502,
+    503,
     "JOBOPS_UNREACHABLE",
     "Job Ops could not be reached. Check that it is running.",
   );

@@ -14,7 +14,7 @@ import type { ApplyTargetsRepo } from "../store/apply-targets-repo.js";
 import { currentUser } from "../store/owner.js";
 import type { TraceRecord } from "../store/trace-store.js";
 import { type AuthedRequest, sendJobOpsFailure } from "./auth.js";
-import { sendError, sendOk } from "./envelope.js";
+import { sendClaudeFailure, sendError, sendOk } from "./envelope.js";
 
 /**
  * Autopilot (AUTOPILOT_PLAN.md §C, §D): Claude's next step from a job's link to its form, and
@@ -86,7 +86,7 @@ export function createNavigateRoutes(deps: {
           sendError(res, 409, "NAVIGATE_LIMIT", error.message);
           return;
         }
-        sendError(res, 502, "CLAUDE_FAILED", "Claude couldn't be reached; try again");
+        sendClaudeFailure(res, error);
       }
     },
   );

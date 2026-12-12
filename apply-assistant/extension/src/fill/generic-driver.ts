@@ -3,7 +3,7 @@ import type {
   Page,
 } from "puppeteer-core/lib/puppeteer/puppeteer-core-browser.js";
 import { equivalentTerms } from "./equivalents";
-import { bestFound, bestOptionAmong, searchWords } from "./options";
+import { bestFound, bestOptionAmong, digits, sameNumber, searchWords } from "./options";
 import { deepFind, ensureLocator, entrySaves } from "./locate";
 import { pickOpenChoice, showsValue, visibleChoices } from "./site-help";
 import type { PlanEntry } from "./supervisor";
@@ -19,6 +19,7 @@ import {
   TrustedDriver,
   within,
 } from "./trusted";
+import { pickScrolled } from "./virtual-list";
 import type { Chooser, EntriesToAdd, RememberedPick, SearchTerms } from "./workday-driver";
 import {
   type DomKind,
@@ -69,6 +70,8 @@ const SEARCH_LIST_MS = 1_500;
 /** What a search list shows when it finds nothing: never a choice. */
 const NO_RESULTS = /^no (results?|matches|options|items)( found)?\.?$/i;
 
+/** Fewer digits than this isn't a phone number. */
+const MIN_PHONE_DIGITS = 7;
 const FIELD_COUNT_MS = 3_000;
 /** After a button that shows hidden fields: their time to appear. */
 const REVEAL_WAIT_MS = 700;
@@ -102,7 +105,7 @@ export const deep = (ref: string): string =>
 export class GenericDriver extends TrustedDriver {
   readonly system = "generic" as const;
   protected readonly errorSelector =
-    "[role='alert'], .error-message, .field-error, .invalid-feedback, [class*='errorMessage' i]";
+    "[role='alert'], .error-message, .field-error, .invalid-feedback, [class*='errorMessage' i], .wpcf7-not-valid-tip";
   /** Set by the run: a search that finds nothing worded like your answer. */
   chooser: Chooser | null = null;
   /** Set by the run: broader words to search a list for when your answer's own find nothing. */
@@ -477,12 +480,35 @@ export class GenericDriver extends TrustedDriver {
           (el) => (el as HTMLInputElement).type === "tel",
         );
         const typed = await this.typeText(input, wanted.join(", "), phone);
+        // A phone box that isn't type=tel and keeps its own country code ("+91…", sagaUX).
+        if (
+          !typed.ok &&
+          !phone &&
+          (await this.isPhoneBox(entry)) &&
+          digits(wanted.join("")).length >= MIN_PHONE_DIGITS &&
+          sameNumber(await this.readBackRef(entry.ref), wanted.join(""))
+        )
+          return { ok: true, result: "filled (the field keeps its country code)" };
         // A picker that looks like a text box: its list opens when you click it.
         return typed.ok
           ? typed
           : ((await this.chooseFromList(entry, wanted)) ?? typed);
       }
     }
+  }
+
+  /** A text box for a phone number, by its label or its own name, class or placeholder. */
+  private async isPhoneBox(entry: PlanEntry): Promise<boolean> {
+    const own = await this.frame
+      .$eval(deep(entry.ref), (el) =>
+        ["name", "id", "class", "placeholder", "autocomplete"]
+          .map((a) => el.getAttribute(a) ?? "")
+          .join(" "),
+      )
+      .catch(() => "");
+    return /phone|mobile|\btel\b|whatsapp|contact (no|number)/i.test(
+      `${entry.label.slice(0, 60)} ${own}`,
+    );
   }
 
   /**
@@ -939,6 +965,9 @@ export class GenericDriver extends TrustedDriver {
       const picked = await pickOpenChoice(this.frame, wanted);
       if (picked) return this.verify(ref, picked);
     }
+    // A long list that draws only the rows in view: scrolled through, before Claude sees a part.
+    const scrolled = await pickScrolled(this.frame, wanted);
+    if (scrolled) return this.verify(ref, scrolled);
     const chosen = await this.chooseFromList(entry, all);
     if (chosen) return chosen;
     await this.page.keyboard.press("Escape");

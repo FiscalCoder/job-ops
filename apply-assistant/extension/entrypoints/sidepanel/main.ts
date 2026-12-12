@@ -19,6 +19,10 @@ import type { RunSummary } from "../../src/lib/worker";
 import { looksSubmitted } from "../../src/track/confirm";
 import { isSupportedPosting, pagedFill } from "../../src/track/job-match";
 import { resolveTab, trackTab } from "../../src/track/tabs";
+import {
+  type UnattendedHelp,
+  unattendedHelp,
+} from "../../src/unattended/helper";
 import { askClaude } from "./ask-claude";
 import {
   askOnBar,
@@ -123,7 +127,7 @@ async function startFill(
   tabId?: number,
   paged: "workday" | "generic" | null = null,
   /** Autopilot: Claude takes over stuck fields by itself; told when the run ends. */
-  auto?: { onEnd: (end: RunEnd) => void },
+  auto?: { onEnd: (end: RunEnd) => void; unattended?: UnattendedHelp },
 ) {
   if (!client || activeRun) {
     auto?.onEnd("failed");
@@ -194,8 +198,10 @@ async function startFill(
     const options = {
       client,
       job,
-      countdownSeconds: await countdownSetting(),
+      // 1: fields fill by themselves, whatever your own countdown setting.
+      countdownSeconds: auto?.unattended ? 1 : await countdownSetting(),
       ...(auto ? { autopilot: true } : {}),
+      ...(auto?.unattended ? { unattended: auto.unattended } : {}),
       onChange: (view: RunView) => {
         spend.track(view.runId, view.action.kind === "finished");
         if (view.action.kind === "finished")
@@ -265,18 +271,27 @@ let autopilot: Autopilot | null = null;
 /** How often autopilot looks whether the run on screen has ended. */
 const RUN_ON_SCREEN_POLL_MS = 1_000;
 
-async function startAutopilot() {
+/** `only`: without you, just these jobs (never one it may already have sent, or held). */
+async function startAutopilot(only?: ReadonlySet<string>) {
   if (!client || autopilot?.running || activeRun) return;
   const statusBox = $("autopilot-status");
   const askBox = $("autopilot-ask");
   askBox.replaceChildren();
+  const api = client;
+  // Not read: nothing starts (without it, a job could be sent twice).
+  const handled = only
+    ? new Set((await api.attempts()).map((a) => a.jobId))
+    : new Set<string>();
   const pilot: Autopilot = new Autopilot({
     client,
     queue: async () => {
       await loadQueue();
       // Never a job a rescore pushed under the 70 your search tailors at.
       return queueItems.filter(
-        (item) => !hiddenCompanies.has(companyKey(item)) && meetsMinScore(item),
+        (item) =>
+          !hiddenCompanies.has(companyKey(item)) &&
+          meetsMinScore(item) &&
+          (!only || (only.has(item.jobId) && !handled.has(item.jobId))),
       );
     },
     fill: async (item, tabId, paged) => {
@@ -288,7 +303,10 @@ async function startAutopilot() {
         else await new Promise((r) => setTimeout(r, RUN_ON_SCREEN_POLL_MS));
       }
       return new Promise<RunEnd>((resolve) => {
-        void startFill(item, tabId, paged ?? null, { onEnd: resolve });
+        void startFill(item, tabId, paged ?? null, {
+          onEnd: resolve,
+          ...(only ? { unattended: unattendedHelp(api, item.jobId) } : {}),
+        });
       });
     },
     ask: (question) => askOnBar(askBox, question),
@@ -321,6 +339,9 @@ async function startAutopilot() {
         ),
       ),
     autoExpire: autoExpireSetting,
+    ...(only
+      ? { unattended: { help: (jobId: string) => unattendedHelp(api, jobId) } }
+      : {}),
   });
   autopilot = pilot;
   await pilot.run();
@@ -476,6 +497,10 @@ async function start() {
   if (!settings.token) return showLogin();
   client = new ApplyClient(settings.serverUrl, settings.token);
   await showMain();
+  // sidepanel.html?unattended=<job ids>: applies to those jobs by itself, submitting too.
+  // Only this browser can open the page with it (extension pages aren't reachable from sites).
+  const only = new URLSearchParams(location.search).get("unattended");
+  if (only) await startAutopilot(new Set(only.split(",").filter(Boolean)));
 }
 
 function showLogin(note?: string) {

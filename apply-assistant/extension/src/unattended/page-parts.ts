@@ -1,0 +1,273 @@
+/**
+ * Read inside the page (self-contained: no imports reach it). What each function finds is
+ * marked with an attribute, so the real, trusted click and typing happen from outside.
+ */
+
+export interface Wall {
+  /** What stands between you and the form; null when nothing does. */
+  readonly kind: "signup" | "signin" | "email" | "code" | null;
+  /** A code was sent to your phone, not your email. */
+  readonly sms: boolean;
+  /** A captcha is showing and isn't solved. */
+  readonly captcha: boolean;
+  /** The page says it emailed you to confirm the account. */
+  readonly verify: boolean;
+  readonly toSignin: boolean;
+  readonly toSignup: boolean;
+  readonly submit: boolean;
+  /** One box per digit. */
+  readonly codeBoxes: number;
+  /** Errors showing on the page. */
+  readonly message: string;
+  readonly fingerprint: string;
+}
+
+/** Marks: data-ac-wall = email | password | terms | code | submit | to-signin | to-signup. */
+export function readWall(): Wall {
+  const MARK = "data-ac-wall";
+  const squash = (t: string | null | undefined) =>
+    (t ?? "").replace(/\s+/g, " ").trim();
+  const shown = (el: Element) => {
+    const box = el.getBoundingClientRect();
+    return (
+      box.width > 1 &&
+      box.height > 1 &&
+      getComputedStyle(el).visibility !== "hidden"
+    );
+  };
+  for (const old of document.querySelectorAll(`[${MARK}]`))
+    old.removeAttribute(MARK);
+  const mark = (el: Element | undefined, as: string): boolean => {
+    el?.setAttribute(MARK, as);
+    return el !== undefined;
+  };
+  const labelOf = (el: HTMLInputElement) =>
+    squash(
+      [
+        ...[...(el.labels ?? [])].map((l) => l.textContent),
+        el.getAttribute("aria-label"),
+        ...(el.getAttribute("aria-labelledby") ?? "")
+          .split(/\s+/)
+          .map((id) => (id ? document.getElementById(id)?.textContent : "")),
+        el.placeholder,
+        el.name,
+        el.id,
+        el.autocomplete,
+      ].join(" "),
+    );
+  const text = squash(document.body?.innerText ?? document.body?.textContent);
+  const all = [...document.querySelectorAll<HTMLInputElement>("input")].filter(
+    (i) =>
+      !i.disabled &&
+      !/^(hidden|submit|button|reset|image|search)$/.test(i.type) &&
+      !i.closest("header, footer, nav"),
+  );
+  const typed = all.filter(
+    (i) => shown(i) && !/^(checkbox|radio|file)$/.test(i.type),
+  );
+  const passwords = typed.filter((i) => i.type === "password");
+  const email = typed.find(
+    (i) =>
+      i.type === "email" || /e-?mail|user ?name|login/i.test(labelOf(i)),
+  );
+
+  const NOT_A_CODE =
+    /post(al)?|zip|country|area|phone|mobile|dial|promo|referral|discount|coupon|employee/i;
+  const oneTime = typed.filter(
+    (i) =>
+      i.type !== "password" &&
+      (i.autocomplete === "one-time-code" ||
+        (/(verification|security|confirmation|one.?time|access|login).{0,12}(code|pass)|passcode|\botp\b|code digit|^(enter )?(the |your )?code\b/i.test(
+          labelOf(i),
+        ) &&
+          !NOT_A_CODE.test(labelOf(i)))),
+  );
+  const digits = typed.filter((i) => i.maxLength === 1);
+  const codes =
+    digits.length >= 4 && /\bcode\b|\botp\b/i.test(text) ? digits : oneTime;
+
+  const buttons = [
+    ...document.querySelectorAll<HTMLElement>(
+      "button, [role='button'], input[type='submit'], input[type='button'], a[href], [role='link'], [role='tab']",
+    ),
+  ].filter(shown);
+  const wordsOf = (b: HTMLElement) =>
+    squash(
+      b.innerText ||
+        b.textContent ||
+        b.getAttribute("aria-label") ||
+        (b as HTMLInputElement).value,
+    );
+  /** The last one worded so (a form's own button comes after its header's), real buttons first. */
+  const find = (pattern: RegExp): HTMLElement | undefined => {
+    const hits = buttons.filter((b) => pattern.test(wordsOf(b)));
+    const own = hits.filter((b) => !b.closest("header, nav, footer"));
+    const real = own.filter((b) => !/^A$/.test(b.tagName));
+    return (
+      real[real.length - 1] ?? own[own.length - 1] ?? hits[hits.length - 1]
+    );
+  };
+  const SIGN_IN = /^(sign|log) ?in( (here|now|to .*))?$|^already have an account\??( (sign|log) ?in)?$/i;
+  const SIGN_UP =
+    /^(create (an |my |your |new )*(candidate )?(account|profile)|sign ?up( now)?|register( now)?|new user\??)$/i;
+  const ONWARD =
+    /^(next|continue|verify( code| email)?|confirm|submit( code| application)?|proceed)$/i;
+  const signIn = find(SIGN_IN);
+  const signUp = find(SIGN_UP);
+  const onward = find(ONWARD);
+
+  let kind: Wall["kind"] = null;
+  let submit = false;
+  if (codes.length) {
+    kind = "code";
+    for (const box of codes) mark(box, "code");
+    submit = mark(onward ?? signIn, "submit");
+  } else if (passwords.length >= 2 || (passwords.length === 1 && signUp && !signIn)) {
+    kind = "signup";
+    submit = mark(signUp ?? onward, "submit");
+    if (signIn) mark(signIn, "to-signin");
+  } else if (passwords.length === 1) {
+    kind = "signin";
+    submit = mark(signIn ?? onward, "submit");
+    if (signUp) mark(signUp, "to-signup");
+  } else if (
+    email &&
+    typed.length === 1 &&
+    onward &&
+    !all.some((i) => i.type === "file") &&
+    !/job alerts?|newsletter|subscribe|talent (community|network)/i.test(text.slice(0, 1_500))
+  ) {
+    kind = "email";
+    submit = mark(onward, "submit");
+  }
+  if (kind && kind !== "code") {
+    if (email) mark(email, "email");
+    for (const box of passwords) mark(box, "password");
+    // Agreed to only what the site needs: never marketing or job alerts.
+    for (const box of all.filter((i) => i.type === "checkbox" && !i.checked)) {
+      const label = squash(
+        `${labelOf(box)} ${box.closest("label, div")?.textContent ?? ""}`,
+      ).slice(0, 600);
+      if (
+        /market|newsletter|job alerts?|promot|offers|sms|text message|remember me|keep me/i.test(label)
+      )
+        continue;
+      if (box.required || box.getAttribute("aria-required") === "true" || /terms|privacy|agree|consent|acknowledge|read and understood/i.test(label))
+        mark(box, "terms");
+    }
+  }
+
+  const captcha =
+    [
+      ...document.querySelectorAll<HTMLIFrameElement>(
+        "iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='challenges.cloudflare.com'], iframe[src*='arkoselabs'], iframe[src*='funcaptcha']",
+      ),
+    ].some((f) => {
+      const box = f.getBoundingClientRect();
+      // The invisible kind shows only a small badge in the corner.
+      return (
+        shown(f) && box.width >= 150 && box.height >= 50 && !/size=invisible/.test(f.src)
+      );
+    }) &&
+    ![
+      ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+        "[name='g-recaptcha-response'], [name='h-captcha-response'], [name='cf-turnstile-response']",
+      ),
+    ].some((i) => i.value);
+
+  const message = squash(
+    [
+      ...document.querySelectorAll(
+        "[role='alert'], [aria-live='assertive'], [class*='error' i], [data-automation-id*='error' i]",
+      ),
+    ]
+      .filter(shown)
+      .map((e) => (e as HTMLElement).innerText ?? e.textContent)
+      .join(" · "),
+  ).slice(0, 300);
+  return {
+    kind,
+    sms:
+      kind === "code" &&
+      /(sent|texted).{0,80}(phone|mobile|sms|text message)/i.test(text) &&
+      !/e-?mail/i.test(text),
+    captcha,
+    verify:
+      /(verify|confirm|activate) your (e-?mail|account)|check your (e-?mail|inbox)|(sent|emailed) (you )?(an? )?(e-?mail|(verification|confirmation|activation) (link|e-?mail))/i.test(text),
+    toSignin: kind === "signup" && signIn !== undefined,
+    toSignup: kind === "signin" && signUp !== undefined,
+    submit,
+    codeBoxes: codes.length,
+    message,
+    fingerprint: `${location.href}|${kind}|${typed.length}|${text.length}`,
+  };
+}
+
+export interface Onward {
+  readonly kind: "submit" | "next";
+  readonly text: string;
+  readonly disabled: boolean;
+}
+
+/** The button that takes this page on, marked data-ac-send; Next wins over Submit beside it. */
+export function readOnward(): Onward | null {
+  const SUBMIT =
+    /^(submit( (my |your |the |this )?(job )?(application|profile|form))?|send (my |your )?application|apply( now)?|finish|complete (my |your )?application|(review|agree) (and|&) submit)$/i;
+  const NEXT =
+    /^(next( step| page)?|continue|save (and|&) (continue|next)|proceed|review( (my |your )?application)?)$/i;
+  const NEVER = /linkedin|indeed|google|facebook|seek/i;
+  for (const old of document.querySelectorAll("[data-ac-send]"))
+    old.removeAttribute("data-ac-send");
+  const shown = (el: Element) => {
+    const box = el.getBoundingClientRect();
+    return (
+      box.width > 1 &&
+      box.height > 1 &&
+      getComputedStyle(el).visibility !== "hidden"
+    );
+  };
+  const words = (b: HTMLElement) =>
+    (
+      b.innerText ||
+      b.textContent ||
+      (b as HTMLInputElement).value ||
+      b.getAttribute("aria-label") ||
+      ""
+    )
+      .replace(/[^\p{L}\p{N}&\s]+/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  const hasFields = (form: Element | null) =>
+    form?.querySelector(
+      "input:not([type='hidden']):not([type='submit']):not([type='search']), select, textarea",
+    ) != null;
+  const all = [
+    ...document.querySelectorAll<HTMLElement>(
+      "button, [role='button'], input[type='submit'], input[type='button']",
+    ),
+  ].filter(
+    (b) =>
+      shown(b) && !b.closest("header, nav, footer header") && !NEVER.test(words(b)),
+  );
+  const last = (pattern: RegExp) => {
+    const hits = all.filter((b) => pattern.test(words(b)));
+    const inForm = hits.filter((b) => hasFields(b.closest("form")));
+    return {
+      button: inForm[inForm.length - 1] ?? hits[hits.length - 1],
+      inForm: inForm.length > 0,
+    };
+  };
+  const next = last(NEXT);
+  const submit = last(SUBMIT);
+  const useNext = next.button && (!submit.button || (next.inForm && submit.inForm));
+  const button = useNext ? next.button : submit.button;
+  if (!button) return null;
+  button.setAttribute("data-ac-send", "1");
+  return {
+    kind: useNext ? "next" : "submit",
+    text: words(button),
+    disabled:
+      (button as HTMLButtonElement).disabled === true ||
+      button.getAttribute("aria-disabled") === "true",
+  };
+}

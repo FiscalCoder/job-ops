@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { bestFound, sameWords } from "../src/fill/options";
+import { bestFound, bestOption, sameWords, selectionMatches } from "../src/fill/options";
+
+describe("number ranges and doubled names", () => {
+  it("your number's range, only when no choice words your answer", () => {
+    expect(bestOption(["0–2 years", "3–4 years", "5–7 years"], "6")).toBe(2);
+    expect(bestOption(["20 - 30 LPA", "30 - 40 LPA"], "3000000")).toBe(1);
+    expect(bestOption(["5-7", "6"], "6")).toBe(1);
+  });
+
+  it('"IndiaIndia" shows India; "India" never shows "IndiaGermany"', () => {
+    expect(selectionMatches("IndiaIndia", "India")).toBe(true);
+    expect(selectionMatches("IndiaGermany", "India")).toBe(false);
+  });
+});
 
 describe("sameWords", () => {
   it("the same words in any order, plurals and small words aside", () => {

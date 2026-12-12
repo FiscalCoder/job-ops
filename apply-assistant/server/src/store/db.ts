@@ -380,6 +380,28 @@ export const MIGRATIONS: readonly string[] = [
      updated_at text not null default (datetime('now')),
      primary key (user_id, label_norm, wanted_norm)
    );`,
+  // Unattended autopilot: an account per application site (its password sealed), and what became
+  // of each job ("sending" is saved before Submit is clicked: nothing is sent twice).
+  `create table site_accounts (
+     user_id text not null,
+     host text not null,
+     email text not null,
+     sealed text not null,
+     ready integer not null default 0,
+     created_at text not null default (datetime('now')),
+     updated_at text not null default (datetime('now')),
+     primary key (user_id, host)
+   );
+   create table apply_attempts (
+     user_id text not null,
+     job_id text not null,
+     run_id text not null,
+     status text not null,
+     reason text not null default '',
+     created_at text not null default (datetime('now')),
+     updated_at text not null default (datetime('now')),
+     primary key (user_id, job_id)
+   );`,
 ];
 
 export function openStore(target: string | DatabaseSync): DatabaseSync {

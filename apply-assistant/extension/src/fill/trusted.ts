@@ -518,7 +518,15 @@ export abstract class TrustedDriver implements FormDriver {
           const label = labelOf(el);
           if (label) empty.push(`Required and still empty: ${label}`);
         }
-        const found = [...errors, ...empty.slice(0, 8)];
+        // A file the page refused right after it was attached (its message may be anywhere).
+        const refused = [
+          ...document.querySelectorAll<HTMLInputElement>(
+            'input[type="file"][aria-invalid="true"]',
+          ),
+        ]
+          .filter((el) => el.files?.length)
+          .map((el) => `The page refused the file: ${labelOf(el) || "an upload"}`);
+        const found = [...errors, ...refused, ...empty.slice(0, 8)];
         return challenge
           ? [...found, "CAPTCHA on the page: solve it there"]
           : found;
@@ -546,6 +554,12 @@ export abstract class TrustedDriver implements FormDriver {
                 m !== null && m.checkVisibility({ visibilityProperty: true }),
             )
             .map((m) => (m.textContent ?? "").replace(/\s+/g, " ").trim())
+            .concat(
+              // Contact Form 7 says it beside the field; what it points to is hidden.
+              [
+                ...(el.parentElement?.querySelectorAll(".wpcf7-not-valid-tip") ?? []),
+              ].map((m) => (m.textContent ?? "").replace(/\s+/g, " ").trim()),
+            )
             .find(Boolean);
           return said
             ? `the page says "${said.slice(0, 150)}"`

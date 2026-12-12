@@ -1,0 +1,99 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlanEntry, Step } from "../src/fill/supervisor";
+import { holdReason, overstatesDegree } from "../src/unattended/gate";
+import { readOnward, readWall } from "../src/unattended/page-parts";
+
+/** Unattended autopilot: what it may send, and how it reads sign-ups, codes and buttons. */
+
+beforeEach(() => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const size = this.closest("[hidden]") ? 0 : 200;
+    return { width: size, height: size } as DOMRect;
+  });
+});
+afterEach(() => vi.restoreAllMocks());
+
+const step = (label: string, entry: Partial<PlanEntry> = {}, more: Partial<Step> = {}): Step => ({
+  seq: 1,
+  state: "done",
+  value: "x",
+  entry: { ref: "r", label, section: "main", type: "text", required: true, actionClass: "auto", status: "fill", value: "x", optionValues: null, source: "bank:stub", ...entry },
+  ...more,
+});
+
+describe("holdReason", () => {
+  it("sends saved answers and drafts that passed the fact check", () => {
+    expect(holdReason([step("Expected salary"), step("Why us?", { source: "claude:haiku draft" })], [])).toBeNull();
+    expect(holdReason([step("Will you need sponsorship?", { source: "claude:haiku → bank:work.authorized_countries (90%)" })], [])).toBeNull();
+  });
+
+  it.each([
+    ["a guessed visa answer", [step("Do you need visa sponsorship?", { source: "claude:haiku (95%): likely no" })], []],
+    ["an unverified claim", [step("Team size", { check: "Not in your resume: 12" })], []],
+    ["a required field left empty", [step("Notice period", {}, { state: "skipped" })], []],
+    ["a problem on the page", [], ["Phone is not valid"]],
+  ] as const)("holds %s", (_what, steps, problems) => {
+    expect(holdReason(steps, problems)).not.toBeNull();
+  });
+});
+
+it("never claims a Master's for a diploma", () => {
+  const degree = step("Degree", {}, { value: "PG Diploma" });
+  expect(overstatesDegree(degree, "Master of Science")).toBe(true);
+  expect(overstatesDegree(degree, "M.Sc")).toBe(true);
+  expect(overstatesDegree(degree, "Post Graduate Diploma (Masters level)")).toBe(false);
+  expect(overstatesDegree(degree, "Other")).toBe(false);
+  expect(overstatesDegree(step("Degree", {}, { value: "Master of Arts" }), "Master of Arts")).toBe(false);
+});
+
+describe("readWall", () => {
+  const read = (html: string) => {
+    document.body.innerHTML = html;
+    return readWall();
+  };
+
+  it("tells signing up from signing in, and finds the way between them", () => {
+    const pair = `<input type="email"><input type="password">`;
+    expect(read(`${pair}<input type="password"><button>Create Account</button><button>Sign In</button>`)).toMatchObject({ kind: "signup", toSignin: true, submit: true });
+    expect(read(`${pair}<button>Sign In</button><a href="/new">Create Account</a>`)).toMatchObject({ kind: "signin", toSignup: true, submit: true });
+    expect(document.querySelector("[data-ac-wall='submit']")?.textContent).toBe("Sign In");
+  });
+
+  it("agrees to terms only", () => {
+    read(`<input type="email"><input type="password"><input type="password"><button>Sign up</button>
+      <label><input type="checkbox" id="t">I agree to the terms</label><label><input type="checkbox" id="m">I agree to marketing emails</label>`);
+    expect([...document.querySelectorAll("[data-ac-wall='terms']")].map((b) => b.id)).toEqual(["t"]);
+  });
+
+  it("finds a code's boxes, never a postal code's, and tells a text message", () => {
+    expect(read(`<p>We emailed you a code</p><input aria-label="Verification code"><button>Verify</button>`)).toMatchObject({ kind: "code", sms: false, codeBoxes: 1 });
+    expect(read(`<p>Code sent to your phone ***12</p>${'<input maxlength="1">'.repeat(6)}`)).toMatchObject({ kind: "code", sms: true, codeBoxes: 6 });
+    expect(read(`<input aria-label="Postal code"><input aria-label="Name">`).kind).toBeNull();
+  });
+
+  it("an application form, a job alert box and a plain page are no wall", () => {
+    expect(read(`<input name="name"><input type="email"><input type="file"><button>Next</button>`).kind).toBeNull();
+    expect(read(`<p>Get job alerts</p><input type="email"><button>Submit</button>`).kind).toBeNull();
+    expect(read(`<h1>Engineer</h1><button>Apply now</button>`).kind).toBeNull();
+  });
+});
+
+describe("readOnward", () => {
+  const read = (html: string) => {
+    document.body.innerHTML = html;
+    return readOnward();
+  };
+  const fields = `<input name="a">`;
+
+  it("Submit on the last page, Next before it, and Next when both show", () => {
+    expect(read(`<form>${fields}<button>Submit application</button></form>`)).toMatchObject({ kind: "submit", disabled: false });
+    expect(read(`<form>${fields}<button>Save and Continue</button></form>`)).toMatchObject({ kind: "next" });
+    expect(read(`<form>${fields}<button>Next →</button><button>Submit</button></form>`)).toMatchObject({ kind: "next", text: "Next" });
+    expect(read(`<button>Next</button><form>${fields}<button disabled>Submit</button></form>`)).toMatchObject({ kind: "submit", disabled: true });
+  });
+
+  it("never another site's apply, a draft or Back", () => {
+    expect(read(`<form>${fields}<button>Apply with LinkedIn</button><button>Save as draft</button><button>Back</button></form>`)).toBeNull();
+  });
+});

@@ -211,6 +211,44 @@ describe("address, postal code, covenants", () => {
     ).toEqual(bank("history.restrictive_covenants"));
   });
 
+  it("Lowe's: relatives, shifts, its auditor and AI screening, as you answered before", () => {
+    const yn = ["Yes", "No"];
+    expect(ruleOf("Do you have a spouse/ relative working with us?", yn)).toEqual(
+      bank("history.relatives_at_company"),
+    );
+    expect(ruleOf("Are you willing to work in shifts?", yn)).toEqual(bank("work.shifts"));
+    // Day / Night choices aren't a Yes/No.
+    expect(ruleOf("Are you willing to work in shifts?", ["Day Shift", "Night Shift"])).not.toEqual(
+      bank("work.shifts"),
+    );
+    expect(
+      ruleOf(
+        "Are you currently, or have you been in the most recently completed fiscal year for which a periodic annual report was filed with the SEC, been employed by Deloitte, and worked on the Lowe’s account? Or have been employed by Deloitte at any office within the past three years?",
+        yn,
+      ),
+    ).toEqual(bank("history.worked_at_company"));
+    expect(
+      ruleOf(
+        "Lowe's India Services Private Limited uses tools powered by machine learning (also referred to as Artificial Intelligence or “AI”) to analyze information you provide in your application and resume. Your participation is entirely optional. By selecting yes, you consent to the use of your data in this way.",
+        yn,
+      ),
+    ).toEqual({ kind: "consent" });
+    // Not these.
+    for (const label of [
+      "Will your spouse or family member need work authorization?",
+      "Do you have a spouse who works in a government role?",
+      "Have you worked rotating shifts before?",
+      "Do you have any restrictions on the shifts you can work?",
+      "I understand this role involves machine learning",
+      "I confirm I will not use artificial intelligence tools in the assessment",
+    ])
+      expect(ruleOf(label, yn)).not.toMatchObject({ key: expect.stringMatching(/relatives|shifts/) });
+    expect(ruleOf("I understand this role involves machine learning", yn)).not.toEqual({ kind: "consent" });
+    expect(ruleOf("Have you been employed by a government entity?", yn)).not.toEqual(
+      bank("history.worked_at_company"),
+    );
+  });
+
   it("Address Line 2/3 never take Line 1, even when Claude's map calls them street_address (Oracle)", () => {
     const mapped = (label: string) =>
       classifyField({

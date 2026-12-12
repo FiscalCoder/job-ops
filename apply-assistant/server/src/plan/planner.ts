@@ -1,3 +1,4 @@
+import { format } from "date-fns";
 import { bankKeyDef, isProtectedKey, splitList } from "../bank/catalogue.js";
 import { factSources, unverifiedFacts } from "../claude/fact-guard.js";
 import { type ClaudeAnswer, resumeForPrompt } from "../claude/questions.js";
@@ -123,6 +124,16 @@ const missing = (
   ...(bankKey ? { bankKey } : {}),
 });
 
+/** A start date that has passed means "any time": today. */
+function notPast(stored: string): string {
+  const today = format(new Date(), "yyyy-MM-dd");
+  return /^\d{4}-\d{2}-\d{2}$/.test(stored) && stored < today ? today : stored;
+}
+
+/** "…in your country of residence", "…where you're planning to work from": where you live. */
+const WHERE_YOU_ARE =
+  /country of residence|your current (location|country)|(country|location) (where|in which) you('re| are)?\b.{0,20}\b(live|living|reside|residing|located|based|plan|planning)\b/;
+
 function fromBank(
   key: string,
   stored: string,
@@ -132,7 +143,7 @@ function fromBank(
 ): Resolved {
   const formatted = formatBankValue(
     bankKeyDef(key)?.kind ?? "text",
-    stored,
+    key === "work.earliest_start_date" ? notPast(stored) : stored,
     field,
     jobCountry,
   );
@@ -192,6 +203,7 @@ function resolveProfile(
 
 function resolveWorkAuth(
   ask: "authorized" | "sponsorship",
+  label: string,
   input: PlanInput,
   jobCountry: string | null,
 ): Resolved {
@@ -203,17 +215,28 @@ function resolveWorkAuth(
       "Add the countries you can work in without sponsorship",
       key,
     );
-  if (!jobCountry)
+  // The job names no country ("Remote job"): the one the question asks about, if it names one
+  // ("…to work in Germany/the EU?"). Lowercase "us" is a pronoun there, not the country.
+  const home = WHERE_YOU_ARE.test(label.toLowerCase().replace(/’/g, "'"))
+    ? countryOf(input.bank.get("location.current_country") ?? "")
+    : null;
+  const country =
+    home ?? jobCountry ?? countryOf(label.replace(/\bus\b/g, " "));
+  if (!country)
     return missing(`bank:${key}`, "Couldn't tell which country this job is in");
   const authorized = countries.some(
     (c) =>
-      countryOf(c) === jobCountry ||
-      c.toLowerCase() === jobCountry.toLowerCase(),
+      countryOf(c) === country ||
+      c.toLowerCase() === country.toLowerCase(),
   );
   const yes = ask === "authorized" ? authorized : !authorized;
   return {
     value: yes ? "Yes" : "No",
-    source: `bank:${key} (job in ${jobCountry})`,
+    source: home
+      ? `bank:${key} (where you live: ${country})`
+      : jobCountry
+      ? `bank:${key} (job in ${country})`
+      : `bank:${key} (the question asks about ${country})`,
     bankKey: key,
   };
 }
@@ -570,7 +593,7 @@ function resolveRule(
     case "profile":
       return resolveProfile(rule.fact, input.resume, input.bank);
     case "work-auth":
-      return resolveWorkAuth(rule.ask, input, jobCountry);
+      return resolveWorkAuth(rule.ask, field.label, input, jobCountry);
     case "resume-file":
       return {
         value: "Tailored resume (PDF from Job Ops)",

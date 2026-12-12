@@ -137,7 +137,18 @@ export interface JobOpsApi {
   ): Promise<{ id: string; status: string }>;
   /** Job Ops' own model spend (DeepSeek scoring) and DeepSeek's balance (absent in fakes). */
   getAiSpend?(token: string): Promise<JobOpsAiSpend>;
+  /** The code or confirmation link a site just emailed you, from your Gmail (absent in fakes). */
+  findVerification?(
+    token: string,
+    ask: { host: string; employer: string; since: string },
+  ): Promise<SiteVerification>;
 }
+
+const siteVerification = z.object({
+  code: z.string().nullable(),
+  link: z.string().nullable(),
+});
+export type SiteVerification = z.infer<typeof siteVerification>;
 
 const deepSeekSpend = z.object({
   trackedUsd: z.number(),
@@ -179,6 +190,8 @@ export interface SubscriptionCallBody {
 }
 const count = z.number().int().nonnegative().nullish();
 const subscriptionReply = z.object({
+  /** "fallback": Claude couldn't, so the user's ChatGPT login or API fallback answered. */
+  provider: z.enum(["claude_cli", "fallback"]).optional(),
   text: z.string(),
   usage: z
     .object({
@@ -421,7 +434,18 @@ export class JobOpsClient implements JobOpsApi {
     return this.request("/api/ai-spend", aiSpendData, { token });
   }
 
-  /** One Claude call on the caller's own Claude subscription (Job Ops runs the CLI). */
+  async findVerification(
+    token: string,
+    ask: { host: string; employer: string; since: string },
+  ): Promise<SiteVerification> {
+    return this.request("/api/verification-mail", siteVerification, {
+      method: "POST",
+      token,
+      body: ask,
+    });
+  }
+
+  /** One AI call through Job Ops: the caller's Claude login, then their other providers. */
   async claudeMessages(
     token: string,
     body: SubscriptionCallBody,

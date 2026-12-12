@@ -1,0 +1,61 @@
+import type { Page } from "puppeteer-core/lib/puppeteer/puppeteer-core-browser.js";
+import { waitForTabSettled } from "../fill/run-tab";
+import type { ApplyClient, AttemptStatus } from "../lib/api";
+import { errorText, type TraceRecorder } from "../trace/recorder";
+import { passWall, type WallApi, type WallResult } from "./wall";
+
+/** What a run without you needs from the server, for one job. */
+export interface UnattendedHelp {
+  /** False when another run may already have sent this application: then nothing is sent. */
+  attempt(runId: string, status: AttemptStatus, reason?: string): Promise<boolean>;
+  pass(
+    page: Page,
+    trace: TraceRecorder,
+    options: { since: Date; stopped: () => boolean; codeOnly?: boolean },
+  ): Promise<WallResult>;
+}
+
+const LINK_SETTLE_MS = 3_000;
+
+/** The emailed link in a tab of its own; the application's tab stays in front. */
+async function openLink(url: string): Promise<void> {
+  const tab = await chrome.tabs.create({ url, active: false });
+  if (tab.id === undefined) return;
+  await waitForTabSettled(tab.id);
+  await new Promise((r) => setTimeout(r, LINK_SETTLE_MS));
+  await chrome.tabs.remove(tab.id).catch(() => {});
+}
+
+export function unattendedHelp(client: ApplyClient, jobId: string): UnattendedHelp {
+  return {
+    async attempt(runId, status, reason = "") {
+      try {
+        await client.attempt(jobId, { runId, status, reason: reason.slice(0, 500) });
+        return true;
+      } catch (error) {
+        if ((error as { status?: number }).status === 409) return false;
+        throw error;
+      }
+    },
+    async pass(page, trace, options) {
+      const note = (message: string) => trace.event("account", message);
+      const api: WallApi = {
+        account: (host) => client.siteAccount(jobId, host),
+        accountReady: (host) => client.siteAccountReady(jobId, host),
+        // Gmail failing once is like no email yet: asked again until the wait is over.
+        verification: (host, since) =>
+          client.verification(jobId, host, since).catch((error: unknown) => {
+            note(`Couldn't check your email: ${errorText(error)}`);
+            return { code: null, link: null };
+          }),
+        openLink,
+        note,
+      };
+      try {
+        return await passWall(page, api, options);
+      } catch (error) {
+        return { kind: "held", reason: `Couldn't get past the sign-in: ${errorText(error)}` };
+      }
+    },
+  };
+}

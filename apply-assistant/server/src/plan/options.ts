@@ -1,5 +1,6 @@
 import Fuse from "fuse.js";
 import type { FieldOption } from "./gh-schema.js";
+import { bestRange } from "./ranges.js";
 
 /**
  * Picks a form option for a wanted value. Same ranking that worked in the M0 spike
@@ -47,7 +48,13 @@ export function pickOption(
     ignoreLocation: true,
     includeScore: true,
   });
-  return fuse.search(wanted.trim())[0]?.item ?? null;
+  const near = fuse.search(wanted.trim())[0]?.item;
+  if (near) return near;
+  const range = bestRange(
+    options.map((o) => o.label),
+    wanted,
+  );
+  return range === null ? null : (options[range] ?? null);
 }
 
 export function pickOptions(

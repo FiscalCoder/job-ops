@@ -33,6 +33,14 @@ import {
   waitForTabSettled,
 } from "./run-tab";
 import { decisionEvent, pageCapture, watchPage } from "./run-trace";
+import {
+  holdReason,
+  overstatesDegree,
+  SENSITIVE,
+} from "../unattended/gate";
+import type { UnattendedHelp } from "../unattended/helper";
+import { type Onward, readOnward } from "../unattended/page-parts";
+import { captchaShowing } from "../unattended/wall";
 import { recipeHost, unlearn } from "./site-help";
 import { takeoverSkipped } from "./takeover-policy";
 import { isListPick, pickToForget } from "./pick-memory";
@@ -108,7 +116,22 @@ interface StartOptions {
   readonly onChange: (view: RunView) => void;
   /** Autopilot: a field the fill can't set goes to Claude on the page by itself, once. */
   readonly autopilot?: boolean;
+  /** Nobody's watching: it sends what's complete and holds (sends nothing) the rest. */
+  readonly unattended?: UnattendedHelp;
 }
+
+/** Unattended: an application taking longer than this is held. */
+const UNATTENDED_LIMIT_MS = 15 * 60_000;
+const MAX_PAGES_SENT = 20;
+/** How long a page may take to move on after Next, and to confirm after Submit. */
+const NEXT_WAIT_MS = 30_000;
+const SUBMIT_WAIT_MS = 60_000;
+/** A thank-you page can look like a moved form before its words are drawn. */
+const CONFIRM_FIRST_MS = 8_000;
+const ERRORS_SHOW_MS = 4_000;
+const ONWARD_POLL_MS = 1_500;
+/** Next clicked this often on one page without it moving: something on it is refused. */
+const MAX_SAME_PAGE = 2;
 
 /** Records why the run couldn't start (with a snapshot when a page is open). */
 async function failStart(
@@ -202,7 +225,13 @@ export class RunController {
     private readonly onChange: (view: RunView) => void,
     private readonly trace: TraceRecorder,
     private readonly page: Page,
+    private readonly unattended: UnattendedHelp | null = null,
   ) {
+    if (unattended)
+      this.limit = setTimeout(
+        () => void this.hold("It took longer than 15 minutes"),
+        UNATTENDED_LIMIT_MS,
+      );
     this.state = startRun(entries, runOptions);
     this.pageEntries = this.state.steps.map((s) => s.entry);
     this.resumeFirst = runOptions.resumeFirst;
@@ -333,6 +362,7 @@ export class RunController {
     /** Decided once the form is attached (the driver found decides it). */
     resumeFirst: boolean | (() => boolean);
     autopilot?: boolean;
+    unattended?: UnattendedHelp;
   }): Promise<RunController> {
     const { client, job, trace, context, tabId } = options;
     await trackTab(tabId, job.jobId);
@@ -417,6 +447,7 @@ export class RunController {
       options.onChange,
       trace,
       page,
+      options.unattended ?? null,
     );
     if (isPaged(driver)) {
       controller.pageStep = await driver.step();
@@ -583,6 +614,8 @@ export class RunController {
     );
     // All claimed before the first wait: a second call meanwhile mustn't log them again.
     for (const step of finished) this.logged.add(step.seq);
+    // Filled again later, a field counts as it ended up.
+    for (const step of finished) this.settledSteps.set(step.entry.ref, step);
     for (const step of finished) {
       await this.client
         .logAction(this.runId, toLogEntry(step))
@@ -661,6 +694,10 @@ export class RunController {
         // answers; an optional one is left empty; Claude's drafted answers and consents are
         // approved (you check the page before you submit).
         if (this.autopilotDecides(action.step)) return this.loop();
+        if (this.unattended)
+          return this.hold(
+            `"${action.step.entry.label}" needs you: ${action.step.note ?? "no saved answer"}`,
+          );
         await this.mark(
           action.step,
           action.step.note ? "needs you" : "waiting for your click",
@@ -699,6 +736,7 @@ export class RunController {
           void this.snapshot("review");
         }
         this.emit();
+        if (this.unattended) return this.sendOn(this.unattended);
         this.timer = setTimeout(
           () => void this.checkSubmitted(),
           REVIEW_POLL_MS,
@@ -710,6 +748,127 @@ export class RunController {
         this.timer = setTimeout(() => void this.watchPaused(), REVIEW_POLL_MS);
         return;
     }
+  }
+
+  /** Unattended: every finished field of the page on screen, as it ended up. */
+  private readonly settledSteps = new Map<string, Step>();
+  private readonly limit: ReturnType<typeof setTimeout> | null = null;
+  private pagesSent = 0;
+  private samePage = 0;
+  /** Submit was clicked: from here it's never clicked again unless the site moves on itself. */
+  private sent = false;
+  private holding = false;
+
+  /** Unattended: ends the run with nothing more sent, and why. */
+  private async hold(reason: string): Promise<void> {
+    if (!this.unattended || this.closed || this.holding) return;
+    this.holding = true;
+    this.clearTimer();
+    this.trace.event(
+      "held",
+      this.sent ? `Submit clicked, not confirmed: ${reason}` : `Held, nothing sent: ${reason}`,
+      { data: { reason, sent: this.sent } },
+    );
+    await this.unattended
+      .attempt(this.runId, this.sent ? "unconfirmed" : "held", reason)
+      .catch((error: unknown) =>
+        this.trace.event("error", `Couldn't save why it was held: ${errorText(error)}`),
+      );
+    if (!this.closed) this.dispatch({ type: "abort" });
+  }
+
+  /**
+   * Unattended, the page is filled: sends it on when nothing on it would have needed you.
+   * "sending" is saved before Submit is clicked, so it can't be sent twice, even after a crash.
+   */
+  private async sendOn(help: UnattendedHelp): Promise<void> {
+    try {
+      if (this.tabClosed) return await this.hold("The form's tab was closed");
+      // A page after Submit that isn't the form or a confirmation: nothing here is ours to send.
+      if (this.sent && !this.state.steps.length)
+        return await this.hold("No confirmation after Submit");
+      const why = holdReason([...this.settledSteps.values()], this.problems);
+      if (why) return await this.hold(why);
+      for (const step of this.settledSteps.values())
+        if (step.state === "done" && overstatesDegree(step, await this.driver.readBack(step.entry)))
+          return await this.hold(`"${step.entry.label}" lists no diploma, only a Master's`);
+      if (await this.driver.submitted())
+        return await this.hold("The page already reads as applied");
+      if (++this.pagesSent > MAX_PAGES_SENT)
+        return await this.hold(`Still not done after ${MAX_PAGES_SENT} pages`);
+      const { page, frame } = (this.driver as TrustedDriver).where();
+      if (await captchaShowing(page)) return await this.hold("The form shows a captcha");
+      const button: Onward | null = await frame.evaluate(readOnward);
+      if (!button) return await this.hold("No Next or Submit button found");
+      if (button.disabled)
+        return await this.hold(`"${button.text}" can't be clicked: the form isn't complete`);
+      if (button.kind === "submit") {
+        if (!(await help.attempt(this.runId, "sending")))
+          return await this.hold("This application may already have been sent");
+        this.sent = true;
+      }
+      if (this.closed || this.holding) return;
+      this.trace.event("send", `Clicking "${button.text}" on "${this.pageStep || page.url()}"`, {
+        data: { ...button, url: page.url() },
+      });
+      const since = new Date();
+      await frame.click("[data-ac-send]");
+      await this.afterOnward(help, button.kind, since);
+    } catch (error) {
+      await this.hold(`Something went wrong: ${errorText(error)}`);
+    }
+  }
+
+  /** What the click led to: the confirmation, a code to enter, the next page, or a refusal. */
+  private async afterOnward(
+    help: UnattendedHelp,
+    kind: Onward["kind"],
+    since: Date,
+  ): Promise<void> {
+    let clicked = Date.now();
+    const stopped = () => this.closed || this.holding;
+    const wait = kind === "submit" ? SUBMIT_WAIT_MS : NEXT_WAIT_MS;
+    while (Date.now() - clicked < wait) {
+      await sleep(ONWARD_POLL_MS);
+      if (stopped()) return;
+      if (await this.driver.submitted()) {
+        await help.attempt(this.runId, "submitted").catch((error: unknown) =>
+          this.trace.event("error", `Couldn't save that it was sent: ${errorText(error)}`),
+        );
+        this.apply({ type: "submitted" });
+        return this.loop();
+      }
+      const wall = await help.pass(this.page, this.trace, {
+        since,
+        stopped,
+        codeOnly: kind === "submit",
+      });
+      if (stopped()) return;
+      if (wall.kind === "held") return this.hold(wall.reason);
+      if (wall.kind === "passed") {
+        clicked = Date.now();
+        continue;
+      }
+      const waited = Date.now() - clicked;
+      if (kind === "submit" && waited < CONFIRM_FIRST_MS) continue;
+      const moved = await this.movedTo();
+      if (moved) {
+        this.samePage = 0;
+        this.settledSteps.clear();
+        return this.nextPage(moved);
+      }
+      if (waited < ERRORS_SHOW_MS) continue;
+      const refused = await this.driver.problems();
+      if (!refused.length) continue;
+      if (kind === "submit" || ++this.samePage >= MAX_SAME_PAGE)
+        return this.hold(`The site refused the page: ${refused[0]}`);
+      // Next was refused: what it marks wrong is filled once more.
+      this.rechecked = false;
+      return this.loop();
+    }
+    return this.hold(
+      kind === "submit" ? "No confirmation after Submit" : "Next didn't move the page on",
+    );
   }
 
   /** Paused or waiting on a step: you may have submitted the form yourself meanwhile. */
@@ -768,9 +927,15 @@ export class RunController {
     helpPicking(generic, this.client, this.job.jobId);
     const ref = await generic.refInside(site.boxSelector(step.entry.ref));
     if (!ref) return null;
-    const outcome = await generic
+    const filled = await generic
       .fill({ ...step.entry, ref }, step.value)
       .catch((error: unknown) => failed(error));
+    const outcome: FillOutcome =
+      filled.ok &&
+      site instanceof WorkdayDriver &&
+      !(await site.hasPick(step.entry.ref))
+        ? { ok: false, reason: "only typed text: nothing was picked from the list" }
+        : filled;
     this.trace.event(
       "generic-try",
       `${step.entry.label}: the site's filler couldn't (${reason.slice(0, 120)}); the generic one ${outcome.ok ? `did: ${outcome.result}` : `couldn't either: ${outcome.reason}`}`,
@@ -1169,6 +1334,7 @@ export class RunController {
     }
     void (async () => {
       await this.logFinishedSteps();
+      this.fillingFrom = choice.kind === "from";
       this.restartWith(
         chosen(
           // One field: from the whole plan (the steps now may be a "Fill from" pass's).
@@ -1240,6 +1406,7 @@ export class RunController {
     this.pageStep = step;
     this.reviewTraced = false;
     this.rechecked = false;
+    this.fillingFrom = choice?.kind === "from";
     this.emit();
     await this.logFinishedSteps();
     const firstSeq = Math.max(0, ...this.state.steps.map((s) => s.seq)) + 1;
@@ -1424,9 +1591,31 @@ export class RunController {
     this.clearTimer();
     this.trace.event("error", "The form's tab was closed during the run");
     this.notice = `The form's tab was closed. If you submitted, click "I submitted it"; otherwise Abort.`;
+    if (this.unattended) return void this.hold("The form's tab was closed");
     if (this.state.phase === "filling") this.apply({ type: "pause" });
     this.emit();
   };
+
+  /** This page's fill starts at a field: what's right already from there on is left as it is. */
+  private fillingFrom = false;
+
+  /** Filling from a field: one that shows your answer exactly, with no error, isn't refilled. */
+  private async alreadyRight(step: Step): Promise<FillOutcome | null> {
+    if (
+      !this.fillingFrom ||
+      !/^(text|textarea)$/.test(step.entry.type) ||
+      // Typed text there may not be a picked suggestion.
+      step.entry.widget ||
+      step.entry.ref === "location" ||
+      typeof step.value !== "string" ||
+      !step.value.trim()
+    )
+      return null;
+    const shown = await this.driver.readBack(step.entry).catch(() => "");
+    if (shown.trim() !== step.value.trim()) return null;
+    const wrong = await this.driver.invalid?.(step.entry.ref);
+    return wrong ? null : { ok: true, result: "already right; left as it is" };
+  }
 
   private async fill(step: Step) {
     if (this.tabClosed) return;
@@ -1477,11 +1666,12 @@ export class RunController {
         this.resume = await this.client.resumePdf(this.job.jobId);
       let outcome = step.operate
         ? await this.operate(step)
-        : await this.driver.fill(
+        : ((await this.alreadyRight(step)) ??
+          (await this.driver.fill(
             step.entry,
             step.value,
             this.resume ?? undefined,
-          );
+          )));
       // The page drew itself again mid-fill: once more on the page as it is now.
       if (!outcome.ok && !step.operate && REDRAWN.test(outcome.reason)) {
         await sleep(REDRAW_SETTLE_MS);
@@ -1578,6 +1768,9 @@ export class RunController {
     if (!this.autopilot || this.state.paused) return false;
     const unanswered =
       step.entry.status === "needs-you" || step.value === null;
+    // Work rights, pay and legal questions are never Claude's to settle without you.
+    if (unanswered && step.entry.required && this.unattended && SENSITIVE.test(step.entry.label))
+      return false;
     if (unanswered && step.entry.required)
       return this.escalate(step, step.note ?? "no saved answer");
     // Tried already and it failed: Claude had its turn (escalate), so it's yours now.
@@ -1684,12 +1877,17 @@ export class RunController {
     if (this.closed) return;
     this.closed = true;
     this.clearTimer();
+    if (this.limit) clearTimeout(this.limit);
     const outcome = this.state.outcome ?? "aborted";
     this.trace.event(
       "run-ended",
       outcome === "submitted"
-        ? "You submitted the application"
-        : "Run stopped; nothing was submitted",
+        ? this.unattended
+          ? "Autopilot submitted the application (the site confirmed it)"
+          : "You submitted the application"
+        : this.sent
+          ? "Run stopped: Submit was clicked, but the site didn't confirm it"
+          : "Run stopped; nothing was submitted",
       { data: { outcome } },
     );
     await this.snapshot(outcome === "submitted" ? "submitted" : "stopped");
@@ -1709,7 +1907,9 @@ export class RunController {
       this.notice =
         outcome === "submitted"
           ? "Marked as applied in Job Ops."
-          : "Run stopped. Nothing was submitted.";
+          : this.sent
+            ? "Submit was clicked, but the site didn't confirm it: check your email."
+            : "Run stopped. Nothing was submitted.";
     } catch (error) {
       this.notice = `Couldn't record the end of the run: ${errorText(error)}`;
       this.trace.event("error", this.notice);

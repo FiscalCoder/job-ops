@@ -105,7 +105,7 @@ const BY_REF: Record<string, FieldRule> = {
 const CONSENT_VERB =
   /\b(agree|consent|acknowledge|certify|confirm|understand|accept)\b/;
 const CONSENT_OBJECT =
-  /(privacy|personal data|data protection|processing|notice|policy|terms|true|accurate|correct|complete)/;
+  /(privacy|personal data|data protection|processing|notice|policy|terms|true|accurate|correct|complete|use of your data|(artificial intelligence|machine learning).{0,200}(analy[sz]|screen|process|your (application|data|resume)))/;
 /** Opt-ins worded like consent (talent pools, marketing, texts, checks): never ticked for you. */
 const NOT_CONSENT =
   /futur|talent (pool|community|network)|marketing|newsletter|\bsms\b|text messages?|promotion|background check|criminal/;
@@ -160,6 +160,7 @@ const LABEL_RULES: readonly [RegExp, FieldRule][] = [
     /(cities|locations).{0,40}(available|willing|open|work)|available to work in(?! (shifts?|nights?|weekends?))/,
     bank("work.preferred_cities"),
   ],
+  [/citizenship|nationality/, bank("identity.citizenship")],
   [/country/, bank("location.current_country")],
   [/^(state|province|region)\b|state of residence/, bank("location.state")],
   [
@@ -178,8 +179,28 @@ const LABEL_RULES: readonly [RegExp, FieldRule][] = [
     /(start date|when can you (start|join)|earliest.{0,20}(start|join)|available to (start|join))/,
     bank("work.earliest_start_date"),
   ],
+  // Before "worked here": "Is an immediate family member ... ever been employed by <company>?"
   [
-    /(ever|previously|currently|formerly|before).{0,40}(employed|work(ed|ing)?) (by|at|for)\b/,
+    /\b(relatives?|family members?|spouse)\b.{0,200}\b(work(s|ing|ed)?|employed) (with|for|at|by)\b/,
+    bank("history.relatives_at_company"),
+  ],
+  [
+    /\bknow (anyone|anybody|someone)\b.{0,60}\b(works?|working|employed)\b|\b(relatives?|family members?|personal relationships?)\b.{0,60}\bat\b/,
+    bank("history.relatives_at_company"),
+  ],
+  // Not "if I receive an offer" or "upon signing an offer letter".
+  [
+    /\b(hold|holding|have|considering)\b.{0,20}\b(other|any|competing|outstanding|active|pending|existing)( other)?( job| employment)? offers?\b(?! letter)/,
+    bank("work.other_offers"),
+  ],
+  [
+    /politically exposed|(political|public) (office|party)|(government|public) official/,
+    bank("history.public_office"),
+  ],
+  // shortcut: any "been employed by <company>" counts as worked-here (Lowe's asks about Deloitte,
+  // its auditor); a company that's on your resume would need its own rule.
+  [
+    /(ever|previously|currently|formerly|before).{0,40}(employed|work(ed|ing)?) (by|at|for)\b|\bbeen employed by (?!(a|an|any|the) )/,
     bank("history.worked_at_company"),
   ],
   [
@@ -268,6 +289,9 @@ function ruleFor(field: FormField): FieldRule {
   if (isYesNo(field)) {
     const place = LOCATED_IN.exec(label)?.[6];
     if (place) return { kind: "located-in", place };
+    // Only a Yes/No on willingness: not "Which shifts?", "Have you worked shifts?", "restrictions on shifts".
+    if (/\b(willing|able|available|open|comfortable|ok|okay)\b.{0,30}\bshifts?\b/.test(label))
+      return bank("work.shifts");
     const rule = LABEL_RULES.find(([pattern]) => pattern.test(label))?.[1];
     return rule && answersYesNo(rule) ? rule : { kind: "question" };
   }

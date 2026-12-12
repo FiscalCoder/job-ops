@@ -7,7 +7,7 @@ import { withAiPurpose } from "../src/claude/ai-context.js";
 import type { MessagesApi } from "../src/claude/answerer.js";
 import { ClaudeDailyLimitError, dailyTokenCap } from "../src/claude/daily-cap.js";
 import { usageOfMessage } from "../src/claude/pricing.js";
-import { subscriptionFirst } from "../src/claude/subscription.js";
+import { claudeFailureMessage, subscriptionFirst } from "../src/claude/subscription.js";
 import { JobOpsError } from "../src/jobops/client.js";
 import { createAiCallStore } from "../src/store/ai-call-store.js";
 import { openStore } from "../src/store/db.js";
@@ -99,18 +99,44 @@ describe("subscriptionFirst", () => {
     expect(api.create).toHaveBeenCalledTimes(3);
   });
 
-  it("skips the subscription for a while after a usage limit", async () => {
-    let clock = 0;
-    const call = vi.fn().mockRejectedValue(new JobOpsError(429, "TOO_MANY_REQUESTS", "limit"));
-    const sub = subscriptionFirst({ call, fallback: fallback(), now: () => clock });
+  it("uses the API key when the reply is empty", async () => {
+    const call = vi.fn().mockResolvedValue({ provider: "fallback", text: "{}", usage: null });
     const plain = { model: "m", max_tokens: 1, messages: [{ role: "user" as const, content: "hi" }] };
+    await expect(
+      asUser(() => subscriptionFirst({ call, fallback: fallback() }).create(plain)),
+    ).resolves.toBe(apiReply);
+  });
 
+  it("labels an answer another provider gave", async () => {
+    const call = vi.fn().mockResolvedValue({ provider: "fallback", text: "{}", usage: null });
+    const reply = await asUser(() => subscriptionFirst({ call, fallback: fallback() }).create(mapParams));
+    expect(reply.model).toBe("subscription:fallback");
+  });
+
+  it("asks Job Ops again after a limit: its other logins may answer the next call", async () => {
+    const call = vi.fn().mockRejectedValue(new JobOpsError(429, "TOO_MANY_REQUESTS", "limit"));
+    const sub = subscriptionFirst({ call, fallback: fallback() });
+    const plain = { model: "m", max_tokens: 1, messages: [{ role: "user" as const, content: "hi" }] };
     await asUser(() => sub.create(plain));
-    await asUser(() => sub.create(plain));
-    expect(call).toHaveBeenCalledTimes(1);
-    clock = 6 * 60_000;
     await asUser(() => sub.create(plain));
     expect(call).toHaveBeenCalledTimes(2);
+  });
+
+  it("says why the subscription failed when the API key fails too", async () => {
+    const call = vi.fn().mockRejectedValue(
+      new JobOpsError(429, "TOO_MANY_REQUESTS", "You've hit your 5-hour limit · resets 1:50pm (UTC)"),
+    );
+    const api = { create: vi.fn().mockRejectedValue(Object.assign(new Error("{json}"), { status: 401 })) };
+    const plain = { model: "m", max_tokens: 1, messages: [{ role: "user" as const, content: "hi" }] };
+    const error = await asUser(() => subscriptionFirst({ call, fallback: api }).create(plain)).catch((e) => e);
+
+    expect(claudeFailureMessage(error)).toBe(
+      "You've hit your 5-hour limit · resets 1:50pm (UTC); the Claude API key was rejected too",
+    );
+    expect(claudeFailureMessage(Object.assign(new Error("x"), { status: 401 }))).toBe(
+      "The Claude API key was rejected",
+    );
+    expect(claudeFailureMessage(new Error("socket"))).toBe("Claude couldn't be reached; try again");
   });
 });
 

@@ -178,8 +178,8 @@ export class LeverDriver extends TrustedDriver {
     element: ElementHandle,
     wanted: string,
   ): Promise<FillOutcome> {
+    // Read back differently: Lever may have suggestions to pick all the same.
     const typed = await this.typeText(element, wanted.slice(0, 60), false);
-    if (!typed.ok) return typed;
     const deadline = Date.now() + OPTION_WAIT_MS;
     let previous = "";
     while (Date.now() < deadline) {
@@ -215,7 +215,9 @@ export class LeverDriver extends TrustedDriver {
         ? { ok: true, result: `picked "${target}"` }
         : { ok: false, reason: `"${target}" wasn't selected` };
     }
-    return { ok: false, reason: `No place matching "${wanted}" appeared` };
+    return typed.ok
+      ? { ok: false, reason: `No place matching "${wanted}" appeared` }
+      : typed;
   }
 
   async readBack(entry: PlanEntry): Promise<string> {

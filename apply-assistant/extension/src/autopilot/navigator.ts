@@ -9,6 +9,7 @@ import { waitForTabSettled } from "../fill/controller";
 import { labelKey, recipeHost } from "../fill/site-help";
 import type { ApplyClient } from "../lib/api";
 import { errorText, type TraceRecorder } from "../trace/recorder";
+import type { WallResult } from "../unattended/wall";
 import { NEVER, type NavPage, readNavPage } from "./nav-page";
 
 /**
@@ -26,8 +27,12 @@ export type NavOutcome =
       readonly tabId: number;
       readonly url: string;
       readonly reason: string;
+      /** The browser's own error page, which says nothing about the posting. */
+      readonly unreachable?: boolean;
     };
 
+/** How a closed posting's reason starts when the page itself said so. */
+export const PAGE_SAYS = "The page says";
 const MAX_HOPS = 8;
 const CLICK_SETTLE_MS = 2_500;
 /** Below this, a screenshot is too small to read; above, it costs more than it tells. */
@@ -36,6 +41,10 @@ const BROKEN = /^chrome-error:|^edge-error:|^about:neterror/i;
 /** The browser's own error codes on its error page ("DNS_PROBE_FINISHED_NXDOMAIN"). */
 const BROKEN_CODE = /\b(DNS_PROBE_[A-Z_]+|ERR_[A-Z_]{4,})\b/;
 const BROKEN_TITLE = /can'?t be reached|isn'?t working|took too long to respond|err_name_not_resolved|404 not found|page not found/i;
+
+/** Errors on your side (offline, a proxy or tunnel down): never the posting's fault. */
+const OFFLINE =
+  /ERR_(INTERNET_DISCONNECTED|NETWORK_CHANGED|PROXY_\w+|TUNNEL_\w+|SOCKS_\w+|ADDRESS_UNREACHABLE|NETWORK_ACCESS_DENIED)/;
 
 interface Deps {
   readonly client: ApplyClient;
@@ -47,6 +56,8 @@ interface Deps {
   readonly checkOnly?: boolean;
   /** The job's link as opened: a page elsewhere means it redirected (a removed posting). */
   readonly link?: string;
+  /** Unattended: gets past a sign-up, sign-in or emailed code for you. */
+  readonly passWall?: (page: Page, since: Date) => Promise<WallResult>;
 }
 
 /** The address without its query or fragment, to compare pages. */
@@ -239,6 +250,7 @@ async function walk(
   let tabId = startTabId;
   const history: string[] = [];
   const triedTexts = new Set<string>();
+  let clickedAt = new Date();
   for (let hop = 0; hop <= MAX_HOPS; hop++) {
     if (deps.stopped()) return { kind: "stuck", tabId, url: "", reason: "You stopped it" };
     await waitForTabSettled(tabId);
@@ -246,7 +258,13 @@ async function walk(
     const url = tab?.url ?? "";
     if (!tab) return { kind: "stuck", tabId, url, reason: "The tab was closed" };
     if (BROKEN.test(url) || BROKEN_TITLE.test(tab.title ?? ""))
-      return { kind: "closed", tabId, url, reason: `The link is broken (${(tab.title ?? url).slice(0, 80)})` };
+      return {
+        kind: "closed",
+        tabId,
+        url,
+        reason: `The link is broken (${(tab.title ?? url).slice(0, 80)})`,
+        ...(BROKEN.test(url) ? { unreachable: true } : {}),
+      };
     const { browser, page } = await attach(tabId);
     try {
       if (!page) return { kind: "stuck", tabId, url, reason: "No page in the tab" };
@@ -259,18 +277,28 @@ async function walk(
         data: { url: info.url, closed: info.closed, form: info.form, login: info.login, apply: info.apply.slice(0, 3) },
       });
       // A dead link shows the browser's error page; the tab still reports the address asked for.
-      if (BROKEN.test(info.url) || BROKEN_CODE.test(info.text.slice(0, 600)))
+      if (BROKEN.test(info.url) || BROKEN_CODE.test(info.text.slice(0, 600))) {
+        const offline = OFFLINE.test(info.text.slice(0, 600));
         return {
-          kind: "closed",
+          kind: offline ? "stuck" : "closed",
           tabId,
           url,
-          reason: `The link is broken (${info.text.match(BROKEN_CODE)?.[0] ?? info.title.slice(0, 80)})`,
+          reason: `${offline ? "No internet connection" : "The link is broken"} (${info.text.match(BROKEN_CODE)?.[0] ?? info.title.slice(0, 80)})`,
+          unreachable: true,
         };
+      }
       if (info.form) return { kind: "form", tabId, url: info.url };
       if (info.closed)
-        return { kind: "closed", tabId, url: info.url, reason: `The page says "${info.closed}"` };
+        return { kind: "closed", tabId, url: info.url, reason: `${PAGE_SAYS} "${info.closed}"` };
       // A known system's posting, open: its run finds the form itself.
       if (deps.checkOnly) return { kind: "form", tabId, url: info.url };
+      const wall = await deps.passWall?.(page, clickedAt);
+      if (wall?.kind === "held")
+        return { kind: "login", tabId, url: info.url, reason: wall.reason };
+      if (wall?.kind === "passed") {
+        history.push("got past the site's sign-in");
+        continue;
+      }
       if (info.login)
         return { kind: "login", tabId, url: info.url, reason: "The site asks you to sign in or create an account" };
       if (hop === MAX_HOPS) break;
@@ -319,6 +347,7 @@ async function walk(
       triedTexts.add(target.text.toLowerCase());
       clicks.push({ host, text: target.text, saved: Boolean(known) && ref === known });
       const before = await allTabIds();
+      clickedAt = new Date();
       await at.frame.click(`[data-ac-nav="${at.mark}"]`).catch(() =>
         at.frame.evaluate(
           (m) => document.querySelector<HTMLElement>(`[data-ac-nav="${m}"]`)?.click(),

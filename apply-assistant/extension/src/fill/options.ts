@@ -1,4 +1,5 @@
 import { bestCountryOption, showsCountry } from "./countries";
+import { bestRange } from "../../../server/src/plan/ranges";
 import { bestEquivalentOption } from "./equivalents";
 
 /** Timing and option matching that every driver (and site help) shares. */
@@ -85,11 +86,13 @@ export function bestOption(
         (labels[a.index]?.length ?? 0) - (labels[b.index]?.length ?? 0),
     );
   // Nothing words it the same: the same country another way ("+91" or "IN +91" for "India"),
-  // or the same degree, state or source as the list words it ("BS" for "B.Tech").
+  // the same degree, state or source as the list words it ("BS" for "B.Tech"), or the range
+  // your number is in ("5–7 years" for "6").
   return (
     ranked[0]?.index ??
     bestCountryOption(labels, wanted) ??
-    bestEquivalentOption(labels, wanted)
+    bestEquivalentOption(labels, wanted) ??
+    bestRange(labels, wanted)
   );
 }
 
@@ -117,7 +120,9 @@ export function bestOptionAmong(
   }
   for (const candidate of tried) {
     const other =
-      bestCountryOption(labels, candidate) ?? bestEquivalentOption(labels, candidate);
+      bestCountryOption(labels, candidate) ??
+      bestEquivalentOption(labels, candidate) ??
+      bestRange(labels, candidate);
     if (other !== null) return other;
   }
   return null;
@@ -180,6 +185,8 @@ export function selectionMatches(shown: string, picked: string): boolean {
     a === b ||
     containsWords(b, a) ||
     containsWords(a, b) ||
+    // Its name twice (a flag's and the text's): "IndiaIndia".
+    a === b + b ||
     // A phone field's country picker shows "+91" or "IN" for "India".
     showsCountry(shown, picked)
   );

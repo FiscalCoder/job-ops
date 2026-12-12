@@ -14,7 +14,7 @@ import type { ApplyTargetsRepo } from "../store/apply-targets-repo.js";
 import type { FillPlansRepo } from "../store/fill-plans-repo.js";
 import type { TraceRecord } from "../store/trace-store.js";
 import { type AuthedRequest, sendJobOpsFailure } from "./auth.js";
-import { sendError, sendOk } from "./envelope.js";
+import { sendClaudeFailure, sendError, sendOk } from "./envelope.js";
 
 /** The apply kit for jobs without a filler, and Claude's answer to a pasted question. */
 
@@ -300,12 +300,7 @@ export function createKitRoutes(deps: KitRoutesDeps) {
           kind: "error",
           message: `Ask Claude failed: ${error instanceof Error ? error.message : String(error)}`,
         });
-        sendError(
-          res,
-          502,
-          "CLAUDE_FAILED",
-          "Claude couldn't be reached; try again",
-        );
+        sendClaudeFailure(res, error);
       }
     },
   );

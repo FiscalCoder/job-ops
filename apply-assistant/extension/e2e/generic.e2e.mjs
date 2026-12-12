@@ -32,6 +32,9 @@ const FORM = String.raw`<!doctype html><html><head><title>Acme Careers</title>
   <div class="field loc-container"><label id="loc-label">Current location</label>
     <div class="loc__single-value" id="loc-value"></div>
     <input id="loc" role="combobox" aria-autocomplete="list" aria-labelledby="loc-label"></div>
+  <div class="field"><label for="wa">WhatsApp number</label><input id="wa" type="text" name="phonetext-372" value="+91"></div>
+  <div class="field"><label id="cc">Calling code</label>
+    <div class="cc" role="combobox" aria-labelledby="cc" tabindex="0">GermanyGermany</div></div>
   <div class="field dd-field"><label id="np">Notice period</label>
     <div class="dd" role="combobox" aria-labelledby="np" tabindex="0">Select…</div>
     <ul class="menu" hidden><li class="item" data-v="Immediately">Immediately</li><li class="item" data-v="30 days">30 days</li><li class="item" data-v="60 days">60 days</li></ul></div>
@@ -68,6 +71,41 @@ loc.addEventListener("input", () => {
   }
   document.body.append(list);
 });
+// A phone box that isn't type=tel and always keeps its country code (sagaUX).
+$("#wa").addEventListener("input", () => {
+  if (!$("#wa").value.startsWith("+91")) $("#wa").value = "+91" + $("#wa").value;
+});
+// Calling codes as Recruitee lists them: only the rows in view are drawn, scrolled to the pick.
+const CODES = [...Array.from({ length: 60 }, (_, i) => "Aland " + i), "Germany", ...Array.from({ length: 20 }, (_, i) => "Ghana " + i), "India", ...Array.from({ length: 60 }, (_, i) => "Zed " + i)];
+$(".cc").addEventListener("click", () => {
+  if ($("#codes")) return;
+  const list = document.createElement("ul");
+  list.id = "codes";
+  list.setAttribute("role", "listbox");
+  list.style.cssText = "height:160px;width:240px;overflow:auto;overflow-anchor:none;padding:0";
+  const inner = document.createElement("div");
+  inner.style.cssText = "position:relative;height:" + CODES.length * 32 + "px";
+  list.append(inner);
+  let drawn = -1;
+  const draw = () => {
+    const first = Math.floor(list.scrollTop / 32);
+    if (first === drawn) return;
+    drawn = first;
+    inner.replaceChildren();
+    CODES.slice(first, first + 6).forEach((name, i) => {
+      const li = document.createElement("li");
+      li.setAttribute("role", "option");
+      li.textContent = name + name;
+      li.style.cssText = "position:absolute;height:24px;top:" + (first + i) * 32 + "px";
+      li.addEventListener("click", () => { $(".cc").textContent = name + name; list.remove(); });
+      inner.append(li);
+    });
+  };
+  list.addEventListener("scroll", draw);
+  document.body.append(list);
+  list.scrollTop = 60 * 32;
+  draw();
+});
 // A custom dropdown whose items aren't marked as options: the extension can't read it.
 $(".dd").addEventListener("click", () => { $(".menu").hidden = false; });
 for (const item of document.querySelectorAll(".item"))
@@ -82,6 +120,8 @@ const VALUES = {
   Phone: "9876543210",
   Country: "India",
   "Current location": "Bengaluru",
+  "WhatsApp number": "9876543210",
+  "Calling code": "India",
   "Notice period": "30 days",
   // Not a date: the date input can't take it, so "Claude's" steps are asked (and refused).
   "Start date": "As soon as possible",
@@ -293,7 +333,7 @@ try {
     "the page read generically",
     page?.system === "generic" &&
       page.fields.map((f) => f.label).join("|") ===
-        "First name|Last name|Email address|Phone|Resume/CV|Country|Current location|Notice period|Start date|Years of experience|I agree to the privacy notice",
+        "First name|Last name|Email address|Phone|Resume/CV|Country|Current location|WhatsApp number|Calling code|Notice period|Start date|Years of experience|I agree to the privacy notice",
     page?.fields.map((f) => `${f.label}:${f.kind}`).join(", "),
   );
   const shown = await form.evaluate(() => ({
@@ -332,6 +372,20 @@ try {
         (a) => a.label === "Notice period" && a.html.includes('data-ac-target="1"'),
       ),
     `${shown.notice} · ${actAsks.map((a) => a.label).join(", ")}`,
+  );
+  const extras = await form.evaluate(() => ({
+    code: document.querySelector(".cc").textContent,
+    phone: document.querySelector("#wa").value,
+  }));
+  check(
+    "a list that draws only the rows in view is scrolled to your answer, without Claude",
+    extras.code === "IndiaIndia" && !actAsks.some((a) => a.label === "Calling code"),
+    extras.code,
+  );
+  check(
+    "a text phone box that keeps its country code counts as filled",
+    extras.phone === "+919876543210" && !actAsks.some((a) => a.label === "WhatsApp number"),
+    extras.phone,
   );
   const kept = recipes.get("notice period");
   check(

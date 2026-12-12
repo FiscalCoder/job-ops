@@ -2,6 +2,7 @@ import { ATS_NAMES } from "../ats.js";
 import type { ActAnswer, ActRequest } from "../claude/act.js";
 import type { QuestionAnswerer } from "../claude/answerer.js";
 import { claudeOff } from "../claude/off.js";
+import { claudeFailureReason } from "../claude/subscription.js";
 import type { ClaudeAnswer } from "../claude/questions.js";
 import {
   isAnswerable,
@@ -164,7 +165,7 @@ export function createPlans(deps: PlansDeps) {
       );
       return {
         claudeProblem:
-          "Claude couldn't be reached; answer it yourself or rebuild the plan later",
+          `${claudeFailureReason(error) ?? "Claude couldn't be reached"}; answer it yourself or rebuild the plan later`,
       };
     }
   }

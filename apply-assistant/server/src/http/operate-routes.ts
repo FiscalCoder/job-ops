@@ -13,7 +13,7 @@ import { traceUsage } from "../claude/usage-trace.js";
 import { currentUser } from "../store/owner.js";
 import type { TraceRecord } from "../store/trace-store.js";
 import type { AuthedRequest } from "./auth.js";
-import { sendError, sendOk } from "./envelope.js";
+import { sendClaudeFailure, sendError, sendOk } from "./envelope.js";
 
 /**
  * "Let Claude do it" for one field: the extension starts a session with a screenshot and the
@@ -82,7 +82,7 @@ export function createOperateRoutes(deps: {
         sendError(res, 409, "OPERATE_LIMIT", error.message);
         return;
       }
-      sendError(res, 502, "CLAUDE_FAILED", "Claude couldn't be reached; try again");
+      sendClaudeFailure(res, error);
     }
   };
 

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -12,6 +13,8 @@ import type {
 } from "../jobops/client.js";
 import { createPlans } from "../plan/plans-service.js";
 import { createAnswerBankRepo } from "../store/answer-bank-repo.js";
+import { createAttemptsRepo } from "../store/attempts-repo.js";
+import { createSiteAccountsRepo } from "../store/site-accounts-repo.js";
 import { createApplyTargetsRepo } from "../store/apply-targets-repo.js";
 import { createAtsBoardsRepo } from "../store/ats-boards-repo.js";
 import { createCapturedLinksRepo } from "../store/captured-links-repo.js";
@@ -63,6 +66,7 @@ import {
   securityHeaders,
 } from "./security.js";
 import { createTraceRoutes } from "./trace-routes.js";
+import { createUnattendedRoutes } from "./unattended-routes.js";
 import { createUsageRoutes } from "./usage-routes.js";
 import { createSpendService } from "../usage/spend-service.js";
 
@@ -73,6 +77,8 @@ export interface AppDeps {
   readonly jobOps: JobOpsApi;
   readonly db: DatabaseSync;
   readonly authCacheSeconds: number;
+  /** Seals the passwords of accounts made on application sites; tests leave it out. */
+  readonly accountKey?: Buffer;
   /**
    * Claude for unrecognised questions: each user's own key, or for Job Ops' admin the server's
    * (`messages`, null without one). Absent: no Claude at all.
@@ -106,6 +112,7 @@ export function createApp({
   jobOps,
   db,
   authCacheSeconds,
+  accountKey = randomBytes(32),
   claude,
   log,
   trace = createTraceStore({
@@ -295,6 +302,15 @@ export function createApp({
   app.use(
     requireUser,
     createNavigateRoutes({ navigator, answerer, jobOps, targets, trace: record }),
+  );
+  app.use(
+    requireUser,
+    createUnattendedRoutes({
+      jobOps,
+      accounts: createSiteAccountsRepo(db, accountKey),
+      attempts: createAttemptsRepo(db),
+      trace: record,
+    }),
   );
   const runs = createRunsRepo(db);
   const spend = createSpendService({ runs, trace, settings: userSettings });

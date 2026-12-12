@@ -245,6 +245,17 @@ export interface KitAnswer {
   readonly how: string;
 }
 
+/** What became of a job unattended autopilot worked on ("sending": saved before Submit). */
+export type AttemptStatus = "sending" | "submitted" | "unconfirmed" | "held";
+
+export interface Attempt {
+  readonly jobId: string;
+  readonly runId: string;
+  readonly status: AttemptStatus;
+  readonly reason: string;
+  readonly updatedAt: string;
+}
+
 export class ApplyClient implements TraceApi {
   constructor(
     readonly baseUrl: string,
@@ -474,6 +485,44 @@ export class ApplyClient implements TraceApi {
     return this.request(
       `/trace/jobs/${encodeURIComponent(jobId)}/cost?since=${encodeURIComponent(since)}`,
     );
+  }
+
+  /** Unattended: saved per job; refused (409) when another run may have sent it already. */
+  attempt(
+    jobId: string,
+    attempt: { runId: string; status: AttemptStatus; reason: string },
+  ): Promise<unknown> {
+    return this.request(`/jobs/${encodeURIComponent(jobId)}/attempt`, attempt);
+  }
+
+  attempts(): Promise<Attempt[]> {
+    return this.request("/attempts");
+  }
+
+  /** Your account on an application site, made the first time one is needed. */
+  siteAccount(
+    jobId: string,
+    host: string,
+  ): Promise<{ host: string; email: string; password: string; ready: boolean }> {
+    return this.request(`/jobs/${encodeURIComponent(jobId)}/account`, { host });
+  }
+
+  siteAccountReady(jobId: string, host: string): Promise<unknown> {
+    return this.request(`/jobs/${encodeURIComponent(jobId)}/account/ready`, {
+      host,
+    });
+  }
+
+  /** The code or link the site emailed you since then (read from your Gmail). */
+  verification(
+    jobId: string,
+    host: string,
+    since: string,
+  ): Promise<{ code: string | null; link: string | null }> {
+    return this.request(`/jobs/${encodeURIComponent(jobId)}/verification`, {
+      host,
+      since,
+    });
   }
 
   /** A posting you agreed is closed (or its link broken): expired in Job Ops. */

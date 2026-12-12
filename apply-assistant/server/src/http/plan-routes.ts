@@ -6,7 +6,7 @@ import { JobOpsError } from "../jobops/client.js";
 import { NotPlannableError, type PlansService } from "../plan/plans-service.js";
 import { workdayPageSchema } from "../plan/workday-schema.js";
 import { type AuthedRequest, sendJobOpsFailure } from "./auth.js";
-import { sendError, sendOk } from "./envelope.js";
+import { sendClaudeFailure, sendError, sendOk } from "./envelope.js";
 
 /** The form's trimmed HTML (the extension cuts it to this size). */
 const snapshotBody = z.string().min(1).max(MAX_SNAPSHOT);
@@ -134,12 +134,7 @@ export function createPlanRoutes(plans: PlansService) {
           sendJobOpsFailure(res, error);
           return;
         }
-        sendError(
-          res,
-          502,
-          "CLAUDE_FAILED",
-          "Claude couldn't be reached; try again",
-        );
+        sendClaudeFailure(res, error);
       }
     },
   );
@@ -176,12 +171,7 @@ export function createPlanRoutes(plans: PlansService) {
           sendJobOpsFailure(res, error);
           return;
         }
-        sendError(
-          res,
-          502,
-          "CLAUDE_FAILED",
-          "Claude couldn't be reached; try again",
-        );
+        sendClaudeFailure(res, error);
       }
     },
   );
@@ -224,12 +214,7 @@ export function createPlanRoutes(plans: PlansService) {
           sendJobOpsFailure(res, error);
           return;
         }
-        sendError(
-          res,
-          502,
-          "CLAUDE_FAILED",
-          "Claude couldn't be reached; try again",
-        );
+        sendClaudeFailure(res, error);
       }
     },
   );
