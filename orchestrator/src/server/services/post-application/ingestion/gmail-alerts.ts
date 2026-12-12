@@ -14,6 +14,7 @@ import {
   readPrivateSetting,
   writePrivateSetting,
 } from "@server/services/automation/automation-settings";
+import { callJsonWithFallback } from "@server/services/llm/fallback";
 import type { JsonSchemaDefinition } from "@server/services/llm/types";
 import {
   createConfiguredLlmService,
@@ -318,7 +319,7 @@ async function askModel(
   emails: readonly AlertEmail[],
 ): Promise<EmailVerdict[]> {
   const llm = await createConfiguredLlmService();
-  const result = await llm.callJson<{ alerts: EmailVerdict[] }>({
+  const result = await callJsonWithFallback<{ alerts: EmailVerdict[] }>(llm, {
     model: await resolveLlmModel(),
     messages: [{ role: "user", content: buildPrompt(emails) }],
     jsonSchema: VERDICT_SCHEMA,
@@ -333,7 +334,7 @@ async function askModel(
   );
 }
 
-async function gmailAccessToken(accountKey: string): Promise<string> {
+export async function gmailAccessToken(accountKey: string): Promise<string> {
   const integration = await getPostApplicationIntegration("gmail", accountKey);
   const creds = integration?.credentials ?? null;
   const refreshToken =
