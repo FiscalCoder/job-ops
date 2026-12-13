@@ -143,6 +143,20 @@ export function toMessage(model: string, reply: SubscriptionReply, wrapped: bool
   } as unknown as Anthropic.Message;
 }
 
+/** The user's ChatGPT login (or API fallback) alone, for when Claude's daily share is used up. */
+export function withoutClaude(
+  call: (token: string, body: CallBody) => Promise<SubscriptionReply>,
+): MessagesApi {
+  return {
+    async create(params) {
+      const token = currentUserToken();
+      if (!token) throw new Unsupported("a call without a signed-in user");
+      const { body, wrapped } = toSubscriptionCall(params);
+      return toMessage(params.model, await call(token, { ...body, skipClaude: true }), wrapped);
+    },
+  };
+}
+
 export function subscriptionFirst(deps: {
   readonly call: (token: string, body: CallBody) => Promise<SubscriptionReply>;
   /** The API key route (the user's own or the admin's); also used when the subscription fails. */

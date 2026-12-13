@@ -36,7 +36,7 @@ import { createClaudeAccess } from "../claude/access.js";
 import { aiJobContext } from "../claude/ai-context.js";
 import { dailyTokenCap } from "../claude/daily-cap.js";
 import { loggedMessages } from "../claude/logged-messages.js";
-import { subscriptionFirst } from "../claude/subscription.js";
+import { subscriptionFirst, withoutClaude } from "../claude/subscription.js";
 import { type AiCallStore, createAiCallStore } from "../store/ai-call-store.js";
 import { createAppliedCleanup } from "../store/applied-cleanup.js";
 import { createChoicePicksRepo } from "../store/choice-picks-repo.js";
@@ -210,6 +210,8 @@ export function createApp({
           routed,
           aiCalls.tokensUsedSince,
           claude?.dailyTokenLimit ?? 0,
+          undefined,
+          claude?.subscription ? withoutClaude(claude.subscription) : null,
         ),
         aiCalls,
       )

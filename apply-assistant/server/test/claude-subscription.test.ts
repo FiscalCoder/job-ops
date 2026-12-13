@@ -7,7 +7,7 @@ import { withAiPurpose } from "../src/claude/ai-context.js";
 import type { MessagesApi } from "../src/claude/answerer.js";
 import { ClaudeDailyLimitError, dailyTokenCap } from "../src/claude/daily-cap.js";
 import { usageOfMessage } from "../src/claude/pricing.js";
-import { claudeFailureMessage, subscriptionFirst } from "../src/claude/subscription.js";
+import { claudeFailureMessage, subscriptionFirst, withoutClaude } from "../src/claude/subscription.js";
 import { JobOpsError } from "../src/jobops/client.js";
 import { createAiCallStore } from "../src/store/ai-call-store.js";
 import { openStore } from "../src/store/db.js";
@@ -151,6 +151,23 @@ describe("dailyTokenCap", () => {
     await expect(capped.create(plain)).rejects.toBeInstanceOf(ClaudeDailyLimitError);
     expect(used).toHaveBeenCalledWith("2026-11-28T00:00:00.000Z");
     expect(api.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("past the limit, asks the ChatGPT login alone; says the limit when that fails too", async () => {
+    const api = fallback();
+    const call = vi
+      .fn()
+      .mockResolvedValueOnce({ provider: "fallback", text: '{"items":[]}', usage: null })
+      .mockRejectedValue(new JobOpsError(503, "SERVICE_UNAVAILABLE", "ChatGPT is 51% used"));
+    const capped = dailyTokenCap(api, () => 1000, 1000, undefined, withoutClaude(call));
+
+    const reply = await asUser(() => capped.create(mapParams));
+    expect(reply.model).toBe("subscription:fallback");
+    expect(call.mock.calls[0]?.[1]).toMatchObject({ skipClaude: true });
+    await expect(asUser(() => capped.create(mapParams))).rejects.toBeInstanceOf(
+      ClaudeDailyLimitError,
+    );
+    expect(api.create).not.toHaveBeenCalled();
   });
 
   it("counts the signed-in user's logged tokens since a time", () => {

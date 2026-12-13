@@ -172,6 +172,8 @@ export interface SubscriptionCallBody {
   readonly model: string;
   readonly purpose?: string;
   readonly effort?: "low" | "medium" | "high";
+  /** Today's Claude share is used up: only the ChatGPT login or API fallback may answer. */
+  readonly skipClaude?: boolean;
   readonly system?: string;
   readonly messages: readonly {
     readonly role: "user" | "assistant";

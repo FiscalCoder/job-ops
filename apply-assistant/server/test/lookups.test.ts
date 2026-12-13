@@ -561,7 +561,7 @@ describe("lookups", () => {
       ).plan.summary.needsYou;
       await put("/answer-bank/identity.first_name", { value: "Test" });
       const rebuilt = await call("/plans/rebuild", {});
-      expect(rebuilt.json.data).toEqual({ rebuilt: 1, failed: [] });
+      expect(rebuilt.json.data).toEqual({ rebuilt: 1, waiting: 0, failed: [] });
       const queueAfter = await call("/queue");
       // First name also covers "Preferred First Name", which falls back to it.
       expect(
@@ -632,6 +632,41 @@ describe("lookups", () => {
       expect(entry("question_18992930008")).toMatchObject({
         status: "needs-you",
         reason: "Claude: Meraki isn't on your resume",
+      });
+    });
+
+    it("never asks Claude again for the queued forms after a saved answer, only for the one opened", async () => {
+      const create = vi.fn<MessagesApi["create"]>().mockResolvedValue({
+        model: "claude-haiku-5-5",
+        stop_reason: "end_turn",
+        usage: { input_tokens: 1, output_tokens: 1 },
+        content: [{ type: "text", text: JSON.stringify({ answers: [] }) }],
+      } as unknown as Anthropic.Message);
+      const { call, put } = await start({ claude: create });
+      await matchDirect(call);
+      await call("/lookups/results", {
+        type: "schema",
+        jobId: "direct",
+        token: "acme",
+        postingId: "11",
+        payload: formFor11,
+      });
+      expect(create).toHaveBeenCalledTimes(1);
+      // Nothing saved since: Claude's earlier answers rebuild it.
+      expect((await call("/plans/rebuild", {})).json.data).toMatchObject({ rebuilt: 1, waiting: 0 });
+
+      await put("/answer-bank/identity.first_name", { value: "Test" });
+      expect((await call("/plans/rebuild", {})).json.data).toEqual({
+        rebuilt: 0,
+        waiting: 1,
+        failed: [],
+      });
+      expect(create).toHaveBeenCalledTimes(1);
+
+      const plan = await call("/plans/direct");
+      expect(create).toHaveBeenCalledTimes(2);
+      expect(plan.json.data.entries.find((e: any) => e.ref === "first_name")).toMatchObject({
+        value: "Test",
       });
     });
 

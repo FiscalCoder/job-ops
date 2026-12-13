@@ -99,8 +99,13 @@ export interface PlansDeps {
 
 export interface RebuildResult {
   readonly rebuilt: number;
+  /** Left as they were: they'd need a new Claude answer, asked for when the form is opened. */
+  readonly waiting: number;
   readonly failed: readonly { jobId: string; reason: string }[];
 }
+
+/** A rebuild that may not ask Claude met a question with no earlier answer. */
+class NeedsClaudeError extends Error {}
 
 /** Questions about a fact (education, employment): matched, never re-picked by fit. */
 const FACTUAL_FIELD =
@@ -127,6 +132,7 @@ export function createPlans(deps: PlansDeps) {
     schema: FormSchema,
     context: Parameters<QuestionAnswerer["answer"]>[1],
     learned: PlanInput["learned"],
+    savedOnly = false,
   ): Promise<{
     claude?: ReadonlyMap<string, ClaudeAnswer>;
     claudeProblem?: string;
@@ -150,6 +156,8 @@ export function createPlans(deps: PlansDeps) {
       return {
         claudeProblem: `No saved answer for this question yet. ${off}`,
       };
+    if (savedOnly && !answerer.hasAnswers?.(questions, context))
+      throw new NeedsClaudeError();
     try {
       return {
         claude: await answerer.answer(
@@ -216,6 +224,7 @@ export function createPlans(deps: PlansDeps) {
     job: Awaited<ReturnType<JobOpsApi["getJob"]>>,
     resume: ResumeFacts,
     bank: ReadonlyMap<string, string>,
+    savedOnly = false,
   ) {
     const learned: PlanInput["learned"] = (label) =>
       deps.learned?.get(normalizeQuestion(label, job.employer)) ?? null;
@@ -232,6 +241,7 @@ export function createPlans(deps: PlansDeps) {
         bank,
       },
       learned,
+      savedOnly,
     );
     const plan = buildPlan({
       schema,
@@ -249,6 +259,8 @@ export function createPlans(deps: PlansDeps) {
     jobId: string,
     baseResume: ResumeFacts,
     bank: ReadonlyMap<string, string>,
+    /** Only with Claude's earlier answers; throws NeedsClaudeError when a new one is needed. */
+    savedOnly = false,
   ): Promise<FillPlan> {
     const { target, stored } = formOf(jobId);
     const job = await jobOps.getJob(token, jobId);
@@ -260,10 +272,18 @@ export function createPlans(deps: PlansDeps) {
       job,
       resume,
       bank,
+      savedOnly,
     );
     // A saved answer none of the dropdown's choices words: Claude picks among them (remembered,
     // so rebuilding the plan on every view asks only once).
-    const plan = await withClosestChoices(jobId, schema, planned, job, resume);
+    const plan = await withClosestChoices(
+      jobId,
+      schema,
+      planned,
+      job,
+      resume,
+      savedOnly,
+    );
     const previous = plans.get(jobId)?.plan;
     plans.save(jobId, plan);
     // Plans are rebuilt on every view and answer-bank save: trace only real changes.
@@ -430,7 +450,12 @@ export function createPlans(deps: PlansDeps) {
     jobId: string,
     job: Awaited<ReturnType<JobOpsApi["getJob"]>>,
     resume: ResumeFacts,
-    ask: { label: string; wanted: string; options: readonly string[] },
+    ask: {
+      label: string;
+      wanted: string;
+      options: readonly string[];
+      savedOnly?: boolean;
+    },
   ): Promise<TellAnswer> {
     const known = ask.wanted.trim() ? rememberedPick(ask.label, ask.wanted) : null;
     const listed = known
@@ -446,6 +471,7 @@ export function createPlans(deps: PlansDeps) {
       });
       return { value: listed, why: "picked before for this question and answer", model: "remembered" };
     }
+    if (ask.savedOnly) throw new NeedsClaudeError();
     const answer = await claude.tell(
       { ref: "choose", label: ask.label, type: "select", options: ask.options },
       closestInstruction(ask),
@@ -484,6 +510,7 @@ export function createPlans(deps: PlansDeps) {
     plan: FillPlan,
     job: Awaited<ReturnType<JobOpsApi["getJob"]>>,
     resume: ResumeFacts,
+    savedOnly = false,
   ): Promise<FillPlan> {
     const claude = answerer;
     if (!claude || claudeOff(claude)) return plan;
@@ -505,7 +532,11 @@ export function createPlans(deps: PlansDeps) {
           label: field.label,
           wanted,
           options: field.options.map((o) => o.label),
-        }).catch(() => null);
+          savedOnly,
+        }).catch((error: unknown) => {
+          if (error instanceof NeedsClaudeError) throw error;
+          return null;
+        });
         const option = field.options.find((o) => o.label === answer?.value);
         if (!option) return entry;
         return {
@@ -779,26 +810,41 @@ export function createPlans(deps: PlansDeps) {
       return buildWith(token, jobId, await loadResume(token), bankMap());
     },
 
-    /** Rebuilds every stored plan (after an answer-bank change); one resume fetch for all. */
+    /**
+     * Rebuilds every stored plan after a saved answer, from Claude's earlier answers only: asking
+     * again for every queued form used up a day's share. A form that needs a new one keeps its
+     * plan and gets it once, when it's opened (build).
+     */
     async rebuildAll(token: string): Promise<RebuildResult> {
       const jobIds = plans.jobIds();
-      if (jobIds.length === 0) return { rebuilt: 0, failed: [] };
+      if (jobIds.length === 0) return { rebuilt: 0, waiting: 0, failed: [] };
       const resume = await loadResume(token);
       const bank = bankMap();
+      let waiting = 0;
       const outcomes = await Promise.all(
         jobIds.map((jobId) =>
           // Each job's Claude calls are logged against it (this route has no job of its own).
-          withAiJob({ jobId }, () => buildWith(token, jobId, resume, bank)).then(
+          withAiJob({ jobId }, () => buildWith(token, jobId, resume, bank, true)).then(
             () => null,
-            (error: unknown) => ({
-              jobId,
-              reason: error instanceof Error ? error.message : String(error),
-            }),
+            (error: unknown) => {
+              if (error instanceof NeedsClaudeError) {
+                waiting += 1;
+                return null;
+              }
+              return {
+                jobId,
+                reason: error instanceof Error ? error.message : String(error),
+              };
+            },
           ),
         ),
       );
       const failed = outcomes.filter((o) => o !== null);
-      return { rebuilt: jobIds.length - failed.length, failed };
+      return {
+        rebuilt: jobIds.length - failed.length - waiting,
+        waiting,
+        failed,
+      };
     },
   };
 }

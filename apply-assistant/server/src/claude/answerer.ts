@@ -73,6 +73,8 @@ export interface QuestionAnswerer {
     context: QuestionContext,
     onUsage?: UsageListener,
   ): Promise<ReadonlyMap<string, ClaudeAnswer>>;
+  /** Whether `answer` would reply from earlier answers alone, without a Claude call. */
+  hasAnswers?(questions: readonly Question[], context: QuestionContext): boolean;
   /** "Tell agent": one field, answered your way. Throws when the proposal doesn't fit. */
   tell(
     question: Question,
@@ -267,6 +269,17 @@ export function createClaudeAnswerer(
       if (message.stop_reason === "refusal")
         throw new TellRejectedError("Claude declined to answer this");
       return checkTellReply(question, replyText(message), model);
+    },
+
+    hasAnswers(questions, context) {
+      return questions.every((q) => {
+        const mapped = cache.get(cacheKey("map", mapModel, q, context)) as Cached | null;
+        return (
+          mapped !== null &&
+          (mapped.kind !== "write" ||
+            cache.get(cacheKey("draft", draftModel, q, context)) !== null)
+        );
+      });
     },
 
     async answer(questions, context, onUsage = () => {}) {
