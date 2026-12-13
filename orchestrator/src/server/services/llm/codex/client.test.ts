@@ -22,6 +22,10 @@ const { scopeState } = vi.hoisted(() => ({
   scopeState: { key: "user-a" },
 }));
 
+vi.mock("@server/repositories/settings", () => ({
+  getSetting: async () => null,
+}));
+
 vi.mock("../subscription-auth/scope", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../subscription-auth/scope")>();

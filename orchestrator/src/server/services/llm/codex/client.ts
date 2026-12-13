@@ -16,6 +16,7 @@ import {
 import { truncate } from "../utils/string";
 import { codexErrorFromCli } from "./errors";
 import { createScopedSessionPool } from "./session-pool";
+import { assertWithinUsageCap } from "./usage-cap";
 
 const DEFAULT_STARTUP_TIMEOUT_MS = 15_000;
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
@@ -798,6 +799,8 @@ export class CodexClient {
     return await withCodexSession({
       signal: options.signal,
       task: async (session) => {
+        // Fork: a shared ChatGPT account is only used up to the user's cap.
+        await assertWithinUsageCap(session, options.signal);
         const threadStart = (await session.request("thread/start", {
           model: options.model.trim() || null,
           ephemeral: true,

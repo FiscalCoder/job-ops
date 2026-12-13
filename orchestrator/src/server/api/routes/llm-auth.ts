@@ -24,7 +24,9 @@ import {
   startClaudeLogin,
   submitClaudeLoginCode,
 } from "@server/services/llm/subscription-auth/claude-login";
+import { decideClaudePace } from "@server/services/llm/subscription-auth/claude-pace";
 import { deleteClaudeToken } from "@server/services/llm/subscription-auth/claude-token-store";
+import { readClaudeUsage } from "@server/services/llm/subscription-auth/claude-usage";
 import { verifyClaudeToken } from "@server/services/llm/subscription-auth/claude-verify";
 import {
   type CliAuthScope,
@@ -153,6 +155,21 @@ llmAuthRouter.get(
   asyncRoute(async (_req: Request, res: Response) => {
     assertSubscriptionLoginsAvailable();
     ok(res, await getLlmAuthStatus(getCliAuthScope()));
+  }),
+);
+
+/** Live Claude plan usage and whether unattended work may spend more of it now. */
+llmAuthRouter.get(
+  "/claude/pace",
+  asyncRoute(async (_req: Request, res: Response) => {
+    assertSubscriptionLoginsAvailable();
+    try {
+      const usage = await readClaudeUsage(getCliAuthScope());
+      ok(res, { usage, pace: decideClaudePace(usage) });
+    } catch (error) {
+      logRouteFailure("GET /api/llm-auth/claude/pace", error);
+      fail(res, serviceUnavailable("Claude's usage can't be read right now."));
+    }
   }),
 );
 

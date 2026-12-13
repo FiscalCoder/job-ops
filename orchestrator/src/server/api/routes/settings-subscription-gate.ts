@@ -23,6 +23,7 @@ const SUBSCRIPTION_SETTING_KEYS = new Set<keyof UpdateSettingsInput>([
   "llmPurposeOverrides",
   "claudeCliEffort",
   "subscriptionFallback",
+  "chatgptUsageCap",
 ]);
 
 function isSubscriptionProviderValue(value: unknown): boolean {

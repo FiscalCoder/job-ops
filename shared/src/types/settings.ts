@@ -257,6 +257,7 @@ export interface AppSettings {
   llmPurposeOverrides: Resolved<LlmPurposeOverrides>;
   claudeCliEffort: Resolved<"low" | "medium" | "high">;
   subscriptionFallback: Resolved<boolean>;
+  chatgptUsageCap: Resolved<number>;
   llmFallbackEnabled: Resolved<boolean>;
   llmFallbackProvider: Resolved<string>;
   llmFallbackModel: Resolved<string>;

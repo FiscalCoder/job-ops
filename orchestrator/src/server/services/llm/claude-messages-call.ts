@@ -16,17 +16,22 @@ export type ClaudeMessagesReply = {
 /**
  * Fork: one apply-assistant call on the caller's Claude login, then their ChatGPT
  * login and API fallback. A failure carries Claude's own reason when it was asked.
+ * `skipClaude`: the caller has used its Claude share, so only the rest may answer.
  */
 export async function callClaudeMessages(
   options: LlmRequestOptions<unknown>,
   purpose: string,
   client: ClaudeCliClient,
+  skipClaude = false,
 ): Promise<LlmResponse<ClaudeMessagesReply>> {
   let claudeReply: ClaudeMessagesReply | null = null;
   let claudeError: string | null = null;
   const claude: PrimaryService = {
     getProvider: () => "claude_cli",
     callJson: async <T>(call: LlmRequestOptions<T>) => {
+      if (skipClaude) {
+        return { success: false, error: "Claude was skipped for this call" };
+      }
       try {
         const { text, usage } = await client.callJson(call);
         recordLlmUsageSafely({

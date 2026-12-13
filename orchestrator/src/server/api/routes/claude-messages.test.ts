@@ -132,6 +132,18 @@ describe.sequential("POST /api/llm/claude-messages", () => {
     );
   });
 
+  it("goes straight to the ChatGPT login when told to skip Claude", async () => {
+    codexMock.mockResolvedValue({ text: '{"ok":"gpt"}', turnId: "t" });
+    const res = await post({
+      ...valid,
+      skipClaude: true,
+      messages: [{ role: "user", content: "Q?" }],
+    });
+
+    expect((await res.json()).data.text).toBe('{"ok":"gpt"}');
+    expect(callJsonMock).not.toHaveBeenCalled();
+  });
+
   it("says why Claude failed when nothing else could answer", async () => {
     callJsonMock.mockRejectedValue(
       Object.assign(new Error("You've hit your 5-hour limit"), { status: 429 }),

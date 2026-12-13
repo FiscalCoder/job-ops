@@ -45,6 +45,8 @@ const bodySchema = z.object({
     .regex(/^[\w-]*$/)
     .optional(),
   effort: z.enum(CLAUDE_CLI_EFFORT_VALUES).optional(),
+  /** The apply-assistant's daily Claude cap is reached: only the fallbacks may answer. */
+  skipClaude: z.boolean().optional(),
   system: z.string().max(MAX_TEXT).optional(),
   messages: z
     .array(
@@ -114,6 +116,7 @@ claudeMessagesRouter.post(
       },
       purpose,
       client,
+      body.skipClaude,
     );
     if (result.success) {
       ok(res, result.data);

@@ -36,6 +36,7 @@ describe("isNonAdminSubscriptionSettingsUpdate", () => {
     ],
     [{ claudeCliEffort: "low" }],
     [{ subscriptionFallback: false }],
+    [{ chatgptUsageCap: 50 }],
     [{ searchTerms: ["x"], llmProvider: "claude_cli" }],
     // Clearing a leftover API base URL when switching to a subscription.
     [{ llmProvider: "codex", llmBaseUrl: null, model: null }],

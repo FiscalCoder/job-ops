@@ -436,6 +436,14 @@ export const settingsRegistry = {
     parse: parseBitBoolOrNull,
     serialize: serializeBitBool,
   },
+  /** Stop using the ChatGPT login at this % of any of its windows; 100: no cap. */
+  chatgptUsageCap: {
+    kind: "typed" as const,
+    schema: z.number().int().min(1).max(100),
+    default: (): number => 100,
+    parse: parseIntOrNull,
+    serialize: serializeNullableNumber,
+  },
   llmFallbackEnabled: {
     kind: "typed" as const,
     schema: z.boolean(),

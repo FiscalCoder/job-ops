@@ -149,6 +149,7 @@ export const createAppSettings = (
   llmPurposeOverrides: { value: {}, default: {}, override: null },
   claudeCliEffort: { value: "medium", default: "medium", override: null },
   subscriptionFallback: { value: true, default: true, override: null },
+  chatgptUsageCap: { value: 100, default: 100, override: null },
   llmFallbackEnabled: { value: false, default: false, override: null },
   llmFallbackProvider: { value: "", default: "", override: null },
   llmFallbackModel: { value: "", default: "", override: null },
