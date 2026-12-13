@@ -150,14 +150,34 @@ export function sameWords(label: string, wanted: string): boolean {
   return a.size > 0 && a.size === b.size && [...a].every((w) => b.has(w));
 }
 
+/** What kind of school it is, not which one. */
+const SCHOOL_KIND = /\b(college|university|institute|institution|school|academy)\b/gi;
+/** Fewer distinctive words than this could be two different schools ("Loyola College"). */
+const MIN_SCHOOL_WORDS = 3;
+
+/**
+ * The same school under another kind: "Saint Example Mission University" for
+ * "… College". Only for a name of several words of its own, all the same in both.
+ */
+export function sameSchool(label: string, wanted: string): boolean {
+  const name = (text: string) => text.replace(SCHOOL_KIND, " ");
+  if (name(label) === label || name(wanted) === wanted) return false;
+  return wordSet(name(wanted)).size >= MIN_SCHOOL_WORDS && sameWords(name(label), name(wanted));
+}
+
 /**
  * Among every choice seen (across searches), the one that is your answer: as the list words
- * it (bestOption), else the same words in another order. Null when none is: Claude picks then.
+ * it (bestOption), else the same words in another order, else the same school called a
+ * university, not a college. Null when none is: Claude picks then.
  */
 export function bestFound(found: readonly string[], wanted: string): string | null {
   const index = bestOption(found, wanted);
   if (index !== null) return found[index] ?? null;
-  return found.find((label) => sameWords(label, wanted)) ?? null;
+  return (
+    found.find((label) => sameWords(label, wanted)) ??
+    found.find((label) => sameSchool(label, wanted)) ??
+    null
+  );
 }
 
 /** An answer's words worth searching a list for on their own ("Machine", "Learning"). */

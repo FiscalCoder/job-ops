@@ -7,6 +7,7 @@ import { traceUsage } from "../claude/usage-trace.js";
 import { type JobOpsApi, JobOpsError } from "../jobops/client.js";
 import { buildKit, type KitGroup } from "../kit/kit.js";
 import { checkResume, readPdf, summaryFlags } from "../kit/resume-check.js";
+import { EDUCATION_DATES_KEY, withEducationDates } from "../plan/education-dates.js";
 import { resumeFacts } from "../plan/resume-facts.js";
 import { tailoredFor } from "../plan/tailored-resume.js";
 import type { AnswerBankRepo } from "../store/answer-bank-repo.js";
@@ -115,9 +116,9 @@ export function createKitRoutes(deps: KitRoutesDeps) {
       ]);
       const target = targets.get(jobId);
       const posting = target?.status === "matched" ? target.postingUrl : null;
-      const base = resumeFacts(design);
-      const resume = tailoredFor(base, job);
       const bank = bankMap();
+      const base = withEducationDates(resumeFacts(design), bank.get(EDUCATION_DATES_KEY));
+      const resume = tailoredFor(base, job);
       const resumeCheck: KitGroup | null = pdf
         ? checkResume(pdf, resume, bank.get("identity.first_name") ?? null)
         : null;
@@ -263,7 +264,10 @@ export function createKitRoutes(deps: KitRoutesDeps) {
               employer: job.employer,
               description: job.jobDescription,
             },
-            resume: tailoredFor(resumeFacts(design), job),
+            resume: tailoredFor(
+              withEducationDates(resumeFacts(design), bank.get(EDUCATION_DATES_KEY)),
+              job,
+            ),
             bank,
           },
           traceUsage(trace, jobId),

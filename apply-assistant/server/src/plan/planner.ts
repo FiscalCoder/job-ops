@@ -508,6 +508,13 @@ function resolveHistory(
   }
   const degree = resume.education[rule.index];
   if (!degree) return "skip";
+  const split = /^(start|end)(Month|Day|Year)$/.exec(rule.part);
+  if (split) {
+    const start = split[1] === "start";
+    const year = start ? degree.startYear : degree.endYear;
+    const point = (start ? degree.start : degree.end) ?? (year ? { year, month: null } : null);
+    return datePart(point, rule.part, source) ?? answer(null);
+  }
   switch (rule.part) {
     // A search on some sites ("school"), a text box on others (Walmart's "schoolName").
     case "school":
@@ -541,6 +548,10 @@ function resolveHistory(
       return degree.endYear && degree.endYear > new Date().getFullYear()
         ? { value: "No", source }
         : { value: "Yes", source };
+    case "startDate":
+      return answer(monthYear(degree.start ?? null));
+    case "endDate":
+      return answer(monthYear(degree.end ?? null));
     case "firstYearAttended":
       return answer(degree.startYear ? String(degree.startYear) : null);
     case "lastYearAttended":
@@ -905,8 +916,14 @@ function fitToField(field: FormField, resolved: Resolved): Typed {
     status: "fill",
     value: Array.isArray(value) ? value.join(", ") : value,
     optionValues: null,
+    // A school list that reads as a text box: "Other" is tried when yours isn't listed.
+    ...(SCHOOL_SOURCE.test(resolved.source) && resolved.alternatives?.length
+      ? { alternatives: resolved.alternatives }
+      : {}),
   };
 }
+
+const SCHOOL_SOURCE = /^resume:education\.(\d+\.)?school$/;
 
 /** A question asked for a yes or a no ("Are you …?", "Have you …?"), in its first sentence. */
 const YES_NO_QUESTION =

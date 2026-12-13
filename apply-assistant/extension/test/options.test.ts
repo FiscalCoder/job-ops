@@ -55,3 +55,21 @@ describe("bestFound", () => {
     expect(bestFound([], "Computer Science")).toBeNull();
   });
 });
+
+describe("a school listed under another kind", () => {
+  const listed = ["Academy College", "Saint Example Mission University", "Mission College"];
+
+  it("is found when every distinctive word of its name is the same", () => {
+    expect(bestFound(listed, "Saint Example Mission College")).toBe(
+      "Saint Example Mission University",
+    );
+  });
+
+  it("is never a different school that shares a word or two, or another kind of institute", () => {
+    expect(bestFound(["Loyola University"], "Loyola College")).toBeNull();
+    expect(bestFound(["St. Xavier's University"], "Xavier College")).toBeNull();
+    expect(
+      bestFound(["Indian Institute of Technology"], "Indian Institute of Information Technology"),
+    ).toBeNull();
+  });
+});

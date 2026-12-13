@@ -272,6 +272,8 @@ function answersYesNo(rule: FieldRule): boolean {
   }
 }
 
+/** Greenhouse's education dates, when its form shows them ("start-year--0"). */
+const STUDY_DATE_REF = /^#?(start|end)-(year|month)--(\d+)$/;
 const HISTORY_NAME = /^history\.(experience|education)\.(\d+)\.(\w+)$/;
 /** "Address Line 2", "Address 3": its own line, never a copy of line 1. */
 const LATER_ADDRESS_LINE = /^(street )?address( line)? ?([2-9])\s*\*?$/;
@@ -289,6 +291,14 @@ function ruleFor(field: FormField): FieldRule {
       section: history[1] as "experience" | "education",
       index: Number(history[2]),
       part: history[3] ?? "",
+    };
+  const studied = STUDY_DATE_REF.exec(field.ref);
+  if (studied)
+    return {
+      kind: "history",
+      section: "education",
+      index: Number(studied[3]),
+      part: `${studied[1]}${studied[2] === "year" ? "Year" : "Month"}`,
     };
   const byRef = BY_REF[field.canonical ?? field.ref];
   if (byRef) return byRef;

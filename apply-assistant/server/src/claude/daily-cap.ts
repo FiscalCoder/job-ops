@@ -1,3 +1,4 @@
+import { currentAiContext } from "./ai-context.js";
 import type { MessagesApi } from "./answerer.js";
 
 /**
@@ -13,6 +14,37 @@ export class ClaudeDailyLimitError extends Error {
     );
     this.name = "ClaudeDailyLimitError";
   }
+}
+
+/** One application's Claude tokens over a day: a normal long form uses 30,000 to 130,000. */
+export const JOB_TOKEN_BUDGET = 250_000;
+const JOB_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** "budget" in the message is what stops the extension from asking Claude again in this run. */
+export class ClaudeJobBudgetError extends Error {
+  constructor() {
+    super(
+      `Claude has used this application's budget (${JOB_TOKEN_BUDGET.toLocaleString("en-US")} tokens in 24 hours)`,
+    );
+    this.name = "ClaudeJobBudgetError";
+  }
+}
+
+/** Stops one stuck application from using up Claude for the others. */
+export function jobTokenCap(
+  inner: MessagesApi,
+  usedByJobSince: (jobId: string, iso: string) => number,
+  now: () => Date = () => new Date(),
+): MessagesApi {
+  return {
+    async create(params) {
+      const { jobId } = currentAiContext();
+      const since = new Date(now().getTime() - JOB_WINDOW_MS).toISOString();
+      if (jobId && usedByJobSince(jobId, since) >= JOB_TOKEN_BUDGET)
+        throw new ClaudeJobBudgetError();
+      return inner.create(params);
+    },
+  };
 }
 
 export function dailyTokenCap(

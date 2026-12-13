@@ -9,7 +9,8 @@ import { currentUserToken } from "../store/owner.js";
 import { ClaudeKeyMissingError } from "./access.js";
 import { currentAiContext } from "./ai-context.js";
 import type { MessagesApi } from "./answerer.js";
-import { ClaudeDailyLimitError } from "./daily-cap.js";
+import { ClaudeDailyLimitError, ClaudeJobBudgetError } from "./daily-cap.js";
+import { describedTools, plainMessages, toolBlocks, toolsPrompt, toolsSchema } from "./tools-as-json.js";
 
 /**
  * Claude through the signed-in user's own Claude subscription (Job Ops runs the Claude CLI,
@@ -65,6 +66,7 @@ export function claudeFailureReason(error: unknown): string | null {
   if (
     error instanceof ClaudeUnavailableError ||
     error instanceof ClaudeDailyLimitError ||
+    error instanceof ClaudeJobBudgetError ||
     error instanceof ClaudeKeyMissingError
   )
     return error.message;
@@ -92,18 +94,22 @@ function contentOf(content: Anthropic.MessageParam["content"]): string | Content
   });
 }
 
-/** The CLI call for these params; throws Unsupported for what it can't do (tools, documents). */
+/** What reads the CLI's reply: plain JSON, text wrapped in JSON, or calls to its tools. */
+type Reading = "json" | "text" | { readonly tools: NonNullable<ReturnType<typeof describedTools>> };
+
+/** The CLI call for these params; throws Unsupported for what it can't do (documents). */
 export function toSubscriptionCall(
   params: Anthropic.MessageCreateParamsNonStreaming,
-): { body: CallBody; wrapped: boolean } {
-  if (params.tools?.length) throw new Unsupported("tools");
+): { body: CallBody; reading: Reading } {
+  const tools = params.tools?.length ? describedTools(params.tools) : undefined;
+  if (tools === null) throw new Unsupported("these tools");
   const config = (params as { output_config?: { effort?: string; format?: { type?: string; schema?: unknown } } })
     .output_config;
   const schema =
     config?.format?.type === "json_schema" && config.format.schema
       ? (config.format.schema as Record<string, unknown>)
       : null;
-  const system = systemText(params.system);
+  const system = [systemText(params.system), tools && toolsPrompt(tools)].filter(Boolean).join("\n\n");
   const effort = config?.effort && EFFORTS.has(config.effort) ? config.effort : undefined;
   return {
     body: {
@@ -111,28 +117,33 @@ export function toSubscriptionCall(
       purpose: currentAiContext().purpose,
       ...(effort ? { effort: effort as CallBody["effort"] } : {}),
       ...(system ? { system } : {}),
-      messages: params.messages.map((m) => {
+      messages: (tools ? plainMessages(params.messages) : params.messages).map((m) => {
         if (m.role !== "user" && m.role !== "assistant") throw new Unsupported(`a ${m.role} turn`);
         return { role: m.role, content: contentOf(m.content) };
       }),
-      schema: schema ?? TEXT_SCHEMA,
+      schema: tools ? toolsSchema(tools) : (schema ?? TEXT_SCHEMA),
     },
-    wrapped: !schema,
+    reading: tools ? { tools } : schema ? "json" : "text",
   };
 }
 
 /** The CLI's reply as a Message the callers already read. */
-export function toMessage(model: string, reply: SubscriptionReply, wrapped: boolean): Anthropic.Message {
-  const text = wrapped ? String((JSON.parse(reply.text) as { text?: unknown }).text ?? "") : reply.text;
+export function toMessage(model: string, reply: SubscriptionReply, reading: Reading): Anthropic.Message {
+  const text =
+    reading === "text" ? String((JSON.parse(reply.text) as { text?: unknown }).text ?? "") : reply.text;
   if (!text.trim()) throw new Error("The reply was empty");
+  const content =
+    typeof reading === "object"
+      ? toolBlocks(text, reading.tools)
+      : [{ type: "text", text, citations: null }];
   const usage = reply.usage ?? {};
   return {
     id: `sub_${randomUUID()}`,
     type: "message",
     role: "assistant",
     model: `${SUBSCRIPTION_MODEL_PREFIX}${reply.provider === "fallback" ? "fallback" : model}`,
-    content: [{ type: "text", text, citations: null }],
-    stop_reason: "end_turn",
+    content,
+    stop_reason: content.some((b) => b.type === "tool_use") ? "tool_use" : "end_turn",
     stop_sequence: null,
     usage: {
       input_tokens: usage.input_tokens ?? 0,
@@ -151,8 +162,8 @@ export function withoutClaude(
     async create(params) {
       const token = currentUserToken();
       if (!token) throw new Unsupported("a call without a signed-in user");
-      const { body, wrapped } = toSubscriptionCall(params);
-      return toMessage(params.model, await call(token, { ...body, skipClaude: true }), wrapped);
+      const { body, reading } = toSubscriptionCall(params);
+      return toMessage(params.model, await call(token, { ...body, skipClaude: true }), reading);
     },
   };
 }
@@ -177,7 +188,7 @@ export function subscriptionFirst(deps: {
         throw error;
       }
       try {
-        return toMessage(params.model, await deps.call(token, call.body), call.wrapped);
+        return toMessage(params.model, await deps.call(token, call.body), call.reading);
       } catch (error) {
         const status = (error as { status?: unknown }).status;
         log(`[claude] subscription call failed (${String(status ?? "")} ${error instanceof Error ? error.message : String(error)}); using the API key`);

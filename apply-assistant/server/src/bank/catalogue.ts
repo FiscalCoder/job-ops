@@ -242,6 +242,17 @@ export const BANK_KEYS: readonly BankKeyDef[] = [
     { hint: "For compliance questions about political or public office." },
   ),
   def(
+    "education.dates",
+    "When you studied at each school",
+    "History",
+    "text",
+    "Example State University | 2015-04-01 | 2019-04-01",
+    {
+      hint: "One school per line: School | Start | End, as your resume names the school. Forms that ask for education dates get these.",
+      multiline: true,
+    },
+  ),
+  def(
     "history.employer_addresses",
     "Your employers' office addresses",
     "History",

@@ -81,13 +81,19 @@ function experiencePart(label: string): string {
 /** What a field in an education block asks, by its label. */
 function educationPart(label: string): string {
   if (/other/i.test(label)) return "other";
+  // "Start date year", "Graduation year", "School end date" ask when, not where or whether.
+  if (/\b(year|month|date)\b/i.test(label)) {
+    const date = dateRole(label, "start", "end");
+    if (date) return date;
+    if (/graduat|complet|pass(ed|ing)/i.test(label))
+      return dateRole(`end ${label}`, "start", "end") ?? "other";
+  }
   if (/school|institut|universit|college/i.test(label)) return "school";
   if (/major|field of study|discipline|speciali[sz]|subject/i.test(label))
     return "fieldOfStudy";
   if (/degree|qualification/i.test(label)) return "degree";
   if (/graduat/i.test(label)) return "graduated";
-  const date = dateRole(label, "firstYear", "lastYear");
-  return date?.endsWith("Year") ? date : "other";
+  return "other";
 }
 
 interface Block {

@@ -307,6 +307,10 @@ export function openLabel(el: Element, own: string): string | null {
       )
     : null;
   if (owner && !(own && owner.closest(own))) return null;
+  // A search field's results name the field they're for.
+  const search = el.closest("[data-uxi-multiselect-id]")?.getAttribute("data-uxi-multiselect-id");
+  const box = search ? document.getElementById(search) : null;
+  if (box && own && !box.closest(own)) return null;
   return (el.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 
@@ -321,6 +325,19 @@ export function listStillOpen(button: Element): boolean {
       (o) => o.offsetParent !== null,
     )
   );
+}
+
+/**
+ * Search fields whose results are still open (Workday says "Expanded" for them), as the inputs'
+ * ids; runs inside the page.
+ */
+export function openSearchInputs(): string[] {
+  return [
+    ...document.querySelectorAll("[data-automation-id='multiSelectContainer'] input[aria-describedby]"),
+  ].flatMap((input) => {
+    const hint = document.getElementById(input.getAttribute("aria-describedby") ?? "");
+    return input.id && /^\s*expanded\s*$/i.test(hint?.textContent ?? "") ? [input.id] : [];
+  });
 }
 
 /** Picks the closest of a field's choices to your answer (Claude, on the server), or null. */
@@ -441,6 +458,7 @@ export class WorkdayDriver extends TrustedDriver {
    * a click on it, then Tab away. Nothing is done when every list closed.
    */
   private async closeLists(): Promise<void> {
+    await this.closeSearches();
     const opened = await this.frame
       .$$("button[aria-haspopup='listbox'][aria-expanded='true']")
       .catch(() => []);
@@ -469,6 +487,39 @@ export class WorkdayDriver extends TrustedDriver {
       await button.focus().catch(() => undefined);
       await this.page.keyboard.press("Tab");
       await sleep(POLL_MS);
+    }
+  }
+
+  /**
+   * A search field's results left open lie over the next field: Degree couldn't open
+   * under School's, and everything after it failed. Escape in its box, then a click on the
+   * page's own heading, then Tab; nothing is done when none is open.
+   */
+  private async closeSearches(): Promise<void> {
+    const open = async () => (await this.frame.evaluate(openSearchInputs).catch(() => []))[0];
+    const id = await open();
+    if (!id) return;
+    const input = await this.frame.$(`[id="${clean(id)}"]`);
+    const ways = [
+      async () => {
+        await input?.focus();
+        await this.page.keyboard.press("Escape");
+      },
+      async () => {
+        const heading = await this.frame.$(
+          "[data-automation-id='applyFlowPage'] :is(h2, h3, h4)",
+        );
+        await heading?.click();
+      },
+      async () => {
+        await input?.focus();
+        await this.page.keyboard.press("Tab");
+      },
+    ];
+    for (const close of ways) {
+      await close().catch(() => undefined);
+      await sleep(POLL_MS * 2);
+      if (!(await open())) return;
     }
   }
 
@@ -592,7 +643,7 @@ export class WorkdayDriver extends TrustedDriver {
     // among the list's own choices, or none when nothing there is your answer.
     if (!picked && this.chooser) {
       const choices = (await this.openChoices())?.labels.filter(
-        (l) => !PLACEHOLDER.test(l),
+        (l) => !NOT_A_CHOICE.test(l),
       );
       const choice = choices?.length
         ? await this.chooser(label, wanted, choices)
@@ -643,8 +694,27 @@ export class WorkdayDriver extends TrustedDriver {
       await sleep(POLL_MS * 2);
   }
 
-  /** Type, Enter, pick the best result; a category opens its own list, so pick again there. */
+  /** Searches and picks, and never leaves the results open over the next field. */
   private async search(
+    ref: string,
+    wanted: readonly string[],
+    label: string,
+  ): Promise<FillOutcome> {
+    try {
+      return await this.searchFor(ref, wanted, label);
+    } finally {
+      await this.closeSearches();
+    }
+  }
+
+  /** What a one-answer search field shows, when that is your answer (as the list words it). */
+  private async answered(ref: string, wanted: string): Promise<string | null> {
+    const shown = await this.readBackRef(ref);
+    return shown ? bestFound([shown], wanted) : null;
+  }
+
+  /** Type, Enter, pick the best result; a category opens its own list, so pick again there. */
+  private async searchFor(
     ref: string,
     wanted: readonly string[],
     label: string,
@@ -660,6 +730,8 @@ export class WorkdayDriver extends TrustedDriver {
         picked.push(item);
         continue;
       }
+      const already = wanted.length === 1 ? await this.answered(ref, item) : null;
+      if (already) return { ok: true, result: `already "${already}"` };
       const box = await input();
       if (!box) return { ok: false, reason: "Search box not found" };
       const tags = await this.chips(ref);
@@ -791,6 +863,7 @@ export class WorkdayDriver extends TrustedDriver {
     const chooser = this.chooser;
     if (!chooser) return null;
     const found = new Set<string>(this.lastResults);
+    const before = await this.readBackRef(ref);
     const searched = new Set<string>([wanted.toLowerCase()]);
     const collect = async (terms: readonly string[]) => {
       for (const term of terms) {
@@ -800,6 +873,11 @@ export class WorkdayDriver extends TrustedDriver {
         await this.page.keyboard.press("Escape");
         for (const l of open?.labels ?? [])
           if (!NOT_A_CHOICE.test(l)) found.add(l);
+        // A search with one result: Workday picked it by itself and showed no list. It's kept
+        // when it is your answer ("… University" for "… College"), else it's one more choice seen.
+        const kept = await this.readBackRef(ref);
+        if (kept && kept !== before) found.add(kept);
+        if (kept && bestFound([kept], wanted)) return;
       }
     };
     // Picked before for this question and answer (on any form): searched first, no Claude.
@@ -836,9 +914,21 @@ export class WorkdayDriver extends TrustedDriver {
         how = `Claude picked the closest to "${wanted}" of ${found.size} results`;
       }
     }
-    if (!choice) return null;
-    const picked = await this.searchAndPick(ref, input, choice, true);
+    if (choice && selectionMatches(await this.readBackRef(ref), choice))
+      return { picked: choice, how };
+    const picked = choice ? await this.searchAndPick(ref, input, choice, true) : null;
+    if (!picked) await this.dropPick(ref, before);
     return picked ? { picked, how } : null;
+  }
+
+  /** Takes off a pick Workday made by itself that isn't your answer: never left as if it were. */
+  private async dropPick(ref: string, before: string): Promise<void> {
+    if ((await this.readBackRef(ref)) === before) return;
+    const remove = await this.frame.$(
+      `:is(${boxOf(ref)}) [data-automation-id='selectedItem'] [data-automation-id='DELETE_charm']`,
+    );
+    await remove?.click().catch(() => undefined);
+    await sleep(POLL_MS * 2);
   }
 
   /**

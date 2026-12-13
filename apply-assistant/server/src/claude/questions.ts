@@ -135,7 +135,7 @@ export function resumeForPrompt(
       `Education:\n${resume.education
         .map(
           (e) =>
-            `- ${[e.degree, e.area].filter(Boolean).join(", ")} — ${e.school}${e.endYear ? ` (${e.endYear})` : ""}`,
+            `- ${[e.degree, e.area].filter(Boolean).join(", ")} — ${e.school}${e.endYear ? ` (${e.startYear ? `${e.startYear} to ` : ""}${e.endYear})` : ""}`,
         )
         .join("\n")}`,
     projects.length > 0 &&

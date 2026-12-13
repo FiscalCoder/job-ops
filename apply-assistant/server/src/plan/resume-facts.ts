@@ -40,6 +40,9 @@ export interface EducationFact {
   readonly area: string;
   readonly startYear: number | null;
   readonly endYear: number | null;
+  /** With their months, from your saved answers (education-dates.ts). */
+  readonly start?: YearMonth;
+  readonly end?: YearMonth;
 }
 
 export interface ResumeFacts {

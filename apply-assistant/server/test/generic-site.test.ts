@@ -8,6 +8,7 @@ import {
   JobOpsError,
   type JobOpsJob,
 } from "../src/jobops/client.js";
+import { withEducationDates } from "../src/plan/education-dates.js";
 import { parseGenericPage } from "../src/plan/generic-schema.js";
 import { buildPlan } from "../src/plan/planner.js";
 import { resumeFacts } from "../src/plan/resume-facts.js";
@@ -186,6 +187,62 @@ function jobBlock(id: string, n: number, shown: Partial<Record<string, string>> 
     at("description", "Description", "textarea"),
   ];
 }
+
+describe("education blocks with dates (Greenhouse)", () => {
+  const page: WorkdayPage = {
+    system: "generic",
+    step: "/jobs/1 · Engineer",
+    fields: [0, 1].flatMap((n) => {
+      const block = { id: `Education-${n}`, heading: "Education" };
+      return [
+        field(`#school--${n}`, "School", "text", { block }),
+        field(`#start-year--${n}`, "Start date year*", "text", { block, required: true }),
+        field(`#end-year--${n}`, "End date year*", "text", { block, required: true }),
+        field(`#start-month--${n}`, "Start date month", "text", { block }),
+        field(`#grad--${n}`, "Graduation date", "text", { block }),
+      ];
+    }),
+  };
+  const planWith = (saved?: string) => {
+    const resume = withEducationDates(resumeFacts(fakeDesignResume), saved);
+    const plan = buildPlan({ schema: parseGenericPage(page, "Engineer", resume), resume, bank });
+    return (ref: string) => plan.entries.find((e) => e.ref === ref);
+  };
+
+  it("fills the years from your saved dates, else from what the resume has", () => {
+    const of = planWith("Some Institute of Technology | 2015-04-01 | 2019-04-01");
+    expect(of("#start-year--0")).toMatchObject({ status: "fill", value: "2015" });
+    expect(of("#end-year--0")).toMatchObject({ status: "fill", value: "2019" });
+    expect(of("#start-month--0")?.value).toBe("April");
+    expect(of("#grad--0")?.value).toBe("04/2019");
+    // The other school has no saved line: its end year is on the resume, its start isn't.
+    expect(of("#end-year--1")?.value).toBe("2015");
+    expect(of("#start-year--1")?.status).toBe("needs-you");
+  });
+
+  it("without saved dates, a required start year is asked for, never silently left empty", () => {
+    const of = planWith();
+    expect(of("#end-year--0")?.value).toBe("2019");
+    expect(of("#start-year--0")?.status).toBe("needs-you");
+  });
+
+  it("the same boxes outside a block (Greenhouse's own filler did the school)", () => {
+    const resume = withEducationDates(
+      resumeFacts(fakeDesignResume),
+      "Some Institute of Technology | 2015 | 2019",
+    );
+    const alone = { ...page, fields: [field("#start-year--0", "Start date year*", "text")] };
+    const plan = buildPlan({ schema: parseGenericPage(alone, "Engineer", resume), resume, bank });
+    expect(plan.entries[0]).toMatchObject({ status: "fill", value: "2015" });
+  });
+
+  it("a school box that's really a search list gets \"Other\" to try, without Claude", () => {
+    expect(planWith()("#school--0")).toMatchObject({
+      value: "Some Institute of Technology",
+      alternatives: ["Other", "Others"],
+    });
+  });
+});
 
 describe("work history blocks on a company's page (iCIMS)", () => {
   const icims: WorkdayPage = {

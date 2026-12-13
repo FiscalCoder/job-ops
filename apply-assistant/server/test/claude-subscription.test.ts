@@ -3,9 +3,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it, vi } from "vitest";
-import { withAiPurpose } from "../src/claude/ai-context.js";
+import { withAiJob, withAiPurpose } from "../src/claude/ai-context.js";
 import type { MessagesApi } from "../src/claude/answerer.js";
-import { ClaudeDailyLimitError, dailyTokenCap } from "../src/claude/daily-cap.js";
+import {
+  ClaudeDailyLimitError,
+  dailyTokenCap,
+  JOB_TOKEN_BUDGET,
+  jobTokenCap,
+} from "../src/claude/daily-cap.js";
+import { OPERATE_TOOLS } from "../src/claude/operate.js";
 import { usageOfMessage } from "../src/claude/pricing.js";
 import { claudeFailureMessage, subscriptionFirst, withoutClaude } from "../src/claude/subscription.js";
 import { JobOpsError } from "../src/jobops/client.js";
@@ -84,13 +90,72 @@ describe("subscriptionFirst", () => {
     expect(reply.content).toEqual([{ type: "text", text: "A paragraph.", citations: null }]);
   });
 
-  it("uses the API key for tool calls, without a token, and when the subscription fails", async () => {
+  it("runs Claude's takeover of a field: its tool calls as JSON, only the newest screenshot sent", async () => {
+    const call = vi.fn().mockResolvedValue({
+      provider: "claude_cli",
+      text: JSON.stringify({
+        say: "Opening it",
+        calls: [
+          { name: "element", ref: "e2", action: "click" },
+          { name: "left_click", coordinate: [10, 20] },
+        ],
+      }),
+      usage: { input_tokens: 5 },
+    });
+    const api = fallback();
+    const shot = (data: string) => ({
+      type: "image" as const,
+      source: { type: "base64" as const, media_type: "image/jpeg" as const, data },
+    });
+    const reply = await asUser(() =>
+      subscriptionFirst({ call, fallback: api }).create({
+        model: "claude-sonnet-5-5",
+        max_tokens: 100,
+        system: "Set one field.",
+        tools: OPERATE_TOOLS,
+        messages: [
+          { role: "user", content: [{ type: "text", text: "Field: Degree" }, shot("OLD")] },
+          {
+            role: "assistant",
+            content: [{ type: "tool_use", id: "t1", name: "element", input: { ref: "e1", action: "click" } }],
+          },
+          {
+            role: "user",
+            content: [
+              {
+                type: "tool_result",
+                tool_use_id: "t1",
+                is_error: true,
+                content: [shot("NEW"), { type: "text", text: "No element e1" }],
+              },
+            ],
+          },
+        ],
+      } as Anthropic.MessageCreateParamsNonStreaming),
+    );
+    expect(api.create).not.toHaveBeenCalled();
+    const body = call.mock.calls[0]?.[1];
+    expect(body.system).toContain("- left_click:");
+    expect(body.schema.properties.calls.items.properties.name.enum).toContain("finish");
+    const sent = JSON.stringify(body.messages);
+    expect(sent).toContain("element failed: No element e1");
+    expect(sent).toContain("NEW");
+    expect(sent).not.toContain("OLD");
+    expect(reply.stop_reason).toBe("tool_use");
+    expect(reply.content).toMatchObject([
+      { type: "text", text: "Opening it" },
+      { type: "tool_use", name: "element", input: { ref: "e2", action: "click" } },
+      { type: "tool_use", name: "left_click", toolset_name: "computer", input: { coordinate: [10, 20] } },
+    ]);
+  });
+
+  it("uses the API key for tools it can't describe, without a token, and when the subscription fails", async () => {
     const call = vi.fn().mockRejectedValue(new JobOpsError(503, "SERVICE_UNAVAILABLE", "no login"));
     const api = fallback();
     const sub = subscriptionFirst({ call, fallback: api });
     const plain = { model: "m", max_tokens: 1, messages: [{ role: "user" as const, content: "hi" }] };
 
-    await asUser(() => sub.create({ ...plain, tools: [{ name: "click", input_schema: { type: "object" } }] }));
+    await asUser(() => sub.create({ ...plain, tools: [{ type: "bash_20250124", name: "bash" }] }));
     expect(call).not.toHaveBeenCalled();
     await asUser(() => sub.create(plain), "");
     expect(call).not.toHaveBeenCalled();
@@ -193,6 +258,17 @@ describe("dailyTokenCap", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("stops one application at its own budget, and no other", async () => {
+    const api = fallback();
+    const used = vi.fn((jobId: string) => (jobId === "stuck" ? JOB_TOKEN_BUDGET : 0));
+    const capped = jobTokenCap(api, used, () => new Date("2026-12-13T12:00:00Z"));
+    const plain = { model: "m", max_tokens: 1, messages: [{ role: "user" as const, content: "hi" }] };
+    await expect(withAiJob({ jobId: "stuck" }, () => capped.create(plain))).rejects.toThrow(/budget/);
+    expect(used).toHaveBeenCalledWith("stuck", "2026-12-12T12:00:00.000Z");
+    await expect(withAiJob({ jobId: "fine" }, () => capped.create(plain))).resolves.toBe(apiReply);
+    await expect(capped.create(plain)).resolves.toBe(apiReply);
   });
 
   it("is off at 0", () => {

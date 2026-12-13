@@ -550,6 +550,18 @@ describe("POST /plans/:jobId/choose", () => {
     );
     expect(prompt).not.toContain("fits me best");
 
+    // Your school: a university it belongs to or shares its name with will do.
+    reply = { answer: ["Example Mission University"], why: "Same name" };
+    const school = await choose({
+      label: "School or University",
+      wanted: "Example Mission College",
+      options: ["Academy College", "Example Mission University"],
+    });
+    expect(school.body.data.value).toBe("Example Mission University");
+    const asked = promptText(create.mock.calls.at(-1)?.[0].messages[0]?.content);
+    expect(asked).toContain("the listed university it belongs to");
+    expect(asked).toContain("Never pick an unrelated school");
+
     // Asked again (another form, another order): the earlier pick, with no Claude call.
     const calls = create.mock.calls.length;
     const again = await choose({ ...ask, options: ["Computer Science", "Information Systems"] });

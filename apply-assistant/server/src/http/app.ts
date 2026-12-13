@@ -34,7 +34,7 @@ import { createOperateRoutes } from "./operate-routes.js";
 import { createLearnedAnswersRepo } from "../store/learned-answers-repo.js";
 import { createClaudeAccess } from "../claude/access.js";
 import { aiJobContext } from "../claude/ai-context.js";
-import { dailyTokenCap } from "../claude/daily-cap.js";
+import { dailyTokenCap, jobTokenCap } from "../claude/daily-cap.js";
 import { loggedMessages } from "../claude/logged-messages.js";
 import { subscriptionFirst, withoutClaude } from "../claude/subscription.js";
 import { type AiCallStore, createAiCallStore } from "../store/ai-call-store.js";
@@ -206,12 +206,15 @@ export function createApp({
       : access?.messages;
   const messages = routed
     ? loggedMessages(
-        dailyTokenCap(
-          routed,
-          aiCalls.tokensUsedSince,
-          claude?.dailyTokenLimit ?? 0,
-          undefined,
-          claude?.subscription ? withoutClaude(claude.subscription) : null,
+        jobTokenCap(
+          dailyTokenCap(
+            routed,
+            aiCalls.tokensUsedSince,
+            claude?.dailyTokenLimit ?? 0,
+            undefined,
+            claude?.subscription ? withoutClaude(claude.subscription) : null,
+          ),
+          aiCalls.jobTokensUsedSince,
         ),
         aiCalls,
       )

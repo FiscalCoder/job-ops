@@ -43,6 +43,7 @@ import { type ChoicePicksRepo, normChoiceText } from "../store/choice-picks-repo
 import { withAiJob } from "../claude/ai-context.js";
 import { type ResumeFacts, resumeFacts } from "./resume-facts.js";
 import { parseFormSchema } from "./schemas.js";
+import { EDUCATION_DATES_KEY, withEducationDates } from "./education-dates.js";
 import { tailoredFor } from "./tailored-resume.js";
 import {
   entriesToAdd,
@@ -110,6 +111,9 @@ class NeedsClaudeError extends Error {}
 /** Questions about a fact (education, employment): matched, never re-picked by fit. */
 const FACTUAL_FIELD =
   /\b(school|college|universit|institut|degree|field of study|major|discipline|speciali[sz]ation|qualification|company|employer)/i;
+/** Your school itself: the closest listed one will do when yours isn't listed. */
+const SCHOOL_FIELD =
+  /^\s*(name of )?(the |your )?(school|college|university|institut(e|ion))( ?(name|or|\/|,|school|college|university|institut(e|ion)))*\s*\*?\s*$/i;
 /** What Claude replies when a fact has no matching choice (the field then waits for you). */
 const NO_MATCH = "NO MATCH";
 /** The planner's reason when a saved answer is none of a dropdown's choices. */
@@ -410,7 +414,10 @@ export function createPlans(deps: PlansDeps) {
   };
 
   const loadResume = async (token: string) =>
-    resumeFacts(await jobOps.getDesignResume(token));
+    withEducationDates(
+      resumeFacts(await jobOps.getDesignResume(token)),
+      bankMap().get(EDUCATION_DATES_KEY),
+    );
 
   /** Claude picks the closest of a field's choices to your answer (traced). */
   /**
@@ -419,6 +426,8 @@ export function createPlans(deps: PlansDeps) {
    * model) may be re-picked from your saved answers when the planned answer doesn't fit.
    */
   function closestInstruction(ask: { label: string; wanted: string }): string {
+    if (ask.wanted && SCHOOL_FIELD.test(ask.label))
+      return `My school is "${ask.wanted}", but the form doesn't list it by that name. Pick it if it's there under another name, else the listed university it belongs to, else the one sharing its distinctive name. When none is that, pick "Other" if there is one; otherwise reply with the value "${NO_MATCH}". Never pick an unrelated school.`;
     if (ask.wanted && FACTUAL_FIELD.test(ask.label))
       return `My answer is "${ask.wanted}", but the form doesn't list it. Pick the choice that means the same, or the broader field or category that contains it (e.g. "Computer Science" for "Artificial Intelligence and Machine Learning"). A school, college, university or company must be the same one. When no choice is that, pick "Other" if there is one; otherwise reply with the value "${NO_MATCH}". Never pick an unrelated choice, and never one based on a different part of my resume.`;
     return `${ask.wanted ? `My answer is "${ask.wanted}", but the form doesn't list it. Pick the choice that means the same or is closest to it. If my answer doesn't fit these choices at all (it may answer a different question), pick the choice that fits me best from my saved answers and resume.` : "I have no saved answer for this: pick the choice that fits me best from my saved answers and resume."} A school, college, university or company must be the same one: when it isn't listed, pick the "Other" choice if there is one, never a different institution.`;

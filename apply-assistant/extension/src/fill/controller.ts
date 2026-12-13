@@ -146,6 +146,9 @@ async function failStart(
   return new Error(message);
 }
 
+/** Claude itself couldn't be asked: asking again at once only fails again. */
+const CLAUDE_DOWN =
+  /API key was rejected|Claude couldn['’]t be reached|daily Claude limit|no Claude login/i;
 /** Claude's operate budget for the application is used up (the server's limit messages). */
 const BUDGET_SPENT = /budget|cost limit/i;
 /**
@@ -1810,6 +1813,7 @@ export class RunController {
     if (
       this.claudeSpent ||
       (this.escalated.get(step.seq) ?? 0) >= MAX_CLAUDE_TRIES ||
+      (this.escalated.has(step.seq) && CLAUDE_DOWN.test(why)) ||
       step.entry.type === "file" ||
       // A captcha is yours to solve: Claude never types one.
       YOURS_TO_TYPE.test(`${step.entry.label} ${step.entry.ref}`) ||

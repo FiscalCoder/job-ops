@@ -89,7 +89,29 @@ const date = (id, key, label) =>
   '<div data-automation-id="dateInputWrapper"><div data-automation-id="dateSectionMonth-display">MM</div><input role="spinbutton" style="width:0;height:0;padding:0;border:0" data-automation-id="dateSectionMonth-input">/' +
   '<div data-automation-id="dateSectionYear-display">YYYY</div><input role="spinbutton" style="width:0;height:0;padding:0;border:0" data-automation-id="dateSectionYear-input"></div></fieldset></div>';
 const search = (id, key, label) => field(id, key, label + '<abbr>*</abbr>',
-  '<div data-automation-id="multiSelectContainer"><ul role="listbox" data-automation-id="selectedItemList"></ul><input id="' + id + '--' + key + '" placeholder="Search"></div>');
+  '<div data-automation-id="multiSelectContainer"><ul role="listbox" data-automation-id="selectedItemList"></ul><input id="' + id + '--' + key + '" placeholder="Search" aria-describedby="' + id + '-' + key + '-hint"><div hidden id="' + id + '-' + key + '-hint"></div></div>');
+// School as seen live (2026-12-13): its results stay open over the fields below it (Escape doesn't close
+// them here), until a click outside them; a search with one result picks it and shows no list.
+const closeSchool = () => {
+  const list = document.querySelector("[data-school]");
+  if (!list) return;
+  document.getElementById(list.dataset.school).textContent = "";
+  list.remove();
+};
+document.addEventListener("mousedown", (e) => { if (!e.target.closest("[data-school]")) closeSchool(); });
+function searchSchool(input, found, pick) {
+  closeSchool();
+  if (found.length === 1) return pick(found[0]);
+  const list = openList(input, found.length ? found : ["No Items."], (label) => {
+    closeSchool();
+    if (label !== "No Items.") pick(label);
+  });
+  list.dataset.school = input.getAttribute("aria-describedby");
+  list.removeAttribute("data-popup");
+  list.style.minHeight = "400px";
+  list.style.width = "900px";
+  document.getElementById(list.dataset.school).textContent = "Expanded";
+}
 let nextId = 200;
 function addJob() {
   const n = $("#we-list").children.length + 1, id = "workExperience-" + nextId++;
@@ -108,7 +130,7 @@ function addDegree() {
 // What each search field finds (by the end of its id).
 const RESULTS = {
   source: ["LinkedIn", "LinkedIn Learning", "Indeed", "Referral"],
-  school: ["Some Institute of Technology", "Some School"],
+  school: ["Academy College", "Adams State College", "Saint Example Mission University"],
   fieldOfStudy: ["Accounting and Finance", "Computer Science", "Information Systems", "Machine Tool Technology", "Other"],
   skills: ["React", "React Native", "TypeScript", "Node.js", "Docker"],
 };
@@ -144,9 +166,10 @@ document.addEventListener("keydown", (e) => {
   const key = input.id.split("--").pop();
   if (key === "skills" && pendingTag) { clearTimeout(pendingTag); pendingTag = null; }
   const found = RESULTS[key].filter((r) => r.toLowerCase().includes(typed));
-  openList(input, found.length ? found : ["No Items."], (label) => {
+  const pick = (label) => {
     if (label === "No Items.") return;
     const add = () => {
+      if (key === "school") input.closest("[data-automation-id=multiSelectContainer]").querySelector("[data-automation-id=selectedItem]")?.remove();
       pendingTag = null;
       const pill = document.createElement("li");
       // As on Workday, a picked tag is an option of a listbox ("selectedItemList").
@@ -158,7 +181,9 @@ document.addEventListener("keydown", (e) => {
     input.value = "";
     if (key === "skills") pendingTag = setTimeout(add, TAG_MS);
     else add();
-  });
+  };
+  if (key === "school") return searchSchool(input, found, pick);
+  openList(input, found.length ? found : ["No Items."], pick);
 });
 const review = '<h2>Review</h2><p>Check your application.</p><button id="submit">Submit</button>';
 const STEPS = ["My Information", "My Experience", "Review"];
@@ -239,7 +264,8 @@ const JOBS = [
 // from everything found across both rounds.
 const DEGREES = [
   {
-    school: "Some Institute of Technology",
+    // As seen live: listed as "… University".
+    school: "Saint Example Mission College",
     fieldOfStudy: "Artificial Intelligence and Machine Learning",
     degree: "Bachelor's Degree",
   },
@@ -625,7 +651,7 @@ try {
   );
   check(
     "an education entry added and filled",
-    experience.school === "Some Institute of Technology" &&
+    experience.school === "Saint Example Mission University" &&
       experience.study === "Computer Science" &&
       experience.degree === "Bachelor's Degree",
     `${experience.school} / ${experience.study} / ${experience.degree}`,
