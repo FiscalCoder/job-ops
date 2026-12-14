@@ -8,6 +8,7 @@ import {
 import { waitForTabSettled } from "../fill/controller";
 import { keepDrawn } from "../fill/run-tab";
 import { labelKey, recipeHost } from "../fill/site-help";
+import { notOurs } from "../../../server/src/links";
 import type { ApplyClient } from "../lib/api";
 import { errorText, type TraceRecorder } from "../trace/recorder";
 import { isWorkdayApply } from "../track/job-match";
@@ -266,6 +267,8 @@ async function walk(
     const tab = await chrome.tabs.get(tabId).catch(() => null);
     const url = tab?.url ?? "";
     if (!tab) return { kind: "stuck", tabId, url, reason: "The tab was closed" };
+    if (notOurs(url))
+      return { kind: "stuck", tabId, url, reason: "It leads to LinkedIn or a job board: not opened automatically" };
     if (BROKEN.test(url) || BROKEN_TITLE.test(tab.title ?? ""))
       return {
         kind: "closed",

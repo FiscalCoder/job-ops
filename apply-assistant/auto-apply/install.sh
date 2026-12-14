@@ -16,7 +16,9 @@ if [ ! -f "$DIR/config" ]; then
   chmod 600 "$DIR/config"
 fi
 # The two apps next door are reached directly; the container's own rules let through nothing else.
-docker exec auto-apply-exit tailscale set --exit-node-allow-lan-access=true
+# Only when it isn't so yet: setting it can drop the connection for a moment.
+docker exec auto-apply-exit tailscale debug prefs | grep -q '"ExitNodeAllowLANAccess": true' \
+  || docker exec auto-apply-exit tailscale set --exit-node-allow-lan-access=true
 install -m 644 "$here"/auto-apply.{service,timer} /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now auto-apply.timer

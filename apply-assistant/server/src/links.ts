@@ -10,13 +10,12 @@ const NOT_OURS =
   /(^|\.)(linkedin|indeed|naukri|glassdoor|monster|foundit|shine|instahyre)\.(com|co\.in|in)$/i;
 
 function allowed(url: string | null | undefined): url is string {
-  if (!url) return false;
-  try {
-    const u = new URL(url);
-    return u.protocol === "https:" && !NOT_OURS.test(u.hostname);
-  } catch {
-    return false;
-  }
+  return Boolean(url && URL.canParse(url) && new URL(url).protocol === "https:" && !notOurs(url));
+}
+
+/** LinkedIn, Indeed and the like: also where a redirect or a button led. */
+export function notOurs(url: string): boolean {
+  return URL.canParse(url) && NOT_OURS.test(new URL(url).hostname);
 }
 
 /** Where the job is opened: its application link, else the job's page; never LinkedIn or Indeed. */

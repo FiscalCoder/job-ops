@@ -42,7 +42,7 @@ rm "$t/down-job-ops"; run; is "and told when it's back" 'grep -q "Working again"
 reset; touch "$t/unit-self-heal.timer"; run 2; is "a stopped timer is started" '[ "$(count "systemctl restart self-heal.timer")" = 1 ]'
 reset; touch "$t/round-died"; run 3; is "a self-heal round that died: you're told once" '[ "$(grep -c "Needs a look" "$t/sent")" = 1 ] && [ "$(count restart)" = 0 ]'
 reset; touch "$t/no-tunnel"; run 2; is "answering here but not outside: the tunnel is restarted" '[ "$(count "docker restart cloudflared")" = 1 ]'
-reset; touch "$t/exit-off"; run 4; is "the other machine offline: told, nothing restarted" '[ "$(count "docker restart")" = 0 ] && [ "$(grep -c "Needs a look" "$t/sent")" = 1 ]'
+reset; touch "$t/exit-off"; run 4; is "the other machine offline: told, nothing restarted, no case" '! ls "$t/home/state/"*.open 2>/dev/null && [ "$(count "docker restart")" = 0 ] && [ "$(grep -c "Needs a look" "$t/sent")" = 1 ]'
 reset; touch "$t/signed-out"; run 4; is "Tailscale signed out: told, nothing restarted" '[ "$(count "docker restart")" = 0 ] && grep -q "Needs a look: The exit" "$t/sent"'
 reset; touch "$t/down-ntfy" "$t/stuck" "$t/no-ntfy"; run 6; rm "$t/no-ntfy"; run; is "an alert that couldn't be sent is sent later" 'grep -q "Needs a look: Phone alerts" "$t/sent"'
 reset; touch "$t/down-job-ops" "$t/deploying"; run 3; is "hands off during a deploy" '[ "$(count restart)" = 0 ]'

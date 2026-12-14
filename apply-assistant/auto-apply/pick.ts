@@ -60,11 +60,16 @@ export const companyOf = (name: string): string => {
   return (main.length ? main : words).join(" ");
 };
 
-/** The application system: Greenhouse, Lever…, or the site's own domain (all of Workday is one). */
+/**
+ * The application system: Greenhouse, Lever…, or the site's own domain (all of Workday is one).
+ * `ats` alone only says where a board was looked for. Behind a freehire link can be any system.
+ */
 export function systemOf(job: QueuedJob): string {
-  if (job.target.ats) return job.target.ats;
+  if (job.target.ats && job.target.postingUrl) return job.target.ats;
   const link = openLink(job);
-  return link ? new URL(link).hostname.split(".").slice(-2).join(".") : "none";
+  if (!link) return "none";
+  const site = new URL(link).hostname.split(".").slice(-2).join(".");
+  return site === "freehire.me" ? `${site} ${job.jobId}` : site;
 }
 
 /** Held over a question, not because the site or the filler got stuck: says nothing about the system. */

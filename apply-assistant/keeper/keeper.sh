@@ -63,7 +63,8 @@ check() {
     $fix 2>&1 | tail -n 3
     return 1
   fi
-  put "$name.open" "$what: ${why:0:300}${fix:+ (restarted $MAX_FIXES times, no better)}"
+  # Someone else's machine or a sign-in: Claude couldn't do more than tell you either.
+  case $name in exit-login | exit-online) ;; *) put "$name.open" "$what: ${why:0:300}${fix:+ (restarted $MAX_FIXES times, no better)}" ;; esac
   told=$(read_or "$name.told" 0)
   if [ $((now - told)) -ge "$REMIND_EVERY" ]; then
     put "$name.told" "$now"

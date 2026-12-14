@@ -381,8 +381,10 @@ def main():
     end = diagnose(cases, lambda prompt: ask_claude(room["token"], prompt))
     left = still_open(list(cases))
     title = "The server is fine again" if not left else "Looked into what's broken"
-    tell(title, mask(f"{end.get('cause')} {end.get('what')}")[:900])
-    print(f"{end.get('done')}: {mask(str(end.get('cause')))[:300]} | {mask(str(end.get('what')))[:300]} | still open: {left}")
+    # Addresses of homes don't belong in messages.
+    text = re.sub(r"\b\d{1,3}(\.\d{1,3}){3}\b", "[address]", mask(f"{end.get('cause')} {end.get('what')}"))[:900]
+    tell(title, text)
+    print(f"{end.get('done')}: {text} | still open: {left}")
 
 
 if __name__ == "__main__":

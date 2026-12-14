@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { type Attempt, companyOf, LIMITS, type PickInput, pickJob, type QueuedJob, summary, type Tried } from "../../auto-apply/pick.js";
+import { type Attempt, companyOf, LIMITS, type PickInput, pickJob, type QueuedJob, summary, systemOf, type Tried } from "../../auto-apply/pick.js";
+import { notOurs } from "../src/links.js";
 
 const NOON = new Date("2026-12-21T06:30:00Z"); // 12:00 in India
 const job = (jobId: string, more: Partial<QueuedJob> = {}): QueuedJob => ({
@@ -56,6 +57,17 @@ describe("which job the server applies to", () => {
     expect(pick({ queue, tried: three({ at: "2026-12-20T05:00:00Z" }) }).job).not.toBeNull();
     expect(pick({ queue, tried: [...three(), tried("d", "submitted")] }).job).not.toBeNull();
     expect(pick({ queue: [job("lever", { target: { ats: "lever" } })], tried: three() }).job).not.toBeNull();
+  });
+
+  it("the system is the one that's opened: a Workday job isn't Greenhouse's because a board was looked for there", () => {
+    expect(systemOf(job("a", { applicationLink: "https://a.wd5.myworkdayjobs.com/1", target: { ats: "greenhouse", postingUrl: null } }))).toBe("myworkdayjobs.com");
+    // Behind freehire's links can be any system: one stuck says nothing about the others.
+    expect(systemOf(job("a", { jobUrl: "https://freehire.me/r/1" }))).not.toBe(systemOf(job("b", { jobUrl: "https://freehire.me/r/2" })));
+  });
+
+  it("knows a job board, also where a link led", () => {
+    expect(["https://in.indeed.com/viewjob?jk=1", "https://www.linkedin.com/jobs"].every(notOurs)).toBe(true);
+    expect(["https://careers.example.com/indeed", "about:blank", ""].some(notOurs)).toBe(false);
   });
 
   it("three without a confirmation in a row: nothing more today", () => {

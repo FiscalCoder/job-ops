@@ -23,7 +23,7 @@ waits for the next look. During a deploy of this project it does nothing. Other 
 24 hours, once a day for the same problem, and only with room in the plan. It finds the cause from logs,
 services, the exit, deploys and the code, and mends it with what's on its list: restart or make anew one
 of this project's containers, restart a timer, clean the disk, start a new browser folder, pause applying.
-A fault in the code is handed to self-heal, which takes it first in its next round. It never gets a shell:
+A fault in the code is handed to self-heal, which takes it first in its next round. An exit that's offline or signed out is only told. It never gets a shell:
 logs hold text from job sites, and other projects live on this server. You're told the cause and what was
 done.
 

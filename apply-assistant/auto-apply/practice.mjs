@@ -17,7 +17,7 @@ const form = (extra = "") =>
     `document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); fetch("/hit?name=" + encodeURIComponent(document.getElementById("name").value)).then(() => { document.body.innerHTML = "<h1>Thank you for applying</h1>"; }); });`,
   );
 const PAY = `<p><label for="pay">Expected salary</label><input id="pay" required></p>`;
-const SITES = { good: form(`<p><label for="city">City</label><input id="city"></p>`), pay: form(PAY), cut: form(PAY) };
+const SITES = { good: form(`<p><label for="city">City</label><input id="city"></p>`), pay: form(PAY), cut: form(PAY), board: "" };
 const queue = Object.keys(SITES).map((jobId, i) => ({
   jobId, title: "Engineer", employer: jobId, score: 90 - i, jobUrl: `https://careers.${jobId}.example:8443/job`, applicationLink: null, plan: null, target: { status: "none" },
 }));
@@ -35,6 +35,8 @@ const sites = https.createServer({ key: readFileSync(key), cert: readFileSync(ce
   const id = url.hostname.split(".")[1];
   if (url.pathname === "/hit") return hits.push({ id, name: url.searchParams.get("name") }), res.end();
   if (url.pathname === "/job") opened.push(id);
+  // A link that ends on a job board.
+  if (id === "board") return res.writeHead(302, { location: "https://www.linkedin.com:8443/jobs" }), res.end();
   // The connection goes away while this job is being filled.
   if (id === "cut") online = false;
   res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
@@ -86,7 +88,7 @@ const round = () =>
     const child = spawn(process.execPath, ["--no-warnings", path.join(here, "apply.ts")], {
       env: {
         ...process.env, TZ: zone, TOKEN: "practice", OWN_IP: "198.51.100.1", JOB_OPS_URL: "http://127.0.0.1:8080", SERVER_URL: "http://127.0.0.1:8080", IP_URL: "http://127.0.0.1:8080/ip", STATE_DIR: at("state"), JOB_MINUTES: "5",
-        CHROMIUM_ARGS: "--no-sandbox --ignore-certificate-errors --host-resolver-rules=MAP *.example 127.0.0.1",
+        CHROMIUM_ARGS: "--no-sandbox --ignore-certificate-errors --host-resolver-rules=MAP *.example 127.0.0.1, MAP *.linkedin.com 127.0.0.1",
       },
     });
     let out = "";
@@ -113,6 +115,11 @@ const held = await round();
 check("a question with no answer is held, nothing sent", attempts.get("pay")?.status === "held" && /salary/i.test(attempts.get("pay").reason) && hits.length === 1, { held, attempts: [...attempts] });
 const cut = await round();
 check("cut off by the connection: not held, tried again later", /offline: cut/.test(cut.out) && !attempts.has("cut") && hits.length === 1, { cut, attempts: [...attempts] });
-check("no tab of an earlier round comes back", opened.join() === "good,pay,cut", opened);
+online = true;
+// The cut off one comes first again, until it has had its tries.
+queue.splice(queue.findIndex((j) => j.jobId === "cut"), 1);
+const board = await round();
+check("a link that ends on a job board is held there", /LinkedIn or a job board/.test(attempts.get("board")?.reason ?? ""), { board, attempts: [...attempts] });
+check("no tab of an earlier round comes back", opened.join() === "good,pay,cut,board", opened);
 console.log(failed ? `${failed} failed` : "All passed");
 process.exit(failed ? 1 : 0);
