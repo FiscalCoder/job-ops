@@ -106,7 +106,10 @@ describe("which job the server applies to", () => {
     expect(pick({ tried: cut(2) }).job?.jobId).toBe("acme");
     expect(pick({ tried: cut(3) }).job).toBeNull();
     expect(pick({ tried: Array.from({ length: 40 }, (_, i) => tried(`j${i}`, "offline")) }).job).not.toBeNull();
-    expect(pick({ tried: Array.from({ length: 30 }, (_, i) => tried(`j${i}`, "closed")) }).job).toBeNull();
+    const closed = (n: number) => Array.from({ length: n }, (_, i) => tried(`j${i}`, "closed"));
+    // Held and closed ones don't count towards the 15; only a hundred tries end the day.
+    expect(pick({ tried: closed(50) }).job).not.toBeNull();
+    expect(pick({ tried: closed(LIMITS.startedPerDay) }).job).toBeNull();
   });
 });
 
