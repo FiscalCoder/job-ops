@@ -77,7 +77,7 @@ describe("personal facts", () => {
   it("gives citizenship when asked for it, but never a yes to another country's", () => {
     expect(answerTo("Country of citizenship", false)?.value).toBe("India");
     expect(answerTo("Nationality", false)?.value).toBe("India");
-    expect(classifyField(field("Are you a U.S. citizen?")).rule.kind).toBe("question");
+    expect(answerTo("Are you a U.S. citizen?")?.value ?? "No").toBe("No");
   });
 
   it("moves a start date that has passed to today", () => {
@@ -130,12 +130,16 @@ describe("where, how and on what terms you'll work", () => {
       expect(plan(field(label))?.status).toBe("needs-you");
   });
 
-  it("is no US person with another citizenship and no right to work there; else it's asked", () => {
-    const label = "1. Are you any of the following:US Citizen,Permanent resident of the United States (Green Card), or,Protected person under 8 USC 1324b(a)(3)?";
-    expect(plan(field(label), bank)).toMatchObject({ status: "fill", value: "No" });
-    expect(plan({ ...field(label), options: [] } as FormField, bank)).toMatchObject({ value: "No" });
-    expect(plan(field(label), new Map([...bank, ["work.authorized_countries", "India, United States"]]))?.value ?? null).toBeNull();
-    expect(plan(field(label), new Map([...bank, ["identity.citizenship", "United States"]]))?.value ?? null).toBeNull();
+  it("citizenship of any country is settled by yours and where you may work; else it's asked", () => {
+    const us = "1. Are you any of the following:US Citizen,Permanent resident of the United States (Green Card), or,Protected person under 8 USC 1324b(a)(3)?";
+    const said = (label: string, more: [string, string][] = []) => plan(field(label), new Map([...bank, ...more]))?.value ?? null;
+    expect([us, "Are you a U.S. citizen?", "Are you a Canadian citizen or permanent resident?", "Are you currently a citizen or permanent resident of Australia?"].map((l) => said(l))).toEqual(["No", "No", "No", "No"]);
+    expect(["Are you an Indian citizen?", "Are you a citizen of India, Nepal or Bhutan?"].map((l) => said(l))).toEqual(["Yes", "Yes"]);
+    expect(plan({ ...field(us), options: [] } as FormField, bank)).toMatchObject({ value: "No" });
+    // A green card, no country named, or asked the other way round: not settled here.
+    expect(said(us, [["work.authorized_countries", "India, United States"]])).toBeNull();
+    expect(said(us, [["identity.citizenship", ""]])).toBeNull();
+    for (const label of ["Are you a citizen of a country other than India?", "Are you a non-U.S. citizen?", "Are you an EU citizen?", "Are you a permanent resident?"]) expect(said(label), label).toBeNull();
   });
 
   it("a criminal record question takes your saved answer, and waits for you without one", () => {

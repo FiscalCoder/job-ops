@@ -5,7 +5,7 @@ import { type ClaudeAnswer, resumeForPrompt } from "../claude/questions.js";
 import type { LearnedAnswer } from "../store/learned-answers-repo.js";
 import { formatBankValue } from "./bank-format.js";
 import { type ActionClass, asksForWriting, classifyField, type FieldRule } from "./classify.js";
-import { countryOf } from "./country.js";
+import { citizenshipsIn, countryOf } from "./country.js";
 import { EMPLOYER_ADDRESSES_KEY, employerAddress } from "./employer-address.js";
 import type { FieldType, FormField, FormSchema } from "./gh-schema.js";
 import { findDeclineOption, pickOption, pickOptions } from "./options.js";
@@ -295,13 +295,15 @@ export const locationSettles = (
   bank: PlanInput["bank"],
 ): boolean => locatedIn(place, bank) !== null;
 
-const US = /\b(us|usa|u\.s\.a?|united states|america)\b/i;
-
-/** Saved as another country's citizen, with no right to work in the US (a green card would give one). */
-export function notUsPerson(bank: PlanInput["bank"]): boolean {
-  const citizenship = bank.get("identity.citizenship")?.trim();
-  const authorized = bank.get("work.authorized_countries")?.trim();
-  return Boolean(citizenship && authorized) && !US.test(`${citizenship} ${authorized}`);
+/** Yes or No from your saved citizenship; null when it can't settle the question. */
+export function citizenOf(label: string, bank: PlanInput["bank"]): "Yes" | "No" | null {
+  const mine = countryOf(bank.get("identity.citizenship") ?? "");
+  const asked = citizenshipsIn(label);
+  if (!mine || !asked.size || asked.has("European Union")) return null;
+  if (asked.has(mine)) return "Yes";
+  // The right to work there could be a green card: that one is yours to answer.
+  const authorized = citizenshipsIn(bank.get("work.authorized_countries") ?? "");
+  return authorized.size && ![...asked].some((c) => authorized.has(c)) ? "No" : null;
 }
 
 function resolveLocatedIn(
@@ -704,10 +706,10 @@ function resolveRule(
       return resolveSkills(input.resume);
     case "located-in":
       return resolveLocatedIn(rule.place, field, input, jobCountry);
-    case "us-person":
-      return notUsPerson(input.bank)
-        ? { value: "No", source: "bank:identity.citizenship" }
-        : resolveClaude(field, input, jobCountry);
+    case "citizen-of": {
+      const value = citizenOf(field.label, input.bank);
+      return value ? { value, source: "bank:identity.citizenship" } : resolveClaude(field, input, jobCountry);
+    }
     case "question":
       return resolveClaude(field, input, jobCountry);
     case "yours":
@@ -998,6 +1000,15 @@ const YES_NO_QUESTION =
 const ASKS_MORE =
   /\b(if (yes|so|not|no)|please (specify|provide|mention|state|list|share|enter)|tell (me|us)|how (many|much|long|soon)|which|what|when|where|why|explain|describe|details?)\b/i;
 const YES_OR_NO = /^\s*(yes|no|y|n|true|false)\b/i;
+
+/** A saved answer that can't go into this field as it is ("India" for "Are you a US citizen?"), so it has to be answered from it. */
+export function cantTake(label: string, choices: readonly string[], key: string, saved: string): boolean {
+  if (!saved.trim() || pickOption(choices.map((c) => ({ label: c, value: c })), saved)) return false;
+  const yesNo = !YES_OR_NO.test(saved) && YES_NO_QUESTION.test(label) && !ASKS_MORE.test(label);
+  if (!choices.length) return yesNo;
+  // Amounts, dates and lists are matched to choices by their own rules.
+  return yesNo ? choices.some((c) => YES_OR_NO.test(c)) : bankKeyDef(key)?.kind === "text";
+}
 
 /**
  * A yes/no question isn't filled with a saved answer that isn't a yes or a no (your city list

@@ -10,6 +10,7 @@ import {
 } from "./act.js";
 import { withAiPurpose } from "./ai-context.js";
 import { factSources, unverifiedAnswer, unverifiedFacts } from "./fact-guard.js";
+import { cantTake } from "../plan/planner.js";
 import { type ClaudeUsage, usageOfMessage } from "./pricing.js";
 import {
   type ClaudeAnswer,
@@ -144,6 +145,9 @@ function replyText(message: Anthropic.Message): string {
   return text;
 }
 
+const AGAIN =
+  'You gave these a saved answer as "bank", but the field can\'t take it as it is (it isn\'t Yes or No, or none of the choices). Don\'t use "bank": work the answer out from the saved answers and give it as "answer" (Yes or No, or one of the choices copied exactly), or "unknown" when they don\'t settle it.';
+
 export function createClaudeAnswerer(
   options: AnswererOptions,
 ): QuestionAnswerer {
@@ -161,10 +165,32 @@ export function createClaudeAnswerer(
     onUsage(usageOfMessage(message));
   };
 
+  /** One call; then once more for those given a saved answer the field can't take. */
   async function map(
     questions: readonly Question[],
     context: QuestionContext,
     onUsage: UsageListener,
+  ): Promise<Map<string, Cached>> {
+    const first = await mapOnce(questions, context, onUsage);
+    const misfits = questions.filter((q) => {
+      const answer = first.get(q.ref);
+      return answer?.kind === "bank" && q.type !== "multiselect" && cantTake(q.label, q.options, answer.key, context.bank.get(answer.key) ?? "");
+    });
+    if (!misfits.length) return first;
+    const again = await mapOnce(misfits, context, onUsage, AGAIN).catch(() => new Map<string, Cached>());
+    const better = new Map([...again].filter(([, answer]) => answer.kind === "answer"));
+    for (const q of misfits) {
+      const answer = better.get(q.ref);
+      if (answer) cache.save(cacheKey("map", mapModel, q, context), answer, mapModel);
+    }
+    return new Map([...first, ...better]);
+  }
+
+  async function mapOnce(
+    questions: readonly Question[],
+    context: QuestionContext,
+    onUsage: UsageListener,
+    note?: string,
   ): Promise<Map<string, Cached>> {
     const message = await withAiPurpose("map-questions", () =>
       messages.create({
@@ -172,7 +198,10 @@ export function createClaudeAnswerer(
         max_tokens: MAP_MAX_TOKENS,
         system: MAP_SYSTEM,
         messages: [
-          { role: "user", content: mapPromptBlocks(questions, context) },
+          {
+            role: "user",
+            content: [...mapPromptBlocks(questions, context), ...(note ? [{ type: "text" as const, text: note }] : [])],
+          },
         ],
         output_config: {
           effort: "low",
@@ -196,7 +225,7 @@ export function createClaudeAnswerer(
               items.find((i) => i.ref === q.ref),
               mapModel,
             );
-        if (!declined)
+        if (!declined && !note)
           cache.save(cacheKey("map", mapModel, q, context), checked, mapModel);
         return [q.ref, checked];
       }),

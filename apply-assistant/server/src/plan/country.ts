@@ -87,6 +87,36 @@ export function countryOf(location: string): string | null {
   return found.size === 1 ? ([...found][0] ?? null) : null;
 }
 
+/** How a citizen of these is called: "Are you a Canadian citizen?". shortcut: a fixed list; another one goes to Claude or you. */
+const CITIZENS: Record<string, string> = {
+  indian: "India",
+  american: "United States",
+  british: "United Kingdom",
+  canadian: "Canada",
+  australian: "Australia",
+  german: "Germany",
+  french: "France",
+  irish: "Ireland",
+  dutch: "Netherlands",
+  spanish: "Spain",
+  italian: "Italy",
+  polish: "Poland",
+  swedish: "Sweden",
+  danish: "Denmark",
+  japanese: "Japan",
+  chinese: "China",
+  singaporean: "Singapore",
+  israeli: "Israel",
+};
+
+/** Every country a question about citizenship names, also as "Canadian". */
+export function citizenshipsIn(text: string): ReadonlySet<string> {
+  return new Set([
+    ...PATTERNS.filter((p) => p.pattern.test(text)).map((p) => p.country),
+    ...Object.entries(CITIZENS).flatMap(([word, country]) => (new RegExp(`\\b${word}\\b`, "i").test(text) ? [country] : [])),
+  ]);
+}
+
 const EURO = [
   "Germany",
   "Netherlands",

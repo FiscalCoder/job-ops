@@ -95,6 +95,23 @@ describe("Claude answerer", () => {
       expect(create).toHaveBeenCalledTimes(2);
     }));
 
+  it("asks again when a saved answer can't go into the field: from it, never as it is", () =>
+    runAsUser("u1", async () => {
+      const bank = new Map([["identity.citizenship", "India"]]);
+      const asBank = answer({ kind: "bank", bank_key: "identity.citizenship", answer: [] });
+      const ask = async (label: string, options: string[], ...replies: ReturnType<typeof answer>[]) => {
+        const { create, answerer } = setup(...replies.map((r) => mapReply([r])));
+        const got = await answerer.answer([{ ...yesNo, label, options }], { ...context, bank });
+        return [create.mock.calls.length, got.get("q1")];
+      };
+      const no = answer({ answer: ["No"] });
+      expect(await ask("Do you hold a Canadian passport?", ["Yes", "No"], asBank, no)).toEqual([2, expect.objectContaining({ kind: "answer", value: "No" })]);
+      expect(await ask("Which region is your passport from?", ["Asia Pacific", "Europe"], asBank, answer({ answer: ["Asia Pacific"] }))).toEqual([2, expect.objectContaining({ value: "Asia Pacific" })]);
+      // It fits, or asking again settles nothing: as before.
+      expect(await ask("Citizenship", ["India", "Nepal"], asBank)).toEqual([1, expect.objectContaining({ kind: "bank" })]);
+      expect(await ask("Are you a citizen of Nepal?", ["Yes", "No"], asBank, answer({ kind: "unknown", answer: [] }))).toEqual([2, expect.objectContaining({ kind: "bank" })]);
+    }));
+
   it("lists what a draft claims that the resume and posting don't back, cached or not", () =>
     runAsUser("u1", async () => {
       const { answerer } = setup(

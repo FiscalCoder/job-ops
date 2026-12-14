@@ -124,6 +124,8 @@ interface StartOptions {
 /** Unattended: an application taking longer than this is held. */
 const UNATTENDED_LIMIT_MS = 15 * 60_000;
 const MAX_PAGES_SENT = 20;
+/** The same fields started over so often without Next or Submit in between: it's going in circles. */
+const MAX_SAME_FIELDS = 10;
 /** Seconds a greyed-out Submit or Next gets to come alive. */
 const ENABLE_TRIES = 10;
 /** What the server takes for one refused page. */
@@ -769,6 +771,8 @@ export class RunController {
   private readonly limit: ReturnType<typeof setTimeout> | null = null;
   private pagesSent = 0;
   private samePage = 0;
+  /** How often each page's fields were started since the last Next or Submit. */
+  private readonly started = new Map<string, number>();
   /** Submit was clicked: from here it's never clicked again unless the site moves on itself. */
   private sent = false;
   private holding = false;
@@ -946,6 +950,7 @@ export class RunController {
       await this.clearCookieBanner();
       if (this.closed || this.holding) return;
       this.answeredProblems = [];
+      this.started.clear();
       await frame.click("[data-ac-send]");
       await this.afterOnward(help, button.kind, since);
     } catch (error) {
@@ -1562,6 +1567,11 @@ export class RunController {
       // Uploads you said are wrong stay out (until you leave this page).
       const kept = planned.filter((e) => !this.leftAlone.has(e.ref));
       const entries = choice ? chosen(kept, choice, true) : kept;
+      const fields = [step, ...entries.map((e) => e.ref)].join("\n");
+      const starts = (this.started.get(fields) ?? 0) + 1;
+      this.started.set(fields, starts);
+      if (this.unattended && starts > MAX_SAME_FIELDS)
+        return await this.hold(`This page started over ${MAX_SAME_FIELDS} times`);
       const whole = preplanned
         ? preplanned.all.filter((e) => !this.leftAlone.has(e.ref))
         : kept;

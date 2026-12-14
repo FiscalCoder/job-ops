@@ -32,8 +32,8 @@ export type FieldRule =
   | { kind: "eeo"; key: string }
   /** A Yes/No "Are you located in <place>?": answered from your saved location. */
   | { kind: "located-in"; place: string }
-  /** "Are you a US citizen, green card holder or protected person?": No from your saved citizenship. */
-  | { kind: "us-person" }
+  /** "Are you a citizen or permanent resident of …?": from your saved citizenship, which Claude never sees. */
+  | { kind: "citizen-of" }
   /** A declaration signed by typing your name, the date, or both. */
   | { kind: "signature"; name: boolean; date: boolean }
   /** Sanctions and export control: from your saved country and citizenship. */
@@ -285,9 +285,9 @@ const isYesNo = (field: FormField): boolean =>
   field.options.length <= 3 &&
   field.options.every((o) => /^(yes|no)\b/i.test(o.label.trim()));
 
-/** Only when every kind is asked about in one go. */
-const US_PERSON =
-  /^(\d+[.)] ?)?are you\b.*\b(us|u\.s\.|united states) citizen\b.*\b(permanent resident|green card)\b.*\b(protected (person|individual)|refugee|asylee)/;
+/** "Are you a citizen, permanent resident … of <country>?", in any country; not "other than", "non-US". */
+const CITIZEN_OF =
+  /^(\d+[.)] ?)?are you (currently |either |any of the following:? ?|one of the following:? ?)*(an? |the )?(?!.*\b(non|not|other than|except|outside|unless)\b)[^?]{0,60}\b(citizens?|nationals? of|permanent residents?|green card holders?)\b/;
 
 const LOCATED_IN =
   /^(are|do) you (currently )?(located|based|living|live|residing|reside) (in|within) (the )?(.+?)\s*\??$/;
@@ -376,7 +376,7 @@ function ruleFor(field: FormField): FieldRule {
     return NOT_CONSENT.test(label)
       ? { kind: "yours", reason: "An opt-in, not just consent: your call" }
       : { kind: "consent" };
-  if ((isYesNo(field) || (isChoice && !field.options.length)) && US_PERSON.test(label)) return { kind: "us-person" };
+  if ((isYesNo(field) || (isChoice && !field.options.length)) && CITIZEN_OF.test(label)) return { kind: "citizen-of" };
   if (isYesNo(field)) {
     const place = LOCATED_IN.exec(label)?.[6];
     if (place) return { kind: "located-in", place };
@@ -411,7 +411,7 @@ function actionClassFor(rule: FieldRule): ActionClass {
     case "eeo":
     case "question":
     case "located-in":
-    case "us-person":
+    case "citizen-of":
     case "sanctions":
     case "signature":
     case "cover-letter":
