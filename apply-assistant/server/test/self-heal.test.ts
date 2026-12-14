@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -146,6 +147,24 @@ describe("which problem it works on", () => {
 });
 
 describe("what it writes down", () => {
+  it("a whole round's notes, run the way the server runs it: plain Node, no build", () => {
+    const io = mkdtempSync(path.join(tmpdir(), "heal-io-"));
+    for (const dir of ["private", "out"]) mkdirSync(path.join(io, dir));
+    const put = (file: string, data: unknown) => writeFileSync(path.join(io, file), typeof data === "string" ? data : JSON.stringify(data));
+    const round = (...step: string[]) => spawnSync(process.execPath, ["--no-warnings", "self-heal/heal.ts", ...step], { encoding: "utf8", env: { ...process.env, HEAL_IO: io } });
+    put("private/input.json", { report: report([problem("a"), problem("b")]), pages: {}, secrets: [] });
+    put("private/room.json", ROOM);
+    expect(round("pick")).toMatchObject({ status: 0 });
+    put("out/reply.txt", REPLY);
+    expect(round("days").stdout.trim()).toMatch(/^\d+$/);
+    expect(round("state", "fixed").status).toBe(0);
+    expect(round("ended", "Live").status).toBe(0);
+    const text = (file: string) => readFileSync(path.join(io, "private", file), "utf8");
+    expect(text("DECISIONS.md")).toMatch(/: a\n[\s\S]*Cause: the list opens late[\s\S]*Ended: Live/);
+    expect(text("ISSUES.md")).toMatch(/Open[^\n]*\(2\)[\s\S]*\*\*b\*\*[\s\S]*noticed: a second upload box[\s\S]*Fixed[^\n]*\(1\)[\s\S]*\*\*a\*\*/);
+    rmSync(io, { recursive: true, force: true });
+  });
+
   const REPLY = "Done.\n- `CAUSE:` the list opens late\n**DECISION:** a longer wait was the other way; this helps every list\nFIX: it waits for the list\nPROOF: seen in the lab\nISSUE: a second upload box is skipped\nISSUE: a second upload box is skipped";
 
   it("an issue stays listed after the report's days, with every application it cost", () => {

@@ -1,5 +1,5 @@
 import type { HealReport, Problem } from "../server/src/tools/heal-report.js";
-import { DAY_MS, type HealState, type Pick, STANDINGS, type Standing, standingOf } from "./pick.js";
+import { DAY_MS, type HealState, type Pick, STANDINGS, type Standing, standingOf } from "./pick.ts";
 
 /**
  * What self-heal writes down for you, on the server only (the repository is public):
