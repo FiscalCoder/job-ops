@@ -295,6 +295,15 @@ export const locationSettles = (
   bank: PlanInput["bank"],
 ): boolean => locatedIn(place, bank) !== null;
 
+const US = /\b(us|usa|u\.s\.a?|united states|america)\b/i;
+
+/** Saved as another country's citizen, with no right to work in the US (a green card would give one). */
+export function notUsPerson(bank: PlanInput["bank"]): boolean {
+  const citizenship = bank.get("identity.citizenship")?.trim();
+  const authorized = bank.get("work.authorized_countries")?.trim();
+  return Boolean(citizenship && authorized) && !US.test(`${citizenship} ${authorized}`);
+}
+
 function resolveLocatedIn(
   place: string,
   field: FormField,
@@ -695,6 +704,10 @@ function resolveRule(
       return resolveSkills(input.resume);
     case "located-in":
       return resolveLocatedIn(rule.place, field, input, jobCountry);
+    case "us-person":
+      return notUsPerson(input.bank)
+        ? { value: "No", source: "bank:identity.citizenship" }
+        : resolveClaude(field, input, jobCountry);
     case "question":
       return resolveClaude(field, input, jobCountry);
     case "yours":

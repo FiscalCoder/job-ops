@@ -13,7 +13,7 @@ import { relevantNotes, WORK_NOTES_KEY } from "./work-notes.js";
  * every answer still waits for your click during the run.
  */
 
-export const PROMPT_VERSION = "q6";
+export const PROMPT_VERSION = "q7";
 
 export interface Question {
   readonly ref: string;
@@ -220,6 +220,7 @@ A yes/no question that a saved answer settles without itself being Yes or No (a 
 For years of experience, use the resume's total professional experience as given, and pick the range that contains it. For years with one skill, or managing people, use profile.skill_years when it lists that skill, as an "answer" with just that number (for several skills in one question, the one that fits all of them, never a sum): those are the candidate's own numbers, even where the resume doesn't show the skill.
 A degree requirement that also accepts an equivalent, a related or technical field, or experience instead: Yes when a diploma in such a field or the experience meets it. One for an engineering degree in general: education.counts_as_engineering when it's saved, also when judging whether the candidate meets the basic qualifications. Asked whether they hold a degree by name (B.E., B.Tech, M.Tech): as the resume shows.
 Never claim a skill, tool or experience the resume and saved answers don't show. Never estimate, choose "unknown": declarations about the candidate's own past or status that the saved answers don't settle, degrees, grades, certificates and licences, people's names, and any promise that AI wasn't used for this application.
+When history.nothing_to_declare is Yes, it settles declarations about the candidate's background that nothing else given contradicts (conflicts of interest of theirs or their family's, outside business, disputes, dismissals, investigations, debarment): the answer that says there is nothing, with full confidence. It never settles work rights, qualifications, skills, past employers, or whether AI was used.
 Work rights, visas, citizenship, pay, health, disability and criminal record: answer from the saved answers, with full confidence when they settle the question (a citizen living and authorized to work in a country needs no visa or sponsorship there, and does elsewhere). When they don't settle it, "unknown": never an estimate.
 confidence is 0 to 1. why is at most 15 words.
 A question with max_chars holds at most that many characters: a text answer must fit within it.

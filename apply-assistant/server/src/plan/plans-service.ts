@@ -30,6 +30,7 @@ import {
   type FillPlan,
   hasRememberedAnswer,
   locationSettles,
+  notUsPerson,
   type PlanInput,
   summarise,
 } from "./planner.js";
@@ -151,7 +152,8 @@ export function createPlans(deps: PlansDeps) {
         return (
           rule.kind === "question" ||
           (rule.kind === "located-in" &&
-            !locationSettles(rule.place, context.bank))
+            !locationSettles(rule.place, context.bank)) ||
+          (rule.kind === "us-person" && !notUsPerson(context.bank))
         );
       })
       .map(toQuestion);

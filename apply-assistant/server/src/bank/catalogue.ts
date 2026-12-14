@@ -250,6 +250,14 @@ export const BANK_KEYS: readonly BankKeyDef[] = [
     { hint: "For background questions. Left empty, such a question waits for you." },
   ),
   def(
+    "history.nothing_to_declare",
+    "Nothing to declare in your background?",
+    "History",
+    "yesno",
+    "Yes",
+    { hint: "Conflicts of interest, disputes, dismissals, investigations and the like: Yes answers such questions with the answer that says there's nothing. Left empty, they wait for you." },
+  ),
+  def(
     "history.no_ai_in_interviews",
     "Do you agree not to use AI in interviews?",
     "History",

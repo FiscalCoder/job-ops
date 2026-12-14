@@ -130,6 +130,14 @@ describe("where, how and on what terms you'll work", () => {
       expect(plan(field(label))?.status).toBe("needs-you");
   });
 
+  it("is no US person with another citizenship and no right to work there; else it's asked", () => {
+    const label = "1. Are you any of the following:US Citizen,Permanent resident of the United States (Green Card), or,Protected person under 8 USC 1324b(a)(3)?";
+    expect(plan(field(label), bank)).toMatchObject({ status: "fill", value: "No" });
+    expect(plan({ ...field(label), options: [] } as FormField, bank)).toMatchObject({ value: "No" });
+    expect(plan(field(label), new Map([...bank, ["work.authorized_countries", "India, United States"]]))?.value ?? null).toBeNull();
+    expect(plan(field(label), new Map([...bank, ["identity.citizenship", "United States"]]))?.value ?? null).toBeNull();
+  });
+
   it("a criminal record question takes your saved answer, and waits for you without one", () => {
     const told = new Map([...yours, ["history.criminal_record", "No"]]);
     for (const label of ["Have you ever been convicted of a crime?", "Do you have any pending charges or a criminal record?"]) {
