@@ -122,10 +122,14 @@ export async function unsolvedCaptcha(page: Page): Promise<boolean> {
 
 async function type(page: Page, box: ElementHandle, value: string): Promise<void> {
   await box.click();
-  await page.keyboard.down("Control");
-  await page.keyboard.press("a");
-  await page.keyboard.up("Control");
-  await page.keyboard.press("Backspace");
+  // Only when there's something to clear: in a code's linked boxes Backspace in an empty one goes
+  // back and empties the one before (Oracle).
+  if (await box.evaluate((b) => (b as HTMLInputElement).value !== "")) {
+    await page.keyboard.down("Control");
+    await page.keyboard.press("a");
+    await page.keyboard.up("Control");
+    await page.keyboard.press("Backspace");
+  }
   await page.keyboard.type(value);
 }
 

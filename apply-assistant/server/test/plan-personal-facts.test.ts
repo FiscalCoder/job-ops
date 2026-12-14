@@ -131,7 +131,7 @@ describe("where, how and on what terms you'll work", () => {
   });
 
   it("citizenship of any country is settled by yours and where you may work; else it's asked", () => {
-    const us = "1. Are you any of the following:US Citizen,Permanent resident of the United States (Green Card), or,Protected person under 8 USC 1324b(a)(3)?";
+    const us = "1. Are you any of the following:US Citizen,Permanent resident of the United States (Green Card), or,Protected person under 8 USC 1324b(a)(3) (including but not limited to refugees and asylees with certain restrictions)?";
     const said = (label: string, more: [string, string][] = []) => plan(field(label), new Map([...bank, ...more]))?.value ?? null;
     expect([us, "Are you a U.S. citizen?", "Are you a Canadian citizen or permanent resident?", "Are you currently a citizen or permanent resident of Australia?"].map((l) => said(l))).toEqual(["No", "No", "No", "No"]);
     expect(["Are you an Indian citizen?", "Are you a citizen of India, Nepal or Bhutan?"].map((l) => said(l))).toEqual(["Yes", "Yes"]);

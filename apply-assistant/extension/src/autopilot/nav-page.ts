@@ -32,7 +32,7 @@ export interface NavPage {
 
 /** Wording of a closed, expired or missing posting. */
 export const CLOSED =
-  /no longer (available|accepting|open|active|exists)|(job|position|posting|vacancy|role|requisition|opening) (has been|is|was) (closed|filled|removed|expired|deleted|unpublished)|(has|have) (expired|been filled)|not accepting (new )?applications|applications (are|have) closed|page (you are looking for )?(not found|doesn'?t exist|cannot be found)|job not found|(posting|job) (is )?(no longer|not) available|\b(404|410)\b.*(not found|gone)|this job is unavailable/i;
+  /no longer (available|accepting|open|active|exists)|(job|position|posting|vacancy|role|requisition|opening) (has been|is|was) (closed|filled|removed|expired|deleted|unpublished)|(has|have) (expired|been filled)|not accepting (new )?applications|applications (are|have) closed|page (you are looking for )?(not found|doesn'?t exist|cannot be found)|job not found|(posting|job) (is )?(no longer|not) available|\b(404|410)\b.*(not found|gone)|this job is unavailable|(can'?t|cannot|unable to) view this (job|position|posting)|no (job |current )?(openings?|vacanc(y|ies)) found/i;
 
 /** Worded like Apply. */
 export const APPLY =
@@ -48,7 +48,7 @@ export const NEVER =
 
 export function readNavPage(): NavPage {
   const CLOSED_IN =
-    /no longer (available|accepting|open|active|exists)|(job|position|posting|vacancy|role|requisition|opening) (has been|is|was) (closed|filled|removed|expired|deleted|unpublished)|(has|have) (expired|been filled)|not accepting (new )?applications|applications (are|have) closed|page (you are looking for )?(not found|doesn'?t exist|cannot be found)|job not found|(posting|job) (is )?(no longer|not) available|\b(404|410)\b.*(not found|gone)|this job is unavailable/i;
+    /no longer (available|accepting|open|active|exists)|(job|position|posting|vacancy|role|requisition|opening) (has been|is|was) (closed|filled|removed|expired|deleted|unpublished)|(has|have) (expired|been filled)|not accepting (new )?applications|applications (are|have) closed|page (you are looking for )?(not found|doesn'?t exist|cannot be found)|job not found|(posting|job) (is )?(no longer|not) available|\b(404|410)\b.*(not found|gone)|this job is unavailable|(can'?t|cannot|unable to) view this (job|position|posting)|no (job |current )?(openings?|vacanc(y|ies)) found/i;
   const APPLY_IN =
     /^(apply( now| today| here| online| manually| for (this|the) (job|position|role|opening))?|apply on (the )?(company|employer)('?s)? (site|website)|start (your |an )?application|i'?m interested|submit (your )?(cv|resume|interest))$/i;
   const NEVER_IN =

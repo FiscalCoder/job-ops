@@ -33,7 +33,7 @@ describe("a sign-in page that is replaced while it's being answered", () => {
   it("a code being checked isn't asked for again", async () => {
     const CODE = { ...SIGNIN, kind: "code", message: "" };
     let looks = 0;
-    const box = { click: async () => {} };
+    const box = { click: async () => {}, evaluate: async () => false };
     // Its page redraws a little while it checks, then goes on.
     const main = { url: () => "https://acme.example/code", childFrames: () => [], $$: async () => [box], evaluate: async () => (looks++ < 5 ? { ...CODE, fingerprint: `code${looks}` } : JOB) };
     const keyboard = { down: async () => {}, up: async () => {}, press: async () => {}, type: async () => {} };

@@ -138,6 +138,21 @@ describe("readOnward", () => {
     expect(read(`<button>Next</button><form>${fields}<button disabled>Submit</button></form>`)).toMatchObject({ kind: "submit", disabled: true });
   });
 
+  it("a Next in a part that stayed closed, only when asked and only with its field filled; never a Submit", () => {
+    const closed = (button: string, value: string) => {
+      document.body.innerHTML = `<form><input id="cv" value="${value}">${button}</form>`;
+      const el = document.querySelector("button");
+      if (el) el.getBoundingClientRect = () => ({ width: 0, height: 0 }) as DOMRect;
+    };
+    closed("<button>Continue</button>", "cv.pdf");
+    expect(readOnward()).toBeNull();
+    expect(readOnward(true)).toMatchObject({ kind: "next", hidden: true });
+    closed("<button>Continue</button>", "");
+    expect(readOnward(true)).toBeNull();
+    closed("<button>Submit application</button>", "cv.pdf");
+    expect(readOnward(true)).toBeNull();
+  });
+
   it("never another site's apply, a draft or Back", () => {
     expect(read(`<form>${fields}<button>Apply with LinkedIn</button><button>Save as draft</button><button>Back</button></form>`)).toBeNull();
   });

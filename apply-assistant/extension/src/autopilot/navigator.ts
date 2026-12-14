@@ -169,6 +169,26 @@ function describe(ref: string): { text: string; href: string } | null {
   };
 }
 
+/** The page shows a box for your email and none for a password. */
+async function asksEmailOnly(page: Page): Promise<boolean> {
+  const main = page.mainFrame();
+  const found = await Promise.all(
+    [main, ...main.childFrames()].map((f) =>
+      f
+        .evaluate(() => {
+          const boxes = [...document.querySelectorAll<HTMLInputElement>("input")].filter(
+            (i) => i.getBoundingClientRect().width > 1 && !i.closest("header, footer, nav"),
+          );
+          const named = (i: HTMLInputElement) =>
+            [i.type, i.name, i.id, i.autocomplete, i.placeholder, i.getAttribute("aria-label"), ...[...(i.labels ?? [])].map((l) => l.textContent)].join(" ");
+          return !boxes.some((i) => i.type === "password") && boxes.some((i) => /e-?mail/i.test(named(i)));
+        })
+        .catch(() => false),
+    ),
+  );
+  return found.some(Boolean);
+}
+
 /** The saved steps' name for a site's way to its form (one per site). */
 export const WAY_LABEL = "Way to the application form (autopilot)";
 
@@ -259,6 +279,8 @@ async function walk(
   let tabId = startTabId;
   const history: string[] = [];
   const triedTexts = new Set<string>();
+  /** The last click changed nothing. */
+  let nothingHappened = false;
   let clickedAt = new Date();
   let drawing = 0;
   for (let hop = 0; hop <= MAX_HOPS; hop++) {
@@ -307,7 +329,8 @@ async function walk(
       // A known system's posting, open: its run finds the form itself.
       if (deps.checkOnly) return { kind: "form", tabId, url: info.url };
       // With an Apply button not tried yet, an email box is the header's sign-in or job alerts (Cisco), not in the way.
-      const applyFirst = !info.login && info.apply.some((a) => !triedTexts.has(a.text.toLowerCase()));
+      const applyFirst =
+        !info.login && info.apply.length > 0 && (nothingHappened || info.apply.some((a) => !triedTexts.has(a.text.toLowerCase())));
       const wall = applyFirst ? undefined : await deps.passWall?.(page, clickedAt);
       if (wall?.kind === "held")
         return { kind: "login", tabId, url: info.url, reason: wall.reason };
@@ -361,6 +384,8 @@ async function walk(
           })
           .catch((error: unknown) => ({ action: "stuck" as const, ref: "", why: errorText(error), cost: 0, spent: 0 }));
         if (answer.action === "form") return { kind: "form", tabId, url: info.url };
+        // Only an email to start with, no password: the form's first page, and its code comes after (Oracle).
+        if (answer.action === "login" && !info.login && (await asksEmailOnly(page))) return { kind: "form", tabId, url: info.url };
         if (answer.action !== "click")
           return { kind: answer.action, tabId, url: info.url, reason: `Claude: ${answer.why}` };
         ref = answer.ref;
@@ -396,6 +421,15 @@ async function walk(
           : after.fingerprint === info.fingerprint
             ? "nothing changed"
             : `now on ${after.url.slice(0, 120)}`;
+      }
+      nothingHappened = result === "nothing changed";
+      // Its click did nothing (a banner over it, a script that didn't load): a link still says where it goes.
+      const [link] = target.href.split("#");
+      if (nothingHappened && /^https?:/.test(link ?? "") && link !== info.url.split("#")[0]) {
+        await chrome.tabs.update(tabId, { url: link });
+        await new Promise((r) => setTimeout(r, CLICK_SETTLE_MS));
+        nothingHappened = false;
+        result = `nothing changed, so its link was opened: ${link?.slice(0, 120)}`;
       }
       history.push(`clicked ${ref} "${target.text}" (by ${by.slice(0, 80)}) → ${result}`);
       deps.trace.event("navigate", `Clicked "${target.text}" (${by.slice(0, 120)}) → ${result}`, {

@@ -287,7 +287,7 @@ const isYesNo = (field: FormField): boolean =>
 
 /** "Are you a citizen, permanent resident … of <country>?", in any country; not "other than", "non-US". */
 const CITIZEN_OF =
-  /^(\d+[.)] ?)?are you (currently |either |any of the following:? ?|one of the following:? ?)*(an? |the )?(?!.*\b(non|not|other than|except|outside|unless)\b)[^?]{0,60}\b(citizens?|nationals? of|permanent residents?|green card holders?)\b/;
+  /^(\d+[.)] ?)?are you (currently |either |any of the following:? ?|one of the following:? ?)*(an? |the )?(?!.*\b(non|not(?! limited)|other than|except|outside|unless)\b)[^?]{0,60}\b(citizens?|nationals? of|permanent residents?|green card holders?)\b/;
 
 const LOCATED_IN =
   /^(are|do) you (currently )?(located|based|living|live|residing|reside) (in|within) (the )?(.+?)\s*\??$/;

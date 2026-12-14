@@ -74,6 +74,11 @@ const SIGNIN = page(
      else location.href = "/form";
    });`,
 );
+// Linked boxes, as Oracle's: typing goes on to the next, Backspace in an empty one empties the one before.
+const LINKED = `document.querySelectorAll("input").forEach((box, i, all) => {
+  box.addEventListener("input", () => box.value && all[i + 1]?.focus());
+  box.addEventListener("keydown", (e) => { if (e.key === "Backspace" && !box.value && all[i - 1]) { all[i - 1].value = ""; all[i - 1].focus(); } });
+});`;
 const CODE = `document.body.innerHTML = '<h1>Security code</h1><p>We sent a security code to your email.</p>' +
   '<div id="say" role="alert"></div>' + [1,2,3,4,5,6].map((n) => '<input maxlength="1" aria-label="Security code digit ' + n + '">').join("") +
   '<button id="go">Submit application</button>';
@@ -86,7 +91,7 @@ const CODE = `document.body.innerHTML = '<h1>Security code</h1><p>We sent a secu
 
 const SITES = {
   [at("code")]: jobPage("/form"),
-  [at("code", "/form")]: form("", CODE),
+  [at("code", "/form")]: form("", CODE + LINKED),
   [at("signup")]: jobPage("/signin"),
   [at("signup", "/signin")]: SIGNIN,
   [at("signup", "/signup")]: SIGNUP,
@@ -99,7 +104,7 @@ const SITES = {
   [at("signup", "/form2")]: form("", THANKS),
   // A job alert's email box next to Apply; then a Next that shows up late and takes its time, while
   // Claude's own read of the page comes back.
-  [at("twice")]: page(`<main><h1>Engineer</h1><label>Email address <input type="email" id="alerts"></label><button id="al">Continue</button><a href="/form?utm_source=indeed">Apply now</a></main>`, `document.getElementById("al").onclick = () => ${hit("alerts")};`),
+  [at("twice")]: page(`<main><h1>Engineer</h1><label>Email address <input type="email" id="alerts"></label><button id="al">Continue</button><a href="/form?utm_source=indeed" onclick="return false">Apply now</a></main>`, `document.getElementById("al").onclick = () => ${hit("alerts")};`),
   [at("twice", "/form?utm_source=indeed")]: page(
     `<h1>About you</h1><form id="f">${FIELDS}<button type="submit" id="go" style="display:none">Continue</button></form>`,
     `setTimeout(() => { document.getElementById("go").style.display = ""; }, 5000);

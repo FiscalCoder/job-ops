@@ -223,10 +223,12 @@ export interface Onward {
   readonly kind: "submit" | "next";
   readonly text: string;
   readonly disabled: boolean;
+  /** Not on show: clicked from inside the page. */
+  readonly hidden?: boolean;
 }
 
 /** The button that takes this page on, marked data-ac-send; Next wins over Submit beside it. */
-export function readOnward(): Onward | null {
+export function readOnward(closedToo = false): Onward | null {
   const SUBMIT =
     /^(submit( (my |your |the |this )?(job )?(application|profile|form))?|send (my |your )?application|apply( now)?|finish|complete (my |your )?application|(review|agree) (and|&) submit)$/i;
   const NEXT =
@@ -277,7 +279,20 @@ export function readOnward(): Onward | null {
   const submit = last(SUBMIT);
   const useNext = next.button && (!submit.button || (next.inForm && submit.inForm));
   const button = useNext ? next.button : submit.button;
-  if (!button) return null;
+  if (!button) {
+    // Next in a part of the form that stayed closed though its field is filled (Avature's upload):
+    // never a Submit, which may belong to a later step.
+    const hidden = closedToo
+      ? [...document.querySelectorAll<HTMLButtonElement>("button, input[type='submit']")].filter(
+          (b) =>
+            !shown(b) && !b.disabled && NEXT.test(words(b)) && !b.closest("header, nav, footer") &&
+            [...(b.closest("form")?.querySelectorAll<HTMLInputElement>("input:not([type='hidden']):not([type='submit'])") ?? [])].some((i) => i.files?.length || (i.type !== "checkbox" && i.type !== "radio" && i.type !== "file" && i.value)),
+        )
+      : [];
+    if (hidden.length !== 1 || !hidden[0]) return null;
+    hidden[0].setAttribute("data-ac-send", "1");
+    return { kind: "next", text: words(hidden[0]), disabled: false, hidden: true };
+  }
   button.setAttribute("data-ac-send", "1");
   return {
     kind: useNext ? "next" : "submit",
