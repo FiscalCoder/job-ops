@@ -908,7 +908,7 @@ export class RunController {
       if (why) return await this.hold(why);
       for (const step of this.settledSteps.values())
         if (step.state === "done" && overstatesDegree(step, await this.driver.readBack(step.entry)))
-          return await this.hold(`"${step.entry.label}" lists no diploma, only a Master's`);
+          return await this.hold(`"${step.entry.label}" was set to a doctorate for a diploma`);
       if (await this.driver.submitted())
         return await this.hold("The page already reads as applied");
       if (++this.pagesSent > MAX_PAGES_SENT)

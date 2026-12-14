@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ClaudeAnswer } from "../src/claude/questions.js";
+import { classifyField } from "../src/plan/classify.js";
 import { parseGreenhouseSchema } from "../src/plan/gh-schema.js";
 import { buildPlan, type FillPlan } from "../src/plan/planner.js";
 import { resumeFacts } from "../src/plan/resume-facts.js";
@@ -514,6 +515,8 @@ describe("consent choices, opt-ins and ID numbers", () => {
         bank,
       });
     const known = plan(new Map([...fullBank, ["identity.citizenship", "India"]]));
+    const after = classifyField(field("f", "If you selected a response to the prior question other than “none of the above,” please confirm whether any of these applies.", ["U.S. citizen", "Individual granted asylum in the U.S.", "Not applicable (I selected none of the above)"]) as never);
+    expect(after.rule).toEqual({ kind: "fixed", value: "Not applicable (I selected none of the above)" });
     expect(["a", "b", "c", "d"].map((ref) => entry(known, ref).value)).toEqual(["None of the above", "None of the above", "No", "I confirm"]);
     expect(entry(known, "a")).toMatchObject({ status: "fill", source: "rule:sanctions" });
     expect(entry(known, "e").status).toBe("needs-you");

@@ -210,18 +210,36 @@ export function createClaudeAnswerer(
     const key = cacheKey("draft", draftModel, question, context);
     const cached = cache.get(key) as ClaudeAnswer | null;
     if (cached) return factChecked(cached, question, context);
-    const message = await withAiPurpose("draft-answer", () =>
-      messages.create({
-        model: draftModel,
-        max_tokens: DRAFT_MAX_TOKENS,
-        system: DRAFT_SYSTEM,
-        messages: [
-          { role: "user", content: draftPromptBlocks(question, context) },
-        ],
-        output_config: { effort: "low" },
-      }),
-    );
-    usage("drafted 1 answer", message, onUsage);
+    const write = async (again = "") => {
+      const reply = await withAiPurpose("draft-answer", () =>
+        messages.create({
+          model: draftModel,
+          max_tokens: DRAFT_MAX_TOKENS,
+          system: DRAFT_SYSTEM,
+          messages: [
+            {
+              role: "user",
+              content: [...draftPromptBlocks(question, context), ...(again ? [{ type: "text" as const, text: again }] : [])],
+            },
+          ],
+          output_config: { effort: "low" },
+        }),
+      );
+      usage("drafted 1 answer", reply, onUsage);
+      return reply;
+    };
+    let message = await write();
+    const claims = (reply: typeof message) => {
+      const checked = factChecked({ kind: "draft", value: replyText(reply), model: draftModel }, question, context);
+      return (checked.kind === "draft" && checked.unverified) || [];
+    };
+    const unbacked = message.stop_reason === "refusal" ? [] : claims(message);
+    if (unbacked.length) {
+      const second = await write(
+        `<previous_answer>\n${replyText(message)}\n</previous_answer>\nNothing the candidate gave backs these in it: ${unbacked.slice(0, 12).join(", ")}. Write it again without them.`,
+      ).catch(() => null);
+      if (second && second.stop_reason !== "refusal" && claims(second).length < unbacked.length) message = second;
+    }
     if (message.stop_reason === "refusal")
       return {
         kind: "unknown",

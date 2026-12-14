@@ -118,6 +118,14 @@ const NOT_CONSENT =
 const BACKGROUND_CHECK =
   /\b(agree|consent|acknowledge|understand|willing|comfortable|authori[sz]e)\b.{0,160}\bbackground (check|verification|screening)/;
 const CHECK_FINDINGS = /reveal|disclos|anything|adverse|fail|criminal|convict/;
+/** Asks for a written answer, whatever words are in it ("data lineage and t-race-ability"). */
+const WRITING =
+  /^(please )?(describe|explain|discuss|suppose|imagine|walk (us|me)|tell (us|me) (about|how|why|more)|share (an?|your) (example|experience|time|story)|give (us )?an example|why\b|outline)|\b(describe|explain) (a|an|the|how|your|in)\b|\bhow (did|do|would|have|has) you(r)?\b(?! (hear|find|learn|come across|know))|\bwhat (are|is|was|were|did|would|do|components|services) (you|your)\b.{0,40}\b(approach|preferred(?! (first |full )?name| pronouns?| location| city)|techniques?|process|proudest|biggest|greatest|consider)\b/;
+export const asksForWriting = (label: string): boolean =>
+  label.trim().length > 25 && WRITING.test(label.toLowerCase().replace(/’/g, "'").trim());
+/** "If you answered Yes, …": about another answer, so no saved fact is its answer. */
+const FOLLOW_UP = /^if (you )?(have )?(selected|answered|chose|chosen|ticked|responded|said|yes|so)\b/;
+const YES_NO_ASK = /^(are|do|did|does|would|will|have|has|can|could|is|were|was)\b|\b(are|do|did|would|will|have|can) you\b/;
 const SIGN_NAME =
   /\btype your (full |legal |full legal )?name\b|\b(electronic|digital|typed|applicant'?s?|candidate'?s?|your) signature\b|^(e-?)?signature\s*\*?$/;
 const SIGN_DATE = /\btoday's date\b|\bdate signed\b|\b(signature|signing) date\b|\bdate of signature\b/;
@@ -172,7 +180,7 @@ const LABEL_RULES: readonly [RegExp, FieldRule][] = [
     },
   ],
   [/linked\s?in/, profile("linkedin")],
-  [/github/, profile("github")],
+  [/\bgithub\b(?!,? (copilot|actions))/, profile("github")],
   // Only labels asking for the link itself: "Do you have publications (blog posts…)?" isn't.
   [
     /^(personal )?(website|portfolio|blog)\b|(website|portfolio|blog) (url|link)|link to (your )?(personal )?(website|portfolio|blog)|personal (site|website)/,
@@ -193,10 +201,10 @@ const LABEL_RULES: readonly [RegExp, FieldRule][] = [
   // Before "current employer": "How much notice do you need to give your current employer?"
   [/notice period|how much notice/, bank("work.notice_period")],
   [
-    /(current|present).{0,20}(salary|ctc|compensation|pay)/,
+    /(current|present).{0,20}\b(salary|ctc|compensation|pay)\b/,
     bank("comp.current"),
   ],
-  [/(salary|ctc|compensation|pay)/, bank("comp.expected")],
+  [/\b(salary|ctc|compensation|pay)\b/, bank("comp.expected")],
   [/relocat/, bank("work.relocation")],
   [
     /(start date|when can you (start|join)|earliest.{0,20}(start|join)|available to (start|join))/,
@@ -250,10 +258,10 @@ const LABEL_RULES: readonly [RegExp, FieldRule][] = [
     /languages?.{0,40}(speak|fluent)|which languages/,
     bank("profile.languages"),
   ],
-  [/(gender|sex\b)/, { kind: "eeo", key: "eeo.gender" }],
-  [/(race|ethnic)/, { kind: "eeo", key: "eeo.race" }],
+  [/\b(gender|sex)\b/, { kind: "eeo", key: "eeo.gender" }],
+  [/\b(race|racial|ethnic(ity)?)\b/, { kind: "eeo", key: "eeo.race" }],
   [/veteran/, { kind: "eeo", key: "eeo.veteran" }],
-  [/disab/, { kind: "eeo", key: "eeo.disability" }],
+  [/\bdisab/, { kind: "eeo", key: "eeo.disability" }],
   [/pronoun/, { kind: "eeo", key: "eeo.pronouns" }],
   [/(sexual orientation|lgbt|transgender)/, { kind: "eeo", key: "eeo.other" }],
 ];
@@ -332,6 +340,15 @@ function ruleFor(field: FormField): FieldRule {
     if (name || date)
       return { kind: "signature", name, date: date || /\band (the )?date\b/.test(label) };
   }
+  const isText = field.type === "text" || field.type === "textarea";
+  if (FOLLOW_UP.test(label)) {
+    // After a sanctions question nothing applied to: the choice that says just that.
+    const none = field.options.find((o) => /^(not applicable|n\/a)\b/i.test(o.label.trim()));
+    return none && /none of the above/.test(label) && field.options.some((o) => /asylum|refugee/i.test(o.label))
+      ? { kind: "fixed", value: none.label }
+      : { kind: "question" };
+  }
+  if (isText && asksForWriting(label)) return { kind: "question" };
   if (SANCTIONS.test(label)) return { kind: "sanctions" };
   // "Processing of Personal Data", with "Acknowledge/Confirm" as its only choice.
   const agrees =
@@ -353,11 +370,17 @@ function ruleFor(field: FormField): FieldRule {
     const rule = LABEL_RULES.find(([pattern]) => pattern.test(label))?.[1];
     return rule && answersYesNo(rule) ? rule : { kind: "question" };
   }
-  return (
-    LABEL_RULES.find(([pattern]) => pattern.test(label))?.[1] ?? {
-      kind: "question",
-    }
-  );
+  const rule = LABEL_RULES.find(([pattern]) => pattern.test(label))?.[1];
+  // A saved Yes or No is no answer to "What is the address you'd work from? If you'd relocate, …".
+  if (
+    rule?.kind === "bank" &&
+    isText &&
+    label.length > 40 &&
+    bankKeyDef(rule.key)?.kind === "yesno" &&
+    !YES_NO_ASK.test(label)
+  )
+    return { kind: "question" };
+  return rule ?? { kind: "question" };
 }
 
 function actionClassFor(rule: FieldRule): ActionClass {

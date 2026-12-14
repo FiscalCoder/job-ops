@@ -7,7 +7,7 @@ import type { Step } from "../fill/supervisor";
 
 /** Answered from what you've saved, never estimated: work rights, pay, personal declarations, and promises that no AI was used. */
 export const SENSITIVE =
-  /visa|sponsor|work (permit|authori[sz]ation)|(authori[sz]ed|eligible|legal(ly)?|right) to work|citizen|nationality|immigration|salary|compensation|\bctc\b|\b(expected|current|base|desired) pay\b|remuneration|criminal|convict|felony|background check|non-?compete|sanction|export control|security clearance|disabilit|veteran|\bown words\b|plagiari|\b(not|without|no|never)\b.{0,60}\b(ai|artificial intelligence|chatgpt)\b/i;
+  /visa|sponsor|work (permit|authori[sz]ation)|(authori[sz]ed|eligible|legal(ly)?|right) to work|citizen|nationality|immigration|salary|compensation|\bctc\b|\b(expected|current|base|desired) pay\b|remuneration|criminal|convict|felony|background check|non-?compete|sanction|export control|security clearance|disabilit|veteran|asylum|refugee|\bown words\b|plagiari|\b(not|without|no|never)\b.{0,60}\b(ai|artificial intelligence|chatgpt)\b/i;
 
 /** The server's note on a low-confidence answer (planner.ts, unsure). */
 const BEST_GUESS = /^Claude was unsure/;
@@ -17,13 +17,13 @@ const guessed = (step: Step): boolean =>
   step.entry.status === "needs-you" || step.entry.value === null;
 
 /**
- * A list without your diploma was given the nearest degree above it ("Master of Science"): yours
- * to choose when you're there, never claimed for you when you aren't.
+ * A list without your diploma gets its closest choice, also a Master's (your call, 2026-12-14);
+ * a doctorate is never close to one.
  */
 export const overstatesDegree = (step: Step, shown: string): boolean =>
   /diploma/i.test([step.value ?? ""].flat().join(" ")) &&
   !/diploma/i.test(shown) &&
-  /\bmaster|\bm\.?sc?\b/i.test(shown);
+  /\bph\.? ?d|doctor/i.test(shown);
 
 /** Why this page can't be sent without you, or null when it can. */
 export function holdReason(
@@ -34,10 +34,12 @@ export function holdReason(
     const { label, required, check } = step.entry;
     if (step.state === "skipped" && required) return `No answer for "${label}"`;
     if (step.state !== "done") continue;
-    if (SENSITIVE.test(label) && guessed(step))
+    // The choice counts too: "please confirm which applies" was answered "granted asylum".
+    const about = `${label} ${[step.value ?? ""].flat().join(" ").slice(0, 200)}`;
+    if (SENSITIVE.test(about) && guessed(step))
       return `"${label}" has no saved answer of yours`;
     // A best estimate goes in when you're away (you asked for that); a claim nothing backs doesn't.
-    if (check && (SENSITIVE.test(label) || !BEST_GUESS.test(check)))
+    if (check && (SENSITIVE.test(about) || !BEST_GUESS.test(check)))
       return `Unsure about "${label}": ${check}`;
   }
   return problems[0] ? `The page says: ${problems[0]}` : null;

@@ -8,7 +8,7 @@ change its line here too. New fixes add a line.
 - Two fillers never type into the same fields | extension/test/one-filler.test.ts | a field being made ready holds off a second filler
 - A required location field gets Claude's try when nobody is there | extension/test/takeover-policy.test.ts | lets Claude try a location when nobody is there to fill it
 - Best estimates when away, never about pay or work rights | extension/test/unattended.test.ts | sends a best estimate, but never one about pay or work rights
-- No Master's claimed for a diploma | extension/test/unattended.test.ts | never claims a Master's for a diploma
+- A diploma the list doesn't have gets the closest choice, also a Master's (the user's rule), never a doctorate | extension/test/unattended.test.ts | takes a Master's as the closest to a diploma
 - A job that stops responding is held, the next ones still run | extension/test/autopilot-stuck.test.ts | a job that stops responding is held and the next ones still run
 - A run whose tab died is opened again | extension/test/keep-alive.test.ts | reopens a dead run with the same jobs, keeping how often each was started
 - Claude's fixes for a refused page: only fields and choices it has | server/test/generic-site.test.ts | a page the site refused: fixes come back only for fields and choices it has, without invented claims
@@ -24,3 +24,8 @@ change its line here too. New fixes add a line.
 - A Workday page that never answers doesn't leave the run waiting in silence | extension/test/workday-step-hang.test.ts | gives up on a page that never answers while it navigates
 - A sign-in page replaced while it's being answered is looked at again, not held | extension/test/wall-detached.test.ts | looks at the new page instead of giving up
 - Sanctions questions are answered from your saved country and citizenship | server/test/plan-planner.test.ts | sanctions: none applies to someone whose country and citizenship aren't named
+- A country named in a work-rights question comes before the job's own country | server/test/plan-personal-facts.test.ts | a country the question names comes before the job's own
+- A question asking for a written answer never gets a short saved fact (a word inside another word, a product's name) | server/test/plan-personal-facts.test.ts | no saved fact is pasted into
+- One ticked box answers a required "select all that apply" | extension/test/required-checkboxes.test.ts | one ticked box answers a required
+- A written answer with claims nothing backs is written again without them | server/test/claude-answerer.test.ts | writes a draft again without the claims nothing backs
+- A guessed asylum or refugee status is never sent | extension/test/unattended.test.ts | an asylum claim under a neutral question

@@ -148,6 +148,29 @@ describe("where, how and on what terms you'll work", () => {
     expect(sign("Today's date")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
+  it("a country the question names comes before the job's own", () => {
+    const at = (label: string) => answerTo(label, true, "Bengaluru, India")?.value;
+    expect(at("Are you legally eligible to work in Mexico?")).toBe("No");
+    expect(at("Are you legally eligible to work in India?")).toBe("Yes");
+    expect(at("Are you legally authorized to work in the country in which you are applying?")).toBe("Yes");
+  });
+
+  it.each([
+    "Describe a scenario where you needed to ensure data lineage and traceability in a Spark-based ETL pipeline.",
+    "How did you design the payment system, and what would you do differently?",
+    "Do you have hands-on experience with AI tools such as Cursor, GitHub Copilot or similar? Please list them.",
+    "What is the address from which you plan on working? If you would need to relocate, please type \"relocating\".",
+    "If you answered Yes, you may voluntarily disclose what type of work permit you hold.",
+    "If you answered \"Yes\" to having a relative at the company, please share the name.",
+  ])("no saved fact is pasted into: %s", (label) => {
+    const told = new Map([...yours, ["eeo.race", "Asian"], ["comp.expected", "10"], ["work.relocation", "Yes"], ["profile.github", "https://github.example/x"]]);
+    expect(plan(field(label, false), told)).toMatchObject({ source: "question", value: null });
+  });
+
+  it("a short question with 'preferred' in it still gets its saved answer", () => {
+    expect(plan(field("What is your preferred name?", false), new Map([...yours, ["identity.preferred_name", "Sam"]]))).toMatchObject({ value: "Sam" });
+  });
+
   it("a legal name is your legal name, else the usual full name", () => {
     const f = field("What is your Legal first and last name?", false);
     expect(plan(f)?.value).toBe("Priya");

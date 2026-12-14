@@ -294,6 +294,14 @@ export const BANK_KEYS: readonly BankKeyDef[] = [
     { hint: "For 'how many years of … do you have'." },
   ),
   def(
+    "profile.work_notes",
+    "Notes on what you did in each job",
+    "Profile",
+    "text",
+    "# Company (role, dates) …",
+    { hint: "Claude uses them, with your resume, to write answers to open questions." },
+  ),
+  def(
     "profile.languages",
     "Languages you speak fluently",
     "Profile",

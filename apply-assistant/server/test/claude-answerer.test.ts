@@ -100,6 +100,7 @@ describe("Claude answerer", () => {
       const { answerer } = setup(
         mapReply([answer({ ref: "q2", kind: "write", answer: [] })]),
         reply("At Initech I led a team of 40 engineers."),
+        reply("At Initech I led a team of 40 engineers."),
       );
       const first = await answerer.answer([why], context);
       expect(first.get("q2")).toMatchObject({
@@ -108,6 +109,31 @@ describe("Claude answerer", () => {
       });
       const again = await answerer.answer([why], context);
       expect(again.get("q2")).toEqual(first.get("q2"));
+    }));
+
+  it("writes a draft again without the claims nothing backs", () =>
+    runAsUser("u1", async () => {
+      const { create, answerer } = setup(
+        mapReply([answer({ ref: "q2", kind: "write", answer: [] })]),
+        reply("At Initech I led a team of 40 engineers."),
+        reply("I like building APIs."),
+      );
+      const answers = await answerer.answer([why], context);
+      expect(answers.get("q2")).toEqual({ kind: "draft", value: "I like building APIs.", model: "claude-sonnet-5-5" });
+      expect(JSON.stringify(create.mock.calls[2]?.[0].messages)).toContain("backs these in it: Initech, 40");
+    }));
+
+  it("drafts from your work notes, which also back its claims; the quick questions never see them", () =>
+    runAsUser("u1", async () => {
+      const { create, answerer } = setup(
+        mapReply([answer({ ref: "q2", kind: "write", answer: [] })]),
+        reply("At Initech I moved 40 services to Kubernetes."),
+      );
+      const bank = new Map([["profile.work_notes", "# Initech\n## Moving to Kubernetes\nI moved 40 services."]]);
+      const answers = await answerer.answer([why], { ...context, bank });
+      expect(answers.get("q2")).not.toHaveProperty("unverified");
+      expect(JSON.stringify(create.mock.calls[0]?.[0])).not.toContain("40 services");
+      expect(JSON.stringify(create.mock.calls[1]?.[0].messages)).toContain("I moved 40 services.");
     }));
 
   it("never lets the posting vouch for a draft's claims", () =>

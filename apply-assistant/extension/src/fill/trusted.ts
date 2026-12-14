@@ -513,8 +513,13 @@ export abstract class TrustedDriver implements FormDriver {
               )
             )
               continue;
-          } else if (input.type === "checkbox" ? input.checked : el.value.trim())
-            continue;
+          } else if (input.type === "checkbox") {
+            // "Select all that apply": each box says it's required, one ticked is enough.
+            const group = input.name
+              ? [...document.querySelectorAll<HTMLInputElement>(`input[type="checkbox"][name="${CSS.escape(input.name)}"]`)]
+              : [input];
+            if (group.some((box) => box.checked) || (group.length > 1 && group[0] !== input)) continue;
+          } else if (el.value.trim()) continue;
           const label = labelOf(el);
           if (label) empty.push(`Required and still empty: ${label}`);
         }

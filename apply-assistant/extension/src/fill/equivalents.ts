@@ -52,6 +52,7 @@ const GROUPS: readonly (readonly string[])[] = [
     "Post Graduation Diploma", "PGD", "Graduate Diploma",
     // Not listed at all: Master of Science, as you picked by hand (Network Solutions, 2026-12-02).
     "Master of Science", "MS", "M.S.", "MSc", "M.Sc", "Master's Degree",
+    "Masters", "M.Tech", "MTech", "Master of Technology",
   ],
   ["Doctorate", "PhD", "Ph.D.", "Ph.D", "Doctoral Degree", "Doctor of Philosophy"],
   ["High School", "High School Diploma", "HS", "Secondary School", "12th", "Higher Secondary"],

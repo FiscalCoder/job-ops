@@ -220,8 +220,10 @@ function resolveWorkAuth(
   const home = WHERE_YOU_ARE.test(label.toLowerCase().replace(/’/g, "'"))
     ? countryOf(input.bank.get("location.current_country") ?? "")
     : null;
-  const country =
-    home ?? jobCountry ?? countryOf(label.replace(/\bus\b/g, " "));
+  // A country the question names comes before the job's: "eligible to work in Mexico?" on a job
+  // in India (a form shared by all offices) was answered for India.
+  const asked = countryOf(label.replace(/\([^)]*\)/g, " ").replace(/\bus\b/g, " "));
+  const country = home ?? asked ?? jobCountry;
   if (!country)
     return missing(`bank:${key}`, "Couldn't tell which country this job is in");
   const authorized = countries.some(
@@ -234,9 +236,9 @@ function resolveWorkAuth(
     value: yes ? "Yes" : "No",
     source: home
       ? `bank:${key} (where you live: ${country})`
-      : jobCountry
-      ? `bank:${key} (job in ${country})`
-      : `bank:${key} (the question asks about ${country})`,
+      : asked
+      ? `bank:${key} (the question asks about ${country})`
+      : `bank:${key} (job in ${country})`,
     bankKey: key,
   };
 }
@@ -860,6 +862,8 @@ function resolveClaude(
       };
     }
     case "draft":
+      // Better no answer to an optional question than one with a claim nothing backs.
+      if (!field.required && answer.unverified?.length) return "skip";
       return {
         value: answer.value,
         source: `${by} draft`,

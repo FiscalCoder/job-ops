@@ -49,6 +49,8 @@ describe("holdReason", () => {
     ["a guessed visa answer", [step("Do you need visa sponsorship?", { source: "claude:haiku (40%)", check: "Claude was unsure (40%) about No" })], []],
     ["a criminal record answer nobody saved", [step("Have you been convicted of a felony?", { source: "claude:haiku", status: "needs-you", value: null })], []],
     ["a promise that no AI was used", [step("I agree to use only my own words; the use of AI will disqualify my application", { source: "claude:haiku", status: "needs-you", value: null }, { operate: true })], []],
+    ["an asylum claim under a neutral question", [step("Please confirm which applies", { check: "Claude was unsure (40%) about it" }, { value: "Individual granted asylum in the U.S." })], []],
+    ["an asylum claim Claude's takeover picked", [step("Please confirm which applies", { status: "needs-you", value: null }, { operate: true, value: ["Individual granted asylum in the U.S."] as never })], []],
     ["an unverified claim", [step("Team size", { check: "Not in your resume: 12" })], []],
     ["a required field left empty", [step("Notice period", {}, { state: "skipped" })], []],
     ["a problem on the page", [], ["Phone is not valid"]],
@@ -57,10 +59,11 @@ describe("holdReason", () => {
   });
 });
 
-it("never claims a Master's for a diploma", () => {
+it("takes a Master's as the closest to a diploma, never a doctorate", () => {
   const degree = step("Degree", {}, { value: "PG Diploma" });
-  expect(overstatesDegree(degree, "Master of Science")).toBe(true);
-  expect(overstatesDegree(degree, "M.Sc")).toBe(true);
+  expect(overstatesDegree(degree, "Doctor of Philosophy")).toBe(true);
+  for (const higher of ["Ph.D", "PhD", "Doctorate"]) expect(overstatesDegree(degree, higher), higher).toBe(true);
+  for (const fine of ["Master of Science", "M.Tech", "B.Com", "PG Diploma", "Other", "Some college"]) expect(overstatesDegree(degree, fine), fine).toBe(false);
   expect(overstatesDegree(degree, "Post Graduate Diploma (Masters level)")).toBe(false);
   expect(overstatesDegree(degree, "Other")).toBe(false);
   expect(overstatesDegree(step("Degree", {}, { value: "Master of Arts" }), "Master of Arts")).toBe(false);

@@ -2,6 +2,7 @@ import { type Response, Router } from "express";
 import { z } from "zod";
 import { BANK_KEYS, bankKeyDef } from "../bank/catalogue.js";
 import { normalizeAnswer } from "../bank/normalize.js";
+import { WORK_NOTES_KEY } from "../claude/work-notes.js";
 import { currencyOf } from "../plan/country.js";
 import type { AnswerBankRepo } from "../store/answer-bank-repo.js";
 import type { AuthedRequest } from "./auth.js";
@@ -9,11 +10,13 @@ import { sendError, sendOk } from "./envelope.js";
 
 /** Answer bank: the catalogue of keys the planner uses, with your saved values. */
 
+const MAX_NOTES_CHARS = 100_000;
 const answerBody = z.object({
   value: z.string().max(5000),
   isProtected: z.boolean().optional(),
   notes: z.string().max(2000).nullable().optional(),
 });
+const notesBody = answerBody.extend({ value: z.string().max(MAX_NOTES_CHARS) });
 const answerKey = z
   .string()
   .trim()
@@ -40,7 +43,7 @@ export function createAnswerBankRoutes(answers: AnswerBankRepo) {
 
   router.put("/answer-bank/:key", (req: AuthedRequest, res: Response) => {
     const key = answerKey.safeParse(req.params.key);
-    const body = answerBody.safeParse(req.body);
+    const body = (key.data === WORK_NOTES_KEY ? notesBody : answerBody).safeParse(req.body);
     if (!key.success || !body.success) {
       sendError(res, 400, "INVALID_REQUEST", "Invalid answer", {
         key: key.success ? undefined : key.error.flatten(),
