@@ -24,7 +24,7 @@ help, has Claude fix one problem.
 5. **suggest** mode keeps the patch in `/opt/self-heal/fixes`. **live** mode pushes it, waits for the
    deploy, and takes it back if the server isn't healthy after it.
 
-`SELF_HEAL_LOG.md` (repository root) says what was changed; `KEPT_FIXES.md` lists fixes that must stay.
+`SELF_HEAL_LOG.md` (in `apply-assistant/`) says what was changed; `KEPT_FIXES.md` lists fixes that must stay.
 
 Install: `install.sh`. Run now: `sudo systemctl start self-heal`. Log: `journalctl -u self-heal`.
 Stop: `sudo systemctl disable --now self-heal.timer`. Live: put a GitHub deploy key (write) at

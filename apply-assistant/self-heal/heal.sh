@@ -89,7 +89,7 @@ main() {
   local base="$DIR/base" before subject
   before=$(git -C "$base" rev-parse HEAD)
   git -C "$base" apply --unidiff-zero "$DIR/checked.patch"
-  cat "$io/out/note/log.md" >> "$base/SELF_HEAL_LOG.md"
+  cat "$io/out/note/log.md" >> "$base/apply-assistant/SELF_HEAL_LOG.md"
   cat "$io/out/note/kept.md" >> "$base/apply-assistant/KEPT_FIXES.md"
   subject=$(cat "$io/out/note/subject.txt")
   git -C "$base" add -A

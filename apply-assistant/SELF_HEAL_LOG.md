@@ -1,6 +1,6 @@
 # Self-heal log
 
-What self-heal changed, newest last. How it works: `apply-assistant/self-heal/README.md`.
+What self-heal changed, newest last. How it works: `self-heal/README.md`.
 
 ## 2026-12-14
 - Problem: died: The run went silent after: send
