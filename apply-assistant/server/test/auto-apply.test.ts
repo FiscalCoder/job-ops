@@ -50,6 +50,7 @@ describe("which job the server applies to", () => {
     const attempts = Array.from({ length: LIMITS.sentPerDay }, (_, i) => attempt(`j${i}`, "submitted"));
     expect(pick({ attempts }).job).toBeNull();
     expect(pick({ attempts, extra: 2 }).job).not.toBeNull();
+    expect(pick({ extra: 2, now: new Date("2026-12-15T18:00:00Z") }).job).not.toBeNull();
   });
 
   it("only between 9:00 and 22:00 your time", () => {

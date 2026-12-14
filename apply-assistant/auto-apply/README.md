@@ -30,7 +30,7 @@ door. When that connection is down there's no internet at all, never this server
 **Updates**: a change to the extension builds a new browser (`deploy-auto-apply.yml`), tries it on fake
 sites (`practice.mjs`) and only then uses it. Deploys wait for an application that's being filled.
 
-- Now: `sudo systemctl start auto-apply`. Two more than the day's 15: `sudo EXTRA=2 /opt/auto-apply/auto-apply.sh`, run twice. Log: `journalctl -u auto-apply`.
+- Now: `sudo systemctl start auto-apply`. Twenty more, at any hour, without a break: `sudo systemd-run --unit=auto-apply-extra --collect --setenv=SEND=20 /opt/auto-apply/auto-apply.sh` (stops by itself after two hours). Log: `journalctl -u auto-apply`.
 - Stop from the server: `sudo touch /opt/auto-apply/pause`; `sudo rm` it after.
 - No password is kept: each round gets a login for two hours (`token.ts`).
 - The browser runs without Chromium's own sandbox (the container has no rights and no files but its own folder).

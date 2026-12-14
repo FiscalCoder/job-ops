@@ -191,11 +191,12 @@ async function round(): Promise<void> {
   const now = new Date();
   const { autoApply } = await call<Status>(JOB_OPS, "/api/automation");
   if (!autoApply?.enabled) return say("Switched off in Job Ops (Settings, Automatic runs)");
-  if (!applyingNow(now, TIME_ZONE)) return dailySummary(now);
+  const extra = Number(process.env.EXTRA) || 0;
+  if (!extra && !applyingNow(now, TIME_ZONE)) return dailySummary(now);
   if (!(await exitIp())) return say("Waiting for the exit; applications stay in the queue");
   const full = await claudeFull();
   if (full) return say(`Waiting: ${full}`);
-  const { job, why } = pickJob({ ...(await everything(now)), extra: Number(process.env.EXTRA) || 0 });
+  const { job, why } = pickJob({ ...(await everything(now)), extra });
   say(why);
   if (!job) return;
 

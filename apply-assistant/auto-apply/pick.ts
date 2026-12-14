@@ -89,7 +89,7 @@ export interface PickInput {
   readonly applied: readonly Applied[];
   /** What this scheduler did before, oldest first. */
   readonly tried: readonly Tried[];
-  /** More than the day's 15, for a run started by hand. */
+  /** A run started by hand: so many more than the day's 15, at any hour. */
   readonly extra?: number;
 }
 export type Pick = { readonly job: QueuedJob; readonly why: string } | { readonly job: null; readonly why: string };
@@ -174,7 +174,7 @@ function trialJob(input: PickInput, open: readonly QueuedJob[]): QueuedJob | und
 export function pickJob(input: PickInput): Pick {
   const { now, timeZone, attempts } = input;
   const none = (why: string): Pick => ({ job: null, why });
-  if (!applyingNow(now, timeZone)) return none(`Applications go out from ${FROM_HOUR}:00 to ${UNTIL_HOUR}:00`);
+  if (!input.extra && !applyingNow(now, timeZone)) return none(`Applications go out from ${FROM_HOUR}:00 to ${UNTIL_HOUR}:00`);
   const day = localDay(now, timeZone);
   const sent = attempts.filter((a) => a.status !== "held" && localDay(utc(a.updatedAt), timeZone) === day).length;
   if (sent >= LIMITS.sentPerDay + (input.extra ?? 0)) return none(`Today's ${sent} applications are sent`);
