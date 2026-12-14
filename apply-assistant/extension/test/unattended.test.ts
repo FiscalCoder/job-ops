@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlanEntry, Step } from "../src/fill/supervisor";
-import { holdReason, overstatesDegree } from "../src/unattended/gate";
+import { holdReason, overstatesDegree, SENSITIVE } from "../src/unattended/gate";
 import { readOnward, readWall } from "../src/unattended/page-parts";
 
 /** Unattended autopilot: what it may send, and how it reads sign-ups, codes and buttons. */
@@ -27,6 +27,13 @@ describe("holdReason", () => {
     expect(holdReason([step("Any of these apply (U.S. sanctions)?", { source: "rule:sanctions" })], [])).toBeNull();
     expect(holdReason([step("I confirm this information is true and correct", { source: "claude:haiku" })], [])).toBeNull();
     expect(holdReason([step("Any of these apply (U.S. sanctions)?", { source: "claude:haiku", status: "needs-you", value: null }, { operate: true })], [])).toMatch(/sanctions/);
+  });
+
+  it("never agrees for you to a policy on AI in applications, however it's titled", () => {
+    for (const label of ["AI Policy for Application", "Our guidelines on artificial intelligence", "Statement on the use of AI", "I did not use ChatGPT for this application"]) expect(SENSITIVE.test(label), label).toBe(true);
+    // Why Claude left it, when the title says nothing.
+    expect(SENSITIVE.test("Please confirm Claude: Statement about AI use in this application is not settled by saved answers.")).toBe(true);
+    for (const label of ["Which AI tools have you used?", "Describe an AI project you built", "Years of experience with AI/ML"]) expect(SENSITIVE.test(label), label).toBe(false);
   });
 
   it("sends a best estimate, but never one about pay or work rights", () => {

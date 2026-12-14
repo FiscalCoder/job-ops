@@ -7,7 +7,7 @@ import type { Step } from "../fill/supervisor";
 
 /** Answered from what you've saved, never estimated: work rights, pay, personal declarations, and promises that no AI was used. */
 export const SENSITIVE =
-  /visa|sponsor|work (permit|authori[sz]ation)|(authori[sz]ed|eligible|legal(ly)?|right) to work|citizen|nationality|immigration|salary|compensation|\bctc\b|\b(expected|current|base|desired) pay\b|remuneration|criminal|convict|felony|background check|non-?compete|sanction|export control|security clearance|disabilit|veteran|asylum|refugee|\bown words\b|plagiari|\b(not|without|no|never)\b.{0,60}\b(ai|artificial intelligence|chatgpt)\b/i;
+  /visa|sponsor|work (permit|authori[sz]ation)|(authori[sz]ed|eligible|legal(ly)?|right) to work|citizen|nationality|immigration|salary|compensation|\bctc\b|\b(expected|current|base|desired) pay\b|remuneration|criminal|convict|felony|background check|non-?compete|sanction|export control|security clearance|disabilit|veteran|asylum|refugee|\bown words\b|plagiari|\b(not|without|no|never)\b.{0,60}\b(ai|artificial intelligence|chatgpt)\b|\b(ai|artificial intelligence)\b.{0,30}\b(polic(y|ies)|guidelines?|disclosure|use in (this|the|your) application)\b|\b(polic(y|ies)|guidelines?|statement|promise|declaration)\b.{0,40}\b(ai|artificial intelligence)\b/i;
 
 /** The server's note on a low-confidence answer (planner.ts, unsure). */
 const BEST_GUESS = /^Claude was unsure/;

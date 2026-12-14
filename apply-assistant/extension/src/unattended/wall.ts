@@ -129,11 +129,13 @@ async function waitForMail(
   since: string,
   timing: WallTiming,
   stopped: () => boolean,
+  /** Typed in before: the mailbox still has it, the site wants another. */
+  used = "",
 ) {
   const deadline = Date.now() + timing.mailWaitMs;
   while (!stopped()) {
     const found = await api.verification(host, since);
-    if (found.code || found.link) return found;
+    if ((found.code && found.code !== used) || found.link) return found;
     if (Date.now() > deadline) return null;
     await sleep(timing.mailPollMs);
   }
@@ -186,7 +188,7 @@ export async function passWall(
     if (wall.kind === "code") {
       if (again("code") > 2) return held(`The site didn't accept the emailed code (${wall.message || "no reason given"})`);
       api.note(`${host} asks for the code it emailed`);
-      const mail = await waitForMail(api, host, since, timing, options.stopped);
+      const mail = await waitForMail(api, host, since, timing, options.stopped, usedCode);
       if (!mail?.code || mail.code === usedCode)
         return held("The code the site emailed didn't arrive");
       usedCode = mail.code;
@@ -206,6 +208,12 @@ export async function passWall(
         if (go) await go.click();
         found = await settled(page, after.wall.fingerprint, timing.settleMs);
       } else found = after ?? (await settled(page, wall.fingerprint, timing.settleMs));
+      // Still the code's page, with nothing said against it: it's being checked (Oracle).
+      const checked = Date.now() + timing.settleMs;
+      while (found?.wall.kind === "code" && !found.wall.message && Date.now() < checked && !options.stopped()) {
+        await sleep(Math.min(1_000, timing.settleMs / 4));
+        found = await findWall(page);
+      }
       return null;
     }
 

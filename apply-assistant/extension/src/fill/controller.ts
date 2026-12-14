@@ -771,6 +771,8 @@ export class RunController {
   private readonly limit: ReturnType<typeof setTimeout> | null = null;
   private pagesSent = 0;
   private samePage = 0;
+  /** Set from looking for Next or Submit until what the click led to is known: nothing else goes on meanwhile. */
+  private onward: object | null = null;
   /** How often each page's fields were started since the last Next or Submit. */
   private readonly started = new Map<string, number>();
   /** Submit was clicked: from here it's never clicked again unless the site moves on itself. */
@@ -905,6 +907,9 @@ export class RunController {
    * "sending" is saved before Submit is clicked, so it can't be sent twice, even after a crash.
    */
   private async sendOn(help: UnattendedHelp): Promise<void> {
+    if (this.onward) return;
+    const turn = {};
+    this.onward = turn;
     try {
       if (this.tabClosed) return await this.hold("The form's tab was closed");
       // A page after Submit that isn't the form or a confirmation: nothing here is ours to send.
@@ -922,8 +927,8 @@ export class RunController {
       const { page, frame } = (this.driver as TrustedDriver).where();
       if (await captchaShowing(page)) return await this.hold("The form shows a captcha");
       let button: Onward | null = await frame.evaluate(readOnward);
-      // Workday's Review shows Submit greyed out until it has loaded.
-      for (let i = 0; button?.disabled && i < ENABLE_TRIES; i++) {
+      // Greyed out or hidden until the page has loaded or taken the upload (Workday's Review, Avature).
+      for (let i = 0; (!button || button.disabled) && i < ENABLE_TRIES; i++) {
         await new Promise((resolve) => setTimeout(resolve, 1_000));
         if (this.closed || this.holding) return;
         button = await frame.evaluate(readOnward);
@@ -955,6 +960,8 @@ export class RunController {
       await this.afterOnward(help, button.kind, since);
     } catch (error) {
       await this.hold(`Something went wrong: ${errorText(error)}`);
+    } finally {
+      if (this.onward === turn) this.onward = null;
     }
   }
 
@@ -975,6 +982,7 @@ export class RunController {
           this.trace.event("error", `Couldn't save that it was sent: ${errorText(error)}`),
         );
         this.apply({ type: "submitted" });
+        this.onward = null;
         return this.loop();
       }
       const wall = await help.pass(this.page, this.trace, {
@@ -1003,6 +1011,7 @@ export class RunController {
         return this.hold(`The site refused the page: ${refused[0]}`);
       // Next was refused: what it marks wrong is filled once more.
       this.rechecked = false;
+      this.onward = null;
       return this.loop();
     }
     return this.hold(
@@ -1532,6 +1541,7 @@ export class RunController {
   ): Promise<void> {
     if (!this.wizard || this.closed) return;
     this.clearTimer();
+    this.onward = null;
     this.busy = true;
     if (await this.toWorkday()) step = (await this.wizard?.step()) || step;
     const wizard = this.wizard;
@@ -1639,8 +1649,9 @@ export class RunController {
     });
     if (!planned?.length || this.closed || this.pageStep !== step) return;
     this.early = { step, entries: planned };
-    // At rest (review, waiting for you): taken now; mid-field: right after it.
-    if (!this.busy && !this.state.paused) {
+    // At rest (review, waiting for you): taken now; mid-field: right after it. Never while Next
+    // or Submit is on its way: it would be clicked twice.
+    if (!this.busy && !this.onward && !this.state.paused) {
       this.clearTimer();
       void this.loop();
     }
@@ -1928,7 +1939,7 @@ export class RunController {
     const unanswered =
       step.entry.status === "needs-you" || step.value === null;
     // Work rights, pay and legal questions are never Claude's to settle without you.
-    if (unanswered && step.entry.required && this.unattended && SENSITIVE.test(step.entry.label))
+    if (unanswered && step.entry.required && this.unattended && SENSITIVE.test(`${step.entry.label} ${step.entry.reason ?? ""}`))
       return false;
     if (unanswered && step.entry.required)
       return this.escalate(step, step.note ?? "no saved answer");

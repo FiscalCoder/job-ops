@@ -306,7 +306,9 @@ async function walk(
         return { kind: "closed", tabId, url: info.url, reason: `${PAGE_SAYS} "${info.closed}"` };
       // A known system's posting, open: its run finds the form itself.
       if (deps.checkOnly) return { kind: "form", tabId, url: info.url };
-      const wall = await deps.passWall?.(page, clickedAt);
+      // With an Apply button not tried yet, an email box is the header's sign-in or job alerts (Cisco), not in the way.
+      const applyFirst = !info.login && info.apply.some((a) => !triedTexts.has(a.text.toLowerCase()));
+      const wall = applyFirst ? undefined : await deps.passWall?.(page, clickedAt);
       if (wall?.kind === "held")
         return { kind: "login", tabId, url: info.url, reason: wall.reason };
       if (wall?.kind === "passed") {

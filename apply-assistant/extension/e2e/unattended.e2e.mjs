@@ -15,7 +15,7 @@ const SERVER_HOST = "apply.hueint.com";
 const PASSWORD = "Xk7!mPq2@vRt9$Lw";
 const at = (id, p = "/job") => `https://careers.${id}.example:8443${p}`;
 
-const IDS = ["code", "signup", "silent", "captcha", "salary", "unsure", "exists", "refused", "closed", "dead", "workday", "slow", "school", "late", "hung", "sentbefore", "notasked"].filter((id) => !process.env.ONLY || process.env.ONLY.split(",").includes(id));
+const IDS = ["code", "signup", "silent", "captcha", "salary", "unsure", "exists", "refused", "closed", "dead", "workday", "slow", "school", "late", "hung", "sentbefore", "twice", "notasked"].filter((id) => !process.env.ONLY || process.env.ONLY.split(",").includes(id));
 const JOBS = IDS.map((jobId, i) => ({
   jobId,
   score: 99 - i,
@@ -97,6 +97,15 @@ const SITES = {
     `document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); ${hit("next")}; location.href = "/form2"; });`,
   ),
   [at("signup", "/form2")]: form("", THANKS),
+  // A job alert's email box next to Apply; then a Next that shows up late and takes its time, while
+  // Claude's own read of the page comes back.
+  [at("twice")]: page(`<main><h1>Engineer</h1><label>Email address <input type="email" id="alerts"></label><button id="al">Continue</button><a href="/form?utm_source=indeed">Apply now</a></main>`, `document.getElementById("al").onclick = () => ${hit("alerts")};`),
+  [at("twice", "/form?utm_source=indeed")]: page(
+    `<h1>About you</h1><form id="f">${FIELDS}<button type="submit" id="go" style="display:none">Continue</button></form>`,
+    `setTimeout(() => { document.getElementById("go").style.display = ""; }, 5000);
+     document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); ${hit("next")}; setTimeout(() => { location.href = "/form2"; }, 8000); });`,
+  ),
+  [at("twice", "/form2")]: form("", THANKS),
   [at("silent")]: form("", ""),
   [at("captcha")]: form(
     `<iframe src="https://www.recaptcha.example:8443/recaptcha/anchor" width="304" height="78"></iframe>`,
@@ -269,6 +278,10 @@ function stubServer(route, url) {
   }
   if (/\/operate$/.test(url.pathname)) return takeovers.push(url.pathname), route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ ok: false, error: { code: "NO_KEY", message: "no key" } }) });
   if (/^\/plans\/\w+\/navigate$/.test(url.pathname)) return ok(route, { action: "stuck", ref: "", why: "stub", cost: 0, spent: 0 });
+  if (/^\/plans\/\w+\/page$/.test(url.pathname) && url.pathname.includes("/twice/") && body().screenshot && !route.waited) {
+    route.waited = true;
+    return setTimeout(() => stubServer(route, url), 10_000);
+  }
   if (/^\/plans\/\w+\/page$/.test(url.pathname))
     return ok(route, {
       schemaHash: "x", jobCountry: null, summary: {}, add: [],
@@ -358,8 +371,8 @@ try {
   check("only the posting that says it's closed is expired; a dead link is held", JSON.stringify(expired) === '["closed"]' && status("dead") === "held", JSON.stringify(expired) + about("dead"));
   check("a job it may have sent before is never opened again", !opened.has("careers.sentbefore.example"));
   check("a job not on the list is never opened", !opened.has("careers.notasked.example"));
-  check("\"sending\" is saved before every Submit", history.filter((h) => h.status === "sending").every((h) => h.submits === 0) && history.filter((h) => h.status === "sending").length === 9, JSON.stringify(history));
-  check("marked applied only when confirmed", ended.filter((o) => o === "submitted").length === 6, JSON.stringify(ended));
+  check("\"sending\" is saved before every Submit", history.filter((h) => h.status === "sending").every((h) => h.submits === 0) && history.filter((h) => h.status === "sending").length === 10, JSON.stringify(history));
+  check("marked applied only when confirmed", ended.filter((o) => o === "submitted").length === 7, JSON.stringify(ended));
   const wd = at_("workday");
   const wdMade = wd.find((h) => h.what === "signup")?.data;
   check("Workday: Apply Manually, sign in with email, makes the account with your email and the site's password", wdMade?.email === "testy@example.com" && wdMade.p1 === PASSWORD && wdMade.p2 === PASSWORD, about("workday"));
@@ -369,6 +382,7 @@ try {
   check("a page Chrome never calls loaded is still filled and sent", submits("slow") === 1 && status("slow") === "submitted", about("slow"));
   check("a school the list doesn't have: Other; Enter never sends the form; an optional list it can't fill is left empty", submits("school") === 1 && at_("school")[0]?.data?.school === "Other" && status("school") === "submitted", about("school"));
   check("a server that never answers once: the run still ends and autopilot goes on", hung && status("hung") === "unconfirmed" && submits("hung") === 1, about("hung"));
+  check("Apply comes before a job alert's email box; a late Next is waited for, and clicked once", submits("twice") === 1 && status("twice") === "submitted" && ["next", "alerts"].map((w) => at_("twice").filter((h) => h.what === w).length).join() === "1,0", about("twice"));
   const lateNexts = at_("late").filter((h) => h.what === "next").map((h) => h.data);
   check("a question that appears late is answered before going on", lateNexts[0]?.sponsor === "No", JSON.stringify(lateNexts));
   check("a page the site refuses: Claude says which field and value, the filler sets it, and it goes on", repairs.length === 1 && repairs[0].errors.some((e) => e.includes("4 digits")) && submits("late") === 1 && status("late") === "submitted", about("late") + JSON.stringify(repairs));

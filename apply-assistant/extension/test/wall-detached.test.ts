@@ -30,6 +30,19 @@ describe("a sign-in page that is replaced while it's being answered", () => {
     expect(result.kind).not.toBe("held");
   });
 
+  it("a code being checked isn't asked for again", async () => {
+    const CODE = { ...SIGNIN, kind: "code", message: "" };
+    let looks = 0;
+    const box = { click: async () => {} };
+    // Its page redraws a little while it checks, then goes on.
+    const main = { url: () => "https://acme.example/code", childFrames: () => [], $$: async () => [box], evaluate: async () => (looks++ < 5 ? { ...CODE, fingerprint: `code${looks}` } : JOB) };
+    const keyboard = { down: async () => {}, up: async () => {}, press: async () => {}, type: async () => {} };
+    let asked = 0;
+    const api = { verification: async () => (asked++, { code: "481920", link: null }), accountReady: async () => {}, note: () => {} } as unknown as WallApi;
+    const result = await passWall({ mainFrame: () => main, keyboard } as never, api, { since: new Date(), stopped: () => false, timing: { settleMs: 200, mailPollMs: 1, mailWaitMs: 1 } });
+    expect([result.kind, asked]).toEqual(["passed", 1]);
+  });
+
   it("still reports any other error", async () => {
     const main = { url: () => "https://acme.example/login", childFrames: () => [], evaluate: async () => SIGNIN, $$: async () => { throw new Error("boom"); } };
     const api = { account: async () => ({ host: "acme.example", email: "a@example.com", password: "x", ready: true }) } as unknown as WallApi;
