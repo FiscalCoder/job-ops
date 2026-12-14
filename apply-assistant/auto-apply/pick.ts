@@ -115,6 +115,9 @@ const viaFreehire = (link: string | null): boolean => Boolean(link && /(^|\.)fre
 /** Systems applications were sent on and confirmed. */
 const PROVEN = /^(greenhouse|ashby|lever|myworkdayjobs\.com)$/;
 const WALL = /captcha|security check|leads to LinkedIn or a job board/i;
+/** Submit was clicked, but a captcha is in the way (Lever): not sent, not a fault, and still never tried again. */
+const captchaAtSubmit = (t: { readonly status?: string; readonly outcome?: string; readonly reason: string }): boolean =>
+  (t.status ?? t.outcome) === "unconfirmed" && WALL.test(t.reason);
 const WALL_DAYS = 7;
 /** The site a job's link is on; all of freehire's are one here. */
 const siteOf = (system: string): string => system.split(" ")[0] ?? system;
@@ -125,7 +128,7 @@ const siteOf = (system: string): string => system.split(" ")[0] ?? system;
  */
 const walled = ({ now, tried }: PickInput): Set<string> => {
   const recent = tried.filter((t) => t.outcome !== "offline" && Date.parse(t.at) > now.getTime() - WALL_DAYS * DAY_MS);
-  return new Set([...new Set(recent.map((t) => siteOf(t.system)))].filter((s) => lastInARow(recent.filter((t) => siteOf(t.system) === s), (t) => t.outcome === "held" && WALL.test(t.reason))));
+  return new Set([...new Set(recent.map((t) => siteOf(t.system)))].filter((s) => lastInARow(recent.filter((t) => siteOf(t.system) === s), (t) => captchaAtSubmit(t) || (t.outcome === "held" && WALL.test(t.reason)))));
 };
 
 /** Every job that may be applied to, the best first. */
@@ -176,11 +179,11 @@ export function pickJob(input: PickInput): Pick {
   const none = (why: string): Pick => ({ job: null, why });
   if (!input.extra && !applyingNow(now, timeZone)) return none(`Applications go out from ${FROM_HOUR}:00 to ${UNTIL_HOUR}:00`);
   const day = localDay(now, timeZone);
-  const sent = attempts.filter((a) => a.status !== "held" && localDay(utc(a.updatedAt), timeZone) === day).length;
+  const sent = attempts.filter((a) => a.status !== "held" && !captchaAtSubmit(a) && localDay(utc(a.updatedAt), timeZone) === day).length;
   if (sent >= LIMITS.sentPerDay + (input.extra ?? 0)) return none(`Today's ${sent} applications are sent`);
   const started = startedToday(input);
   if (started.length >= LIMITS.startedPerDay) return none(`${LIMITS.startedPerDay} jobs were tried today`);
-  if (lastInARow(started.filter((t) => t.outcome === "submitted" || t.outcome === "unconfirmed"), (t) => t.outcome === "unconfirmed"))
+  if (lastInARow(started.filter((t) => t.outcome === "submitted" || (t.outcome === "unconfirmed" && !captchaAtSubmit(t))), (t) => t.outcome === "unconfirmed"))
     return none(`The last ${LIMITS.inARow} got no confirmation: nothing more today`);
 
   const open = openJobs(input);

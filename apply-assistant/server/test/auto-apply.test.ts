@@ -123,6 +123,14 @@ describe("which job the server applies to", () => {
     expect(pick({ tried: [...three, tried("d", "submitted")] }).job).not.toBeNull();
   });
 
+  it("a captcha at Submit isn't sent and isn't a fault: the day goes on, its site moves back, the job is never retried", () => {
+    const reason = "No confirmation after Submit: a captcha on the page isn't solved";
+    const three = ["a", "b", "c"].map((id) => tried(id, "unconfirmed", { reason, system: "lever" }));
+    const attempts = Array.from({ length: LIMITS.sentPerDay }, (_, i) => ({ ...attempt(`j${i}`, "unconfirmed"), reason }));
+    expect(pick({ tried: three, attempts }).job?.jobId).toBe("acme");
+    expect(pick({ attempts: [{ ...attempt("acme", "unconfirmed"), reason }] }).job).toBeNull();
+  });
+
   it("a job cut off by the connection is tried three times at most, and doesn't use up the day", () => {
     const cut = (n: number) => Array.from({ length: n }, () => tried("acme", "offline"));
     expect(pick({ tried: cut(2) }).job?.jobId).toBe("acme");

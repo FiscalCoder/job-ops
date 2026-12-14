@@ -40,7 +40,7 @@ import {
 } from "../unattended/gate";
 import type { UnattendedHelp } from "../unattended/helper";
 import { type Onward, readOnward } from "../unattended/page-parts";
-import { captchaShowing } from "../unattended/wall";
+import { captchaShowing, unsolvedCaptcha } from "../unattended/wall";
 import { recipeHost, unlearn } from "./site-help";
 import { refuseCookies } from "./cookie-banner";
 import { takeoverSkipped } from "./takeover-policy";
@@ -1015,7 +1015,7 @@ export class RunController {
       return this.loop();
     }
     return this.hold(
-      kind === "submit" ? "No confirmation after Submit" : "Next didn't move the page on",
+      `${kind === "submit" ? "No confirmation after Submit" : "Next didn't move the page on"}${(await unsolvedCaptcha(this.page)) ? ": a captcha on the page isn't solved" : ""}`,
     );
   }
 

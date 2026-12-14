@@ -95,6 +95,31 @@ export async function captchaShowing(page: Page): Promise<boolean> {
   }
 }
 
+/**
+ * A captcha the form still waits for, also an invisible one that only asks once Submit is clicked
+ * (Lever): every box for its answer is empty, and the form with its button is still there.
+ */
+export async function unsolvedCaptcha(page: Page): Promise<boolean> {
+  const main = page.mainFrame();
+  const found = await Promise.all(
+    [main, ...main.childFrames()].map((f) =>
+      within(
+        () =>
+          f.evaluate(() => {
+            const answers = [
+              ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+                "[name='g-recaptcha-response'], [name='h-captcha-response'], [name='cf-turnstile-response']",
+              ),
+            ].filter((a) => a.closest("form")?.querySelector("button, input[type='submit']"));
+            return answers.length > 0 && answers.every((a) => !a.value);
+          }),
+        FRAME_READ_MS,
+      ).catch(() => false),
+    ),
+  );
+  return found.some(Boolean);
+}
+
 async function type(page: Page, box: ElementHandle, value: string): Promise<void> {
   await box.click();
   await page.keyboard.down("Control");
