@@ -4,12 +4,14 @@ import path from "node:path";
 import type { HealReport } from "../server/src/tools/heal-report.ts";
 import { parseDiff, refusals } from "./guard.ts";
 import { claudeArgs } from "./helpers.ts";
+import { labTool, MAX_MINUTES, serveLab } from "./lab.ts";
 import { type HealState, pickProblem, type Room } from "./pick.ts";
 
 /**
  * The steps of one self-heal, each in its own throwaway container (heal.sh):
  *   pick   choose the problem            agent  Claude edits a copy of the code
  *   guard  refuse what a fix may not do  check  the new test fails before, everything passes after
+ *   lab    runs Claude's commands, sealed off (lab.ts); lab-tool is its other end, next to Claude
  *   note   the log and kept-fixes lines  state  remember the outcome
  * Folders: /io/private (report with private texts), /io/out (between steps), /base (the code as
  * published, read only), /work (Claude's copy).
@@ -30,7 +32,8 @@ interface Input {
 }
 const input = () => read<Input>(path.join(IO, "private", "input.json"));
 const STATE = path.join(IO, "private", "state.json");
-const AGENT_MINUTES = 45;
+const AGENT_MINUTES = 100;
+const NOTE_CHARS = 4_000;
 /** Claude itself failed (limit, connection): not a try at the problem. */
 const NOT_REACHED = 3;
 const APPLYING_HOURS = [9, 22] as const;
@@ -41,29 +44,31 @@ function pick(): number {
   const now = new Date();
   const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: process.env.HEAL_TZ ?? "UTC" }).format(now));
   const applying = hour >= APPLYING_HOURS[0] && hour < APPLYING_HOURS[1];
-  const choice = pickProblem(report, readOr<HealState>(STATE, { problems: {} }), room, now, applying);
+  const state = readOr<HealState>(STATE, { problems: {} });
+  const choice = pickProblem(report, state, room, now, applying);
   console.log(choice.why);
   if (!choice.problem) return 10;
   const jobs = new Set(choice.problem.jobs);
   const applications = report.applications.filter((a) => jobs.has(a.id)).slice(0, 4);
-  const page = applications.map((a) => pages[a.id]).find(Boolean) ?? "(no snapshot)";
-  writeFileSync(out("problem.json"), JSON.stringify({ ...choice, counts: report.counts, applications, page }));
+  const page = pages[choice.problem.key] ?? "(no snapshot)";
+  writeFileSync(out("problem.json"), JSON.stringify({ ...choice, counts: report.counts, applications, page, earlier: state.problems[choice.problem.key]?.note ?? "" }));
   return 0;
 }
 
 function agent(): number {
-  const { problem, applications, page, counts } = read<Record<string, unknown>>(out("problem.json"));
+  const { problem, applications, page, counts, earlier } = read<Record<string, unknown>>(out("problem.json"));
   const failures = existsSync(out("failures.txt")) ? readFileSync(out("failures.txt"), "utf8") : "";
   const prompt = [
     readFileSync(new URL("./prompt.md", import.meta.url), "utf8"),
     `<evidence>\n<problem>${JSON.stringify(problem)}</problem>\n<outcomes>${JSON.stringify(counts)}</outcomes>\n<applications>${JSON.stringify(applications, null, 1)}</applications>\n<page_html>${page}</page_html>\n</evidence>`,
+    earlier ? `What you found the last time you looked at this problem:\n<earlier>\n${earlier}\n</earlier>` : "",
     failures ? `Your change so far is in the files. It was refused; fix exactly this, or undo it:\n<refused>\n${failures}\n</refused>` : "",
   ].join("\n\n");
   const run = spawnSync(
     "claude",
     claudeArgs(process.env.HEAL_MODEL),
     // Helpers are waited for: a background one could outlive the answer.
-    { cwd: WORK, input: prompt, encoding: "utf8", env: { ...process.env, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" }, timeout: AGENT_MINUTES * 60_000, maxBuffer: 64 * 1024 * 1024 },
+    { cwd: WORK, input: prompt, encoding: "utf8", env: { ...process.env, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1", MCP_TOOL_TIMEOUT: String((MAX_MINUTES + 5) * 60_000) }, timeout: AGENT_MINUTES * 60_000, maxBuffer: 64 * 1024 * 1024 },
   );
   if (run.status !== 0) {
     console.log(`Claude stopped: ${(run.stderr || run.stdout || String(run.error)).slice(0, 400)}`);
@@ -191,8 +196,9 @@ function remember(outcome: string | undefined): number {
   // Claude saw no code to change: only the problem happening again is worth another look.
   const settled = outcome === "fixed" || (existsSync(out("failures.txt")) && readFileSync(out("failures.txt"), "utf8").startsWith("Nothing was changed"));
   const tries = (state.problems[problem.key]?.tries ?? 0) + 1;
+  const found = existsSync(out("reply.txt")) ? readFileSync(out("reply.txt"), "utf8").slice(-NOTE_CHARS) : "";
   const next: HealState = {
-    problems: { ...state.problems, [problem.key]: { tries, ...(settled ? { fixedAt: now } : {}) } },
+    problems: { ...state.problems, [problem.key]: { tries, ...(settled ? { fixedAt: now } : {}), ...(found ? { note: found } : {}) } },
     lastFix: now,
   };
   writeFileSync(STATE, JSON.stringify(next, null, 1));
@@ -209,6 +215,10 @@ function jobs(): number {
 }
 
 const steps: Record<string, () => number> = { pick, jobs, agent, guard, check, note, state: () => remember(process.argv[3]) };
-const step = steps[process.argv[2] ?? ""];
-if (!step) throw new Error(`Unknown step: ${process.argv[2]}`);
-process.exit(step());
+// These two stay up until they're stopped.
+const services: Record<string, () => void> = { lab: () => void serveLab(WORK, TOOLS), "lab-tool": labTool };
+const service = services[process.argv[2] ?? ""];
+const step = service ? null : steps[process.argv[2] ?? ""];
+if (service) service();
+else if (!step) throw new Error(`Unknown step: ${process.argv[2]}`);
+else process.exit(step());

@@ -70,10 +70,24 @@ main() {
 
   step --network none -e HEAL_TZ="$HEAL_TZ" -v "$io:/io" -- pick || { [ $? = 10 ] && exit 0; exit 1; }
 
+  # Everything recorded, masked, and the lab to try things in (lab.ts): sealed off like the check.
+  docker logs --since 72h apply-assistant 2>&1 | docker exec -i apply-assistant \
+    node --no-warnings --import tsx server/src/tools/heal-evidence.ts --user "$HEAL_USER" --days 3 --out /tmp/heal-evidence \
+    || { say "the recordings couldn't be read"; tell "Self-heal stopped" "It couldn't read the recordings"; exit 1; }
+  rm -rf "$io/evidence" "$io/lab"; mkdir -p "$io/lab"
+  docker cp -q apply-assistant:/tmp/heal-evidence "$io/evidence"
+  docker exec apply-assistant rm -rf /tmp/heal-evidence
+  git -C "$DIR/base" log -p -40 --no-merges -- apply-assistant > "$DIR/git-log.txt"
+  head -c 1500000 "$DIR/git-log.txt" > "$io/evidence/git-log.txt"; rm "$DIR/git-log.txt"
+  chown -R 1000:1000 "$io/evidence" "$io/lab"
+  docker rm -f heal-lab >/dev/null 2>&1 || true
+  trap 'docker rm -f heal-lab >/dev/null 2>&1; rm -rf "$DIR/io/evidence"' EXIT
+  step -d --name heal-lab --init --network heal-sealed --shm-size 1g -v "$DIR/work:/work:ro" -v "$io/evidence:/evidence:ro" -v "$io/lab:/lab" -- lab >/dev/null
+
   local ok=""
   for round in 1 2; do
-    # The only step with the login and the internet; it can read and edit its copy, and run nothing.
-    CLAUDE_CODE_OAUTH_TOKEN="$token" step -e CLAUDE_CODE_OAUTH_TOKEN -e HOME=/tmp -v "$io/out:/io/out" -v "$DIR/work:/work" -- agent \
+    # The only step with the login and the internet; what it runs goes to the lab.
+    CLAUDE_CODE_OAUTH_TOKEN="$token" step -e CLAUDE_CODE_OAUTH_TOKEN -e HOME=/tmp -v "$io/out:/io/out" -v "$DIR/work:/work" -v "$io/evidence:/evidence:ro" -v "$io/lab:/lab" -- agent \
       || { say "Claude couldn't be reached; next round"; exit 0; }
     step --network none -v "$io:/io" -v "$DIR/plain:/base:ro" -v "$DIR/work:/work:ro" -- guard || { grep -q '^Nothing was changed' "$io/out/failures.txt" && break; continue; }
     cp "$io/out/fix.patch" "$DIR/checked.patch"
@@ -84,6 +98,7 @@ main() {
     cp "$DIR/tests/failures.txt" "$io/out/failures.txt" 2>/dev/null && chown 1000:1000 "$io/out/failures.txt" || true
   done
   unset token
+  docker rm -f heal-lab >/dev/null 2>&1 || true
 
   if [ -z "$ok" ]; then
     step --network none -v "$io:/io" -- state failed

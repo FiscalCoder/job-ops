@@ -1,9 +1,15 @@
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { parseDiff, refusals } from "../../self-heal/guard.js";
-import { claudeArgs, HELPERS, LEAD_MODEL } from "../../self-heal/helpers.js";
+import { claudeArgs, HELPERS, LAB_TOOL, LEAD_MODEL } from "../../self-heal/helpers.js";
 import { pickProblem, type Room } from "../../self-heal/pick.js";
+import { answer, runInLab, shortened } from "../../self-heal/lab.js";
 import { openStore } from "../src/store/db.js";
-import { buildHealReport, type HealReport, masker, type Problem, problemKey } from "../src/tools/heal-report.js";
+import { writeEvidence } from "../src/tools/heal-evidence.js";
+import { buildHealReport, type HealReport, masker, type Problem, problemKey, problemPages } from "../src/tools/heal-report.js";
 
 const diff = (file: string, added: string[], removed: string[] = [], head = "") =>
   `diff --git a/${file} b/${file}\n${head}--- a/${file}\n+++ b/${file}\n@@ -1 +1 @@\n${[...removed.map((l) => `-${l}`), ...added.map((l) => `+${l}`)].join("\n")}\n`;
@@ -20,6 +26,52 @@ describe("who works on a self-heal fix", () => {
     expect([...new Set(tools)].sort()).toEqual(["Agent", "Edit", "Glob", "Grep", "Read", "Write"]);
     expect(HELPERS.finder.tools).not.toContain("Edit");
     expect(Object.values(HELPERS).map((h) => h.model as string)).not.toContain(LEAD_MODEL);
+  });
+});
+
+describe("the lab", () => {
+  const ask = async () => ({ text: "exit 0\nok", image: "aW1n" });
+  const call = (args: object) => answer({ id: 1, method: "tools/call", params: { name: "run", arguments: args } }, ask);
+
+  it("is the only place Claude can run something, and the helpers can't", () => {
+    expect(claudeArgs()).toContain(LAB_TOOL);
+    expect(claudeArgs().filter((a) => a.startsWith("mcp__"))).toEqual([LAB_TOOL]);
+    expect(Object.values(HELPERS).flatMap((h) => [...h.tools] as string[])).not.toContain(LAB_TOOL);
+  });
+
+  it("speaks Claude's tool protocol: its tool, a result with a picture, and errors it can read", async () => {
+    expect(await answer({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } }, ask)).toMatchObject({ result: { protocolVersion: "2025-06-18" } });
+    expect(await answer({ method: "notifications/initialized" }, ask)).toBeNull();
+    expect(await answer({ id: 2, method: "tools/list" }, ask)).toMatchObject({ result: { tools: [{ name: "run" }] } });
+    expect(await call({ command: "ls" })).toMatchObject({ result: { content: [{ text: "exit 0\nok" }, { type: "image", data: "aW1n" }] } });
+    expect(await call({})).toMatchObject({ result: { isError: true } });
+    const gone = await answer({ id: 3, method: "tools/call", params: { name: "run", arguments: { command: "ls" } } }, async () => Promise.reject(new Error("gone")));
+    expect(gone).toMatchObject({ result: { isError: true } });
+  });
+
+  it("long output keeps its start and end, and says where the rest is", () => {
+    const text = shortened(`first error${"x".repeat(50_000)}total`, "/tmp/run-1.log");
+    expect(text.length).toBeLessThan(25_000);
+    expect(text).toMatch(/^first error[\s\S]*\/tmp\/run-1\.log[\s\S]*total$/);
+  });
+
+  // The lab is a Linux container.
+  it.skipIf(process.platform === "win32")("runs on a copy of the code as it is now, and never writes back", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "heal-lab-"));
+    try {
+      const [work, tools] = [path.join(dir, "work"), path.join(dir, "tools")];
+      for (const root of [work, tools]) mkdirSync(path.join(root, "apply-assistant/extension"), { recursive: true });
+      mkdirSync(path.join(work, "apply-assistant/server/src"), { recursive: true });
+      const file = path.join(work, "apply-assistant/server/src/a.ts");
+      writeFileSync(file, "one");
+      const run = (command: string) => runInLab({ command }, work, tools, dir);
+      expect((await run("cat server/src/a.ts; echo changed > server/src/a.ts; exit 3")).text).toBe("exit 3\none");
+      expect(readFileSync(file, "utf8")).toBe("one");
+      writeFileSync(file, "two");
+      expect((await run("cat server/src/a.ts; echo $SECRET_LOGIN")).text).toBe("exit 0\ntwo\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -137,6 +189,60 @@ describe("what went wrong", () => {
     const { report: made, secrets } = buildHealReport(db, { userId: user, days: 1, now });
     expect(JSON.stringify(made)).not.toMatch(/billing rewrite|globex/i);
     expect(secrets).not.toContain("# Notes");
+  });
+
+  it("a slow field comes with what happened during it and the page as it was then, not what you did by hand after", () => {
+    const { db, add, attempt } = start();
+    add("a", "09:00:00", "autopilot", "Autopilot opened https://jobs.lever.co/initech/1");
+    add("a", "09:00:01", "run-started", "Run started");
+    add("a", "09:00:02", "step-start", "Filling Select", 24);
+    add("a", "09:00:22", "stall", "Still filling Select after 20s", 24);
+    add("a", "09:01:12", "step-filled", 'Select: set to "+91"', 24);
+    add("a", "09:30:00", "held", "Held, nothing sent: The form shows a captcha");
+    for (let i = 0; i < 30; i++) add("a", `09:50:${10 + i}`, "manual-step", "You filled a field");
+    attempt("a", "held", "The form shows a captcha");
+    const dir = mkdtempSync(path.join(tmpdir(), "heal-pages-"));
+    try {
+      const page = (id: string, time: string, reason: string) => {
+        writeFileSync(path.join(dir, `${id}.gz`), gzipSync(`<p>${id}</p>`));
+        db.prepare("insert into trace_snapshots (id, job_id, kind, reason, url, bytes, file, created_at, user_id) values (?, 'a', 'dom', ?, '', 1, ?, ?, ?)").run(id, reason, `${id}.gz`, `2026-12-14T${time}.000Z`, user);
+      };
+      page("stalled", "09:00:22", "stall at step 24");
+      page("captcha", "09:30:00", "held");
+      page("by-hand", "09:51:00", "manual page");
+      const { report: made, secrets } = buildHealReport(db, { userId: user, days: 1, now });
+      expect(made.applications[0]?.slowest[0]).toMatchObject({ seconds: 70, step: 24, claude: 0, how: [/Filling/, /stall/, /\+91/].map((m) => expect.stringMatching(m)) });
+      expect(made.applications[0]?.lastEvents.at(-1)).toContain("Held, nothing sent");
+      expect(problemPages(db, dir, { report: made, secrets, userId: user })).toMatchObject({ "slow field on lever: Select": "<p>stalled</p>" });
+      db.prepare("update apply_attempts set reason = 'No Next button'").run();
+      const failed = buildHealReport(db, { userId: user, days: 1, now });
+      expect(problemPages(db, dir, { ...failed, userId: user })["held: No Next button"]).toBe("<p>captcha</p>");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the recordings hold every field's time and every page, masked; another user's aren't in them", () => {
+    const { db, add, attempt } = start();
+    add("a", "09:00:00", "autopilot", "Autopilot opened https://jobs.lever.co/initech/1");
+    add("a", "09:00:02", "step-start", "Filling Phone", 2);
+    add("a", "09:00:22", "step-filled", "Phone: filled 9876501234", 2, { value: "9876501234" });
+    attempt("a", "held", "No Next button");
+    db.prepare("insert into trace_events (job_id, ts, source, kind, message, user_id) values ('b', '2026-12-14T09:00:00.000Z', 'extension', 'autopilot', 'Theirs', 'u2')").run();
+    const dir = mkdtempSync(path.join(tmpdir(), "heal-evidence-"));
+    try {
+      writeFileSync(path.join(dir, "p.gz"), gzipSync("<script>x</script><input value='9876501234'>"));
+      db.prepare("insert into trace_snapshots (id, job_id, kind, reason, url, bytes, file, created_at, user_id) values ('p', 'a', 'dom', 'stall at step 2', '', 1, 'p.gz', '2026-12-14T09:00:21.000Z', ?)").run(user);
+      const out = path.join(dir, "out");
+      writeEvidence(db, { userId: user, days: 1, now, traces: dir, out, log: "GET /initech 9876501234" });
+      const text = (name: string) => readFileSync(path.join(out, name), "utf8");
+      expect(text("steps.tsv").split("\n")[1]).toBe("a\tlever\t2026-12-14T09:00:02.000Z\t20.0\t0.0\tfilled\tPhone\tPhone: filled <contact.phone>");
+      expect(readdirSync(path.join(out, "pages/a"))).toEqual(["090021-stall-at-step-2.html"]);
+      const all = ["README.md", "report.json", "events.jsonl", "claude-calls.tsv", "server.log", "pages/a/090021-stall-at-step-2.html"].map(text).join("\n");
+      expect(all).not.toMatch(/9876501234|initech|Theirs|<script>/i);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("a posting that's gone is no failure", () => {

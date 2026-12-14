@@ -115,6 +115,14 @@ export interface Attached {
   readonly driver: FormDriver | null;
 }
 
+/**
+ * Chrome draws no page that's in another tab or behind a window, and a click waits for the page to
+ * be drawn, without end: the page is told it's in front. Ends with the connection.
+ */
+export async function keepDrawn(page: Page): Promise<void> {
+  await page.emulateFocusedPage(true).catch(() => undefined);
+}
+
 /** Connects to the tab and finds the form; lets go of the tab if that fails. */
 export async function attachTab(
   tabId: number,
@@ -126,6 +134,7 @@ export async function attachTab(
   });
   try {
     const [page] = await browser.pages();
+    if (page) await keepDrawn(page);
     return { browser, page, driver: page ? await attach(page) : null };
   } catch (error) {
     await release(browser, tabId);

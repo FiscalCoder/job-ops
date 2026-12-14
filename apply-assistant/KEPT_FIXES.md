@@ -37,3 +37,6 @@ change its line here too. New fixes add a line.
 - A held job goes back once its cause is fixed, never one that may have been sent | server/test/release-holds.test.ts | puts a job back once what held it is fixed
 - An application that's running is finished past the day's Claude limit | server/test/claude-subscription.test.ts | still finishes the application that's running
 - The report reads with pages of work notes saved, and hides them | server/test/self-heal.test.ts | reads with pages of work notes saved
+- Self-heal sees what happened during a slow field and the page as it was then | server/test/self-heal.test.ts | a slow field comes with what happened during it
+- A tab that isn't in front is kept drawn, so a click in it doesn't wait forever | extension/test/run-tab.test.ts | a tab that isn't in front is kept drawn
+- Self-heal can search every recording and run things in a sealed lab | server/test/self-heal.test.ts | is the only place Claude can run something

@@ -6,6 +6,8 @@ export interface Tried {
   readonly tries: number;
   /** When a fix for it was made, or none was needed; only seen again after that is it open. */
   readonly fixedAt?: string;
+  /** What Claude found the last time. */
+  readonly note?: string;
 }
 export interface HealState {
   readonly problems: Readonly<Record<string, Tried>>;

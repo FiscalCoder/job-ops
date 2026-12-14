@@ -15,11 +15,14 @@ import { WORK_NOTES_KEY } from "../claude/work-notes.js";
 const MINUTE = 60_000;
 /** Nothing heard for this long: the run is over, whether or not it said so. */
 const SILENT_MS = 30 * MINUTE;
-const SLOW_STEP_S = 60;
+/** As the form filler itself calls it stuck. */
+const SLOW_STEP_S = 20;
 const SLOW_START_S = 60;
 const BLOCKING_RUN = 3;
 const TAIL_EVENTS = 25;
-const MAX_PAGE_CHARS = 60_000;
+const STEP_EVENTS = 15;
+const MAX_PAGES = 12;
+const MAX_PAGE_CHARS = 120_000;
 
 /** Held on purpose, or waiting for something only you have: no code change fixes these (or, for sign-ins, self-heal may not make it). */
 export const NOT_CODE =
@@ -51,7 +54,14 @@ export interface Application {
     readonly total: number | null;
     readonly claude: number;
   };
-  readonly slowest: readonly { readonly field: string; readonly seconds: number }[];
+  /** `claude`: the seconds of it spent waiting for Claude; `how`: everything recorded while it was filled. */
+  readonly slowest: readonly {
+    readonly field: string;
+    readonly seconds: number;
+    readonly step: number;
+    readonly claude: number;
+    readonly how: readonly string[];
+  }[];
   /** The longest time with nothing happening, and what came before it. */
   readonly silence: { readonly seconds: number; readonly after: string } | null;
   readonly failed: readonly string[];
@@ -137,11 +147,20 @@ export function employerWords(url: string): string[] {
 
 const URLS = /https?:\/\/[^\s"'<>)]+/g;
 
+interface ClaudeCall {
+  readonly job_id: string;
+  readonly at: string;
+  readonly ms: number;
+}
+
+const line = (e: EventRow) => `${e.ts.slice(11, 19)} ${e.kind}: ${e.message.slice(0, 240)}`;
+const secondsOf = (calls: readonly ClaudeCall[]) => Math.round(calls.reduce((sum, c) => sum + c.ms, 0) / 1000);
+
 function application(
   id: string,
   all: readonly EventRow[],
   saved: { status: string; reason: string; updated_at: string } | undefined,
-  claudeMs: number,
+  calls: readonly ClaudeCall[],
   now: number,
   lastActivity: number,
 ): Application | null {
@@ -177,18 +196,27 @@ function application(
       reason = `The run went silent after: ${events.at(-1)?.kind}`;
     }
   }
-  const steps = new Map<number, { label: string; from: number }>();
-  const took: { field: string; seconds: number }[] = [];
+  // What came after a hold is you, finishing it by hand.
+  const heldAt = outcome === "held" ? events.map((e) => e.kind).lastIndexOf("held") : -1;
+  const run = heldAt >= 0 ? events.slice(0, heldAt + 1) : events;
+  const steps = new Map<number, { label: string; from: number; index: number }>();
+  const took: Application["slowest"][number][] = [];
   let silence: Application["silence"] = null;
-  events.forEach((e, i) => {
-    const gap = i ? (at(e) - at(events[i - 1])) / 1000 : 0;
+  run.forEach((e, i) => {
+    const gap = i ? (at(e) - at(run[i - 1])) / 1000 : 0;
     if (gap > (silence?.seconds ?? 10) && gap < SILENT_MS / 1000)
-      silence = { seconds: Math.round(gap), after: `${events[i - 1]?.kind}: ${events[i - 1]?.message.slice(0, 120)}` };
+      silence = { seconds: Math.round(gap), after: `${run[i - 1]?.kind}: ${run[i - 1]?.message.slice(0, 120)}` };
     if (e.step_seq === null) return;
-    if (e.kind === "step-start") steps.set(e.step_seq, { label: e.message.replace(/^Filling /, ""), from: at(e) });
+    if (e.kind === "step-start") steps.set(e.step_seq, { label: e.message.replace(/^Filling /, ""), from: at(e), index: i });
     const start = steps.get(e.step_seq);
     if (start && /^step-(filled|failed)$/.test(e.kind)) {
-      took.push({ field: start.label.slice(0, 120), seconds: seconds(start.from, at(e)) ?? 0 });
+      took.push({
+        field: start.label.slice(0, 120),
+        seconds: seconds(start.from, at(e)) ?? 0,
+        step: e.step_seq,
+        claude: secondsOf(calls.filter((c) => Date.parse(c.at) > start.from && Date.parse(c.at) <= at(e))),
+        how: run.slice(start.index, i + 1).slice(-STEP_EVENTS).map(line),
+      });
       steps.delete(e.step_seq);
     }
   });
@@ -202,19 +230,20 @@ function application(
       waited: seconds(at(find("queued")), at(opened)),
       findingForm: seconds(at(opened), at(running)),
       firstField: seconds(at(running), at(find("step-filled"))),
-      total: seconds(at(opened ?? running), last),
-      claude: Math.round(claudeMs / 1000),
+      total: seconds(at(opened ?? running), at(run.at(-1))),
+      claude: secondsOf(calls),
     },
     slowest: took.sort((a, b) => b.seconds - a.seconds).slice(0, 5),
     silence,
-    failed: events
+    failed: run
       .filter((e) => /^(step-failed|error|trace-problem)$/.test(e.kind))
       .map((e) => e.message.slice(0, 400))
       .slice(-10),
-    lastEvents: events.slice(-TAIL_EVENTS).map((e) => `${e.ts.slice(11, 19)} ${e.kind}: ${e.message.slice(0, 240)}`),
+    lastEvents: run.slice(-TAIL_EVENTS).map(line),
   };
 }
 
+const slowText = (system: string, field: string) => `slow field on ${system}: ${field}`;
 const failedOnes = (a: Application) => a.outcome !== "submitted";
 
 export function problemsOf(applications: readonly Application[]): Problem[] {
@@ -222,7 +251,7 @@ export function problemsOf(applications: readonly Application[]): Problem[] {
     ...(failedOnes(a) ? [{ a, kind: "failure" as const, text: `${a.outcome}: ${a.reason}` }] : []),
     ...a.slowest
       .filter((s) => s.seconds >= SLOW_STEP_S)
-      .map((s) => ({ a, kind: "slow" as const, text: `slow field on ${a.system}: ${s.field}` })),
+      .map((s) => ({ a, kind: "slow" as const, text: slowText(a.system, s.field) })),
     ...((a.seconds.firstField ?? 0) >= SLOW_START_S
       ? [{ a, kind: "slow" as const, text: `slow first field on ${a.system}` }]
       : []),
@@ -265,7 +294,7 @@ const privateTexts = (key: string, value: string): string[] =>
 export function buildHealReport(
   db: DatabaseSync,
   options: { readonly userId: string; readonly days: number; readonly now?: Date },
-): { report: HealReport; secrets: string[] } {
+): { report: HealReport; secrets: string[]; mask: (text: string) => string } {
   const now = (options.now ?? new Date()).getTime();
   const from = new Date(now - options.days * 24 * 60 * MINUTE).toISOString();
   const rows = db
@@ -286,14 +315,13 @@ export function buildHealReport(
       }[]
     ).map((a) => [a.job_id, { ...a, updated_at: `${a.updated_at.replace(" ", "T")}Z` }]),
   );
-  const claude = new Map(
-    (
-      db
-        .prepare(
-          "select job_id, sum(duration_ms) ms from ai_calls where user_id = ? and created_at >= ? and job_id is not null group by job_id",
-        )
-        .all(options.userId, from.replace("T", " ").slice(0, 19)) as unknown as { job_id: string; ms: number }[]
-    ).map((r) => [r.job_id, r.ms]),
+  const claude = grouped(
+    db
+      .prepare(
+        "select job_id, created_at at, duration_ms ms from ai_calls where user_id = ? and created_at >= ? and job_id is not null",
+      )
+      .all(options.userId, from) as unknown as ClaudeCall[],
+    (c) => c.job_id,
   );
   // Only what autopilot did: forms you filled yourself end how you chose.
   const byJob = grouped(rows, (r) => r.job_id);
@@ -324,28 +352,40 @@ export function buildHealReport(
     JSON.parse(JSON.stringify(value), (_key, v: unknown) => (typeof v === "string" ? mask(v) : v)) as T;
 
   const applications = mine
-    .flatMap(([id, events]) => application(id, events, attempts.get(id), claude.get(id) ?? 0, now, lastActivity) ?? [])
+    .flatMap(([id, events]) => application(id, events, attempts.get(id), claude.get(id) ?? [], now, lastActivity) ?? [])
     .sort((a, b) => b.at.localeCompare(a.at))
     .map(({ id, at: when, ...rest }) => ({ id, at: when, ...masked(rest) }));
   const counts: Record<string, number> = {};
   for (const a of applications) counts[a.outcome] = (counts[a.outcome] ?? 0) + 1;
   return {
     report: { from, counts, blocked: isBlocked(applications), problems: problemsOf(applications), applications },
+    mask,
     secrets: [...new Set(secrets.map((s) => s.text.trim()).filter((s) => s.length >= 5))],
   };
 }
 
-/** The page as it was when the job failed, masked: what Claude needs to see to fix a field. */
+const A_MOMENT_MS = 5_000;
+
+/** The page as it was when the job failed or the step stalled, masked: what Claude needs to see to fix a field. */
 export function lastPage(
   db: DatabaseSync,
   dir: string,
-  options: { readonly userId: string; readonly jobId: string; readonly secrets: readonly string[] },
+  options: {
+    readonly userId: string;
+    readonly jobId: string;
+    readonly secrets: readonly string[];
+    /** Not a page from after it ended: you may have gone on by hand. */
+    readonly until?: string;
+    readonly step?: number;
+  },
 ): string | null {
+  const until = options.until ? new Date(Date.parse(options.until) + A_MOMENT_MS).toISOString() : "9999";
   const row = db
     .prepare(
-      "select file from trace_snapshots where user_id = ? and job_id = ? and kind = 'dom' order by created_at desc limit 1",
+      `select file from trace_snapshots where user_id = ? and job_id = ? and kind = 'dom' and created_at <= ?
+       order by reason = ? desc, created_at desc limit 1`,
     )
-    .get(options.userId, options.jobId) as { file: string } | undefined;
+    .get(options.userId, options.jobId, until, `stall at step ${options.step ?? "none"}`) as { file: string } | undefined;
   if (!row) return null;
   try {
     const html = gunzipSync(readFileSync(path.join(dir, row.file))).toString("utf8");
@@ -356,6 +396,24 @@ export function lastPage(
   }
 }
 
+/** One page per problem that code can fix, from its latest application that has one. */
+export function problemPages(
+  db: DatabaseSync,
+  dir: string,
+  { report, secrets, userId }: { readonly report: HealReport; readonly secrets: readonly string[]; readonly userId: string },
+): Record<string, string | null> {
+  const pageOf = (p: Problem) => {
+    for (const jobId of p.jobs) {
+      const a = report.applications.find((one) => one.id === jobId);
+      const step = a?.slowest.find((s) => problemKey(slowText(a.system, s.field)) === p.key)?.step;
+      const page = lastPage(db, dir, { userId, jobId, secrets, ...(a ? { until: a.at } : {}), ...(step === undefined ? {} : { step }) });
+      if (page) return page;
+    }
+    return null;
+  };
+  return Object.fromEntries(report.problems.filter((p) => p.fixable).slice(0, MAX_PAGES).map((p) => [p.key, pageOf(p)]));
+}
+
 function main(argv: readonly string[]): void {
   const option = (name: string) => argv[argv.indexOf(`--${name}`) + 1];
   const userId = argv.includes("--user") ? option("user") : undefined;
@@ -364,13 +422,7 @@ function main(argv: readonly string[]): void {
   const dir = process.env.APPLY_DATA_DIR ?? "/data";
   const db = new DatabaseSync(path.join(dir, "apply.db"), { readOnly: true } as object);
   const { report, secrets } = buildHealReport(db, { userId, days });
-  const pages = Object.fromEntries(
-    report.problems
-      .filter((p) => p.fixable)
-      .slice(0, 5)
-      .flatMap((p) => p.jobs.slice(-1))
-      .map((jobId) => [jobId, lastPage(db, path.join(dir, "traces"), { userId, jobId, secrets })]),
-  );
+  const pages = problemPages(db, path.join(dir, "traces"), { report, secrets, userId });
   process.stdout.write(JSON.stringify({ report, pages, secrets }));
 }
 

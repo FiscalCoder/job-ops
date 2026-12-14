@@ -6,6 +6,7 @@ import {
   type Page,
 } from "puppeteer-core/lib/puppeteer/puppeteer-core-browser.js";
 import { waitForTabSettled } from "../fill/controller";
+import { keepDrawn } from "../fill/run-tab";
 import { labelKey, recipeHost } from "../fill/site-help";
 import type { ApplyClient } from "../lib/api";
 import { errorText, type TraceRecorder } from "../trace/recorder";
@@ -82,6 +83,7 @@ async function attach(tabId: number): Promise<{ browser: Browser; page: Page | n
     defaultViewport: null,
   });
   const [page] = await browser.pages();
+  if (page) await keepDrawn(page);
   return { browser, page: page ?? null };
 }
 

@@ -12,18 +12,22 @@ help, has Claude fix one problem.
 1. **Report** (`server/src/tools/heal-report.ts`): every application's outcome, the reason, the failed
    steps, the slowest fields, silences, time waiting for Claude, jobs that never got their turn, runs
    that died. Your answers and employers' names are masked.
-2. **Claude** edits a copy of the code with your own subscription. Opus 5.5 (high effort) finds the cause,
+2. **Recordings** (`server/src/tools/heal-evidence.ts`): every event, field time, saved page, screenshot,
+   Claude call and server log line of those days, for all applications, masked (screenshots can't be;
+   only Claude sees them), and the code's last changes. Deleted after the round.
+3. **Claude** edits a copy of the code with your own subscription. Opus 5.5 (high effort) finds the cause,
    decides the fix and reviews it; Haiku searches and Sonnet writes for it (`helpers.ts`). If Opus is
-   busy, Sonnet leads. They can read and edit; they can't run
-   anything, and can't reach the internet, your data or the server.
-3. **Guard** (`guard.ts`) refuses: edited or removed tests, removed send rules or limits, sign-in,
+   busy, Sonnet leads. It searches the recordings and runs what it likes in the **lab** (`lab.ts`): a
+   second container with the code, tests, a browser and the recordings, and no internet, login or way
+   to change the code. It can't reach your data or the server. What it found is kept for its next try.
+4. **Guard** (`guard.ts`) refuses: edited or removed tests, removed send rules or limits, sign-in,
    password, database, deploy and self-heal files, network calls, private texts, large changes, and any
    fix without a new test.
-4. **Check**, on a sealed network and with no login: the new test must fail on today's code; then every test,
+5. **Check**, on a sealed network and with no login: the new test must fail on today's code; then every test,
    type and simulated site must pass with the fix.
-5. **suggest** mode keeps the patch in `/opt/self-heal/fixes`. **live** mode pushes it, waits for the
+6. **suggest** mode keeps the patch in `/opt/self-heal/fixes`. **live** mode pushes it, waits for the
    deploy, and takes it back if the server isn't healthy after it.
-6. **Put back** (`server/src/tools/release-holds.ts`): once a fix is live, the jobs it was made for are
+7. **Put back** (`server/src/tools/release-holds.ts`): once a fix is live, the jobs it was made for are
    taken off hold, to be applied to again. Each round also puts back jobs held a day ago because
    Claude's share was spent. Never one that may have been sent or that you sent yourself, and at most
    twice per job.
