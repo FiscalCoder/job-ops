@@ -366,7 +366,7 @@ async function walk(
       }
       const at = locate(frames, ref);
       const target = at ? await at.frame.evaluate(describe, at.mark).catch(() => null) : null;
-      if (!at || !target || NEVER.test(`${target.text} ${target.href}`)) {
+      if (!at || !target || NEVER.test(`${target.text} ${target.href.split(/[?#]/)[0]}`)) {
         history.push(`${ref} can't be clicked (${target ? `"${target.text}" isn't allowed` : "not on the page"})`);
         continue;
       }

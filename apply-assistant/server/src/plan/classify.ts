@@ -136,7 +136,7 @@ const YES_NO_ASK = /^(are|do|did|does|would|will|have|has|can|could|is|were|was)
 const SIGN_NAME =
   /\btype your (full |legal |full legal )?name\b|\b(electronic|digital|typed|applicant'?s?|candidate'?s?|your) signature\b|^(e-?)?signature\s*\*?$/;
 const SIGN_DATE = /\btoday's date\b|\bdate signed\b|\b(signature|signing) date\b|\bdate of signature\b/;
-const SANCTIONS = /\bsanction(s|ed)\b|export control|embargoed countr/;
+const SANCTIONS = /\bsanction(s|ed)\b|export control|embargoed countr|\bcuba\b.*\b(iran|syria|north korea)\b|\biran\b.*\b(cuba|syria|north korea)\b/;
 /** Willing to work from an office; not an interview there, where you live, or work rights. */
 const OFFICE = /\b(office|on-?site|hybrid)\b/;
 const WILLING = /\b(willing|able|available|open|comfortable|ok|okay)\b/;

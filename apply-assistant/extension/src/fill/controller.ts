@@ -124,6 +124,8 @@ interface StartOptions {
 /** Unattended: an application taking longer than this is held. */
 const UNATTENDED_LIMIT_MS = 15 * 60_000;
 const MAX_PAGES_SENT = 20;
+/** Seconds a greyed-out Submit or Next gets to come alive. */
+const ENABLE_TRIES = 10;
 /** What the server takes for one refused page. */
 const MAX_REPAIR_FIELDS = 100;
 /** How long a page may take to move on after Next, and to confirm after Submit. */
@@ -915,7 +917,13 @@ export class RunController {
         return await this.hold(`Still not done after ${MAX_PAGES_SENT} pages`);
       const { page, frame } = (this.driver as TrustedDriver).where();
       if (await captchaShowing(page)) return await this.hold("The form shows a captcha");
-      const button: Onward | null = await frame.evaluate(readOnward);
+      let button: Onward | null = await frame.evaluate(readOnward);
+      // Workday's Review shows Submit greyed out until it has loaded.
+      for (let i = 0; button?.disabled && i < ENABLE_TRIES; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        if (this.closed || this.holding) return;
+        button = await frame.evaluate(readOnward);
+      }
       if (!button) return await this.hold("No Next or Submit button found");
       if (button.disabled)
         return await this.hold(`"${button.text}" can't be clicked: the form isn't complete`);

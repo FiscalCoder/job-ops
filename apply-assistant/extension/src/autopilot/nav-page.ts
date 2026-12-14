@@ -42,7 +42,7 @@ export const APPLY =
 export const SECURITY_CHECK =
   /^\W*(security check|just a moment|checking your browser|verify(ing)? (that )?you are (a )?human|attention required)/i;
 
-/** Never clicked: someone else's apply flow, or anything that sends. */
+/** Never clicked: someone else's apply flow, or anything that sends. For its words, and its link without the query. */
 export const NEVER =
   /linkedin|indeed|easy apply|with (google|facebook|seek)|^save|share|submit application|send application|refer a friend/i;
 
@@ -124,7 +124,8 @@ export function readNavPage(): NavPage {
     const role =
       el.getAttribute("role") ?? (el.tagName === "A" ? "link" : "button");
     lines.push(`${ref} | ${role} | ${label}${href ? ` | ${href.slice(0, 120)}` : ""}`);
-    if (APPLY_IN.test(label) && !NEVER_IN.test(`${label} ${href}`))
+    // Not its query: "?utm_source=indeed" only says where you came from (Microsoft).
+    if (APPLY_IN.test(label) && !NEVER_IN.test(`${label} ${href.split(/[?#]/)[0]}`))
       apply.push({
         ref,
         text: label,

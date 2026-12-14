@@ -19,6 +19,11 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("reading a page on the way to the form", () => {
+  it("an Apply link that only says you came from Indeed is the company's own", () => {
+    document.body.innerHTML = `<a href="https://careers.acme.example/apply?pid=1&utm_source=indeed">Apply now</a><a href="https://in.indeed.com/apply?x=1">Apply</a>`;
+    expect(readNavPage().apply.map((a) => a.text)).toEqual(["Apply now"]);
+  });
+
   it("a job page: its Apply button, never LinkedIn's; the button in the page beats the header link", () => {
     document.title = "Backend Engineer · Acme Careers";
     document.body.innerHTML = `

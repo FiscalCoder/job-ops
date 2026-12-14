@@ -734,16 +734,20 @@ function resolveSanctions(field: FormField, input: PlanInput): Resolved {
       // "I confirm that I am not subject to sanctions": I confirm.
       (/\b(confirm|certify|declare)\b.*\bnot\b/i.test(field.label) && AFFIRMATIVE.test(o.label.trim()) && !NEGATIVE.test(o.label)),
   );
+  const aboutYou =
+    /\b(are|do|have) you\b.*\b(citizens?|nationals?|residents?|resid(e|ing)|located|live|living)\b/i.test(field.label);
   const option =
     none.length === 1
       ? none[0]
-      : /\b(are|do|have) you\b.*\b(citizens?|nationals?|residents?|resid(e|ing)|located|live|living)\b/i.test(field.label)
+      : aboutYou
         ? field.options.find((o) => /^no\b/i.test(o.label.trim()))
         : undefined;
   if (option) return { value: option.label, source: "rule:sanctions", option };
   // The choices show only once the list is open.
-  return !field.options.length && /\b(any|which) of the (below|following|above)\b/i.test(field.label)
-    ? { value: "None of the above", source: "rule:sanctions" }
+  if (!field.options.length && /\b(any|which) of the (below|following|above)\b/i.test(field.label))
+    return { value: "None of the above", source: "rule:sanctions" };
+  return !field.options.length && aboutYou
+    ? { value: "No", source: "rule:sanctions" }
     : missing("rule:sanctions", "No choice says that none of it applies");
 }
 
