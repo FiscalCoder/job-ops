@@ -1,4 +1,4 @@
-import { type Linked, openLink } from "../extension/src/autopilot/links.ts";
+import { type Linked, openLink } from "../server/src/links.ts";
 
 /** Which job the server applies to next, if any (README.md has the rules). No network, no clock. */
 

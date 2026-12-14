@@ -18,7 +18,7 @@ RUN npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1.59.1
   && apt-get install -y --no-install-recommends xvfb xauth openssl tzdata && rm -rf /var/lib/apt/lists/* \
   && ln -s "$(node -p "require('playwright').chromium.executablePath()")" "$CHROMIUM"
 COPY --from=extension /src/apply-assistant/extension/.output/chrome-mv3-server /app/extension
-COPY apply-assistant/extension/src/autopilot/links.ts apply-assistant/extension/src/autopilot/
+COPY apply-assistant/server/src/links.ts apply-assistant/server/src/
 COPY apply-assistant/auto-apply/*.ts apply-assistant/auto-apply/practice.mjs apply-assistant/auto-apply/
 RUN echo '{"type":"module"}' > apply-assistant/package.json && mkdir /state && chown node:node /state
 USER node

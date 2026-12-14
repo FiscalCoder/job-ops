@@ -16,6 +16,7 @@ on:
       # The extension's imports from outside its folder.
       - "apply-assistant/server/src/ats.ts"
       - "apply-assistant/server/src/capture/linkedin.ts"
+      - "apply-assistant/server/src/links.ts"
       - "apply-assistant/server/src/plan/ranges.ts"
       - "apply-assistant/server/src/resolver/greenhouse-url.ts"
       - "career-boards/greenhouse/**"

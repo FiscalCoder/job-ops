@@ -5,7 +5,7 @@ import { errorText, TraceRecorder } from "../trace/recorder";
 import { pagedFill } from "../track/job-match";
 import { MAX_STARTS } from "../unattended/keep-alive";
 import type { UnattendedHelp } from "../unattended/helper";
-import { openLink, startLink } from "./links";
+import { openLink, startLink } from "../../../server/src/links";
 import { findForm, type NavOutcome, PAGE_SAYS } from "./navigator";
 
 export { openLink, startLink };
