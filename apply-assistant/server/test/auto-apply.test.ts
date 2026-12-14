@@ -20,10 +20,12 @@ describe("which job the server applies to", () => {
     expect(pick({ queue: [queue[0] as QueuedJob, queue[3] as QueuedJob] }).job).toBeNull();
   });
 
-  it("a direct link before a freehire one, unless that's 10 points better", () => {
+  it("where it gets through first, job boards last, unless the score is well above", () => {
     const behind = (score: number) => job("behind", { score, jobUrl: "https://freehire.me/r/1" });
     expect(pick({ queue: [behind(89), job("direct")] }).job?.jobId).toBe("direct");
     expect(pick({ queue: [behind(91), job("direct")] }).job?.jobId).toBe("behind");
+    const workday = job("workday", { score: 75, applicationLink: "https://workday.wd5.myworkdayjobs.com/1" });
+    expect(pick({ queue: [job("direct"), workday] }).job?.jobId).toBe("workday");
   });
 
   it("only between 9:00 and 22:00 your time", () => {

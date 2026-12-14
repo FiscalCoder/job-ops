@@ -108,10 +108,14 @@ const restingToday = (input: PickInput): Set<string> => {
 
 const viaFreehire = (link: string | null): boolean => Boolean(link && /(^|\.)freehire\.me$/.test(new URL(link).hostname));
 
-/** A freehire link often ends on another job board behind a captcha: direct links go first unless it's 10 points better. */
-const rank = (j: QueuedJob): number => (j.score ?? 0) - (viaFreehire(openLink(j)) ? 10 : 0);
+/** Systems applications were sent on and confirmed, and job boards: their links often end on yet another one, or at a captcha. */
+const PROVEN = /^(greenhouse|ashby|lever|myworkdayjobs\.com)$/;
+const BOARDS = /^(freehire\.me .*|arbeitnow\.com|startup\.jobs|himalayas\.app|betterteam\.com)$/;
 
-/** Every job that may be applied to, the best score first. */
+/** Ten points for where it's likely to get through, ten less for a job board. */
+const rank = (j: QueuedJob): number => (j.score ?? 0) + (PROVEN.test(systemOf(j)) ? 10 : 0) - (BOARDS.test(systemOf(j)) ? 10 : 0);
+
+/** Every job that may be applied to, the best first. */
 export function openJobs(input: PickInput): QueuedJob[] {
   const { now, queue, attempts, applied, tried } = input;
   const since = now.getTime() - LIMITS.companyDays * DAY_MS;

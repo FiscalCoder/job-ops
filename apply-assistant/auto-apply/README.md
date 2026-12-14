@@ -9,8 +9,8 @@ Every ten minutes from 9:00 to 22:00 in India, one round (`auto-apply.sh`, `appl
 1. Nothing starts without your switch, a way out that isn't this server's own address, and room in the
    Claude plan. The jobs stay in the queue and the next round looks again.
 2. **Pick** (`pick.ts`): the best score first, from 70 up, one per company in 30 days (yours by hand count
-   too), a direct link before a freehire one unless that scores 10
-   better, never one that has an outcome already, never LinkedIn, Naukri or Indeed.
+   too), 10 points extra for Greenhouse, Ashby, Lever and Workday,
+   10 less for another job board (freehire…), never one that has an outcome already, never LinkedIn, Naukri or Indeed.
 3. A fresh browser opens the job, fills it and submits it once. What can't be settled is held, with why.
 4. The outcome goes into `state/log.jsonl`; after 22:00 your phone gets the day's list.
 
