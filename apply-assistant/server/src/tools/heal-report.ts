@@ -26,7 +26,7 @@ const MAX_PAGE_CHARS = 120_000;
 
 /** Held on purpose, or waiting for something only you have: no code change fixes these (or, for sign-ins, self-heal may not make it). */
 export const NOT_CODE =
-  /captcha|has no saved answer|no saved answer|may already have been sent|already reads as applied|no longer (available|accepting)|stopped responding to your connection|\bsms\b|text message|wrong email|account already exists|security clearance|today's applications|past the sign-in|is still blank: |needs you: Claude: /i;
+  /captcha|has no saved answer|no saved answer|may already have been sent|already reads as applied|no longer (available|accepting)|stopped responding to your connection|\bsms\b|text message|wrong email|account already exists|security clearance|today's applications|past the sign-in|didn't accept the (sign-in|new account)|requires? signing in|must (sign|log) ?in|sign-in modal|Login Required|Daily Claude limit|is still blank: |needs you: Claude: /i;
 
 export type Outcome = "submitted" | "unconfirmed" | "held" | "died" | "never started";
 
@@ -257,6 +257,9 @@ export function problemsOf(applications: readonly Application[]): Problem[] {
       : []),
   ]);
   const groups = grouped(found, (f) => problemKey(f.text));
+  // Where applications do get through, a fix brings more of them than on a site met once.
+  const proven = new Set(applications.filter((a) => a.outcome === "submitted" && a.system !== "other site").map((a) => a.system));
+  const onProven = (p: Problem) => Number(p.systems.some((s) => proven.has(s)));
   return [...groups]
     .map(([key, all]) => ({
       key,
@@ -271,7 +274,9 @@ export function problemsOf(applications: readonly Application[]): Problem[] {
       (x, y) =>
         Number(y.fixable) - Number(x.fixable) ||
         Number(y.kind === "failure") - Number(x.kind === "failure") ||
-        y.count - x.count,
+        y.jobs.length - x.jobs.length ||
+        onProven(y) - onProven(x) ||
+        y.last.localeCompare(x.last),
     );
 }
 

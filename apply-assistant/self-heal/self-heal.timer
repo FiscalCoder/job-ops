@@ -1,5 +1,5 @@
 [Unit]
-Description=Self-heal: every two hours (one ordinary fix a day, at night; a full stop at once)
+Description=Self-heal: every two hours, day and night; at most six of them work on something (pick.ts)
 
 [Timer]
 OnCalendar=*-*-* 00/2:20:00

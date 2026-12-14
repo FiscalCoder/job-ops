@@ -5,6 +5,7 @@ import type { HealReport } from "../server/src/tools/heal-report.ts";
 import { parseDiff, PROTECTED_FILES, refusals } from "./guard.ts";
 import { claudeArgs } from "./helpers.ts";
 import { labTool, MAX_MINUTES, serveLab } from "./lab.ts";
+import { byCost, decisionEnd, decisionStart, type Issue, issuesPage, mergeIssues, noticedIn, recentRounds, withoutOldest } from "./notebook.ts";
 import { type HealState, pickProblem, type Room } from "./pick.ts";
 
 /**
@@ -13,6 +14,7 @@ import { type HealState, pickProblem, type Room } from "./pick.ts";
  *   guard  refuse what a fix may not do  check  the new test fails before, everything passes after
  *   lab    runs Claude's commands, sealed off (lab.ts); lab-tool is its other end, next to Claude
  *   note   the log and kept-fixes lines  state  remember the outcome
+ *   ended  how the round ended, for DECISIONS.md and ISSUES.md (notebook.ts)
  * Folders: /io/private (report with private texts), /io/out (between steps), /base (the code as
  * published, read only), /work (Claude's copy).
  */
@@ -36,22 +38,41 @@ const AGENT_MINUTES = 100;
 const NOTE_CHARS = 4_000;
 /** Claude itself failed (limit, connection): not a try at the problem. */
 const NOT_REACHED = 3;
-const APPLYING_HOURS = [9, 22] as const;
+const TIME_ZONE = process.env.HEAL_TZ ?? "UTC";
+
+/** Only on the server: /opt/self-heal/io/private. */
+const ISSUES = path.join(IO, "private", "issues.json");
+const savedState = () => readOr<HealState>(STATE, { problems: {} });
+
+function saveIssues(issues: readonly Issue[]): void {
+  writeFileSync(ISSUES, JSON.stringify(issues, null, 1));
+  writeFileSync(path.join(IO, "private", "ISSUES.md"), issuesPage(issues, savedState(), new Date(), TIME_ZONE));
+}
+
+function writeDecision(text: string): void {
+  const file = path.join(IO, "private", "DECISIONS.md");
+  const before = existsSync(file) ? readFileSync(file, "utf8") : "# What self-heal decided, newest last\n";
+  writeFileSync(file, withoutOldest(before + text));
+}
 
 function pick(): number {
   const { report: seen, pages } = input();
   // What the server's watch found to be the code's fault (keeper/diagnose.py) goes first.
   const found = readOr<{ at: string; key: string; text: string } | null>(path.join(IO, "private", "from-keeper.json"), null);
-  const report: HealReport = found
-    ? { ...seen, problems: [{ key: found.key, kind: "failure", count: 1, systems: [], jobs: [], last: found.at, fixable: true }, ...seen.problems] }
-    : seen;
+  const issues = mergeIssues(readOr<Issue[]>(ISSUES, []), seen);
+  saveIssues(issues);
+  // Open ones from before the report's days, and what Claude noticed on the way, come after today's.
+  const now = new Set(seen.problems.map((p) => p.key));
+  const older = issues.filter((i) => !now.has(i.key)).sort(byCost);
+  const report: HealReport = {
+    ...seen,
+    problems: [...(found ? [{ key: found.key, kind: "failure" as const, count: 1, systems: [], jobs: [], last: found.at, fixable: true }] : []), ...seen.problems, ...older],
+  };
   const room = read<Room>(path.join(IO, "private", "room.json"));
-  const now = new Date();
-  const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: process.env.HEAL_TZ ?? "UTC" }).format(now));
-  const applying = hour >= APPLYING_HOURS[0] && hour < APPLYING_HOURS[1];
-  const state = readOr<HealState>(STATE, { problems: {} });
-  const choice = pickProblem(report, state, room, now, applying);
+  const state = savedState();
+  const choice = pickProblem(report, state, room, new Date());
   console.log(choice.why);
+  writeDecision(decisionStart(choice, report, state, new Date(), TIME_ZONE));
   if (!choice.problem) return 10;
   const jobs = new Set(choice.problem.jobs);
   const applications = report.applications.filter((a) => jobs.has(a.id)).slice(0, 4);
@@ -176,7 +197,7 @@ function note(): number {
   const { secrets } = input();
   const { problem } = read<{ problem: { key: string } }>(out("problem.json"));
   const reply = readFileSync(out("reply.txt"), "utf8");
-  const line = (name: string) => clean(new RegExp(`${name}:\\s*(.+)`).exec(reply)?.[1] ?? "(not said)", secrets);
+  const line = (name: string) => clean(new RegExp(`${name}:\\W*\\s*(.+)`).exec(reply)?.[1] ?? "(not said)", secrets);
   const changes = parseDiff(readFileSync(out("fix.patch"), "utf8"));
   const titles = changes.flatMap((c) =>
     c.added.flatMap((l) => {
@@ -206,9 +227,29 @@ function remember(outcome: string | undefined): number {
   const next: HealState = {
     problems: { ...state.problems, [problem.key]: { tries, ...(settled ? { fixedAt: now } : {}), ...(found ? { note: found } : {}) } },
     lastFix: now,
+    rounds: recentRounds(state, new Date(now)),
   };
   writeFileSync(STATE, JSON.stringify(next, null, 1));
   appendFileSync(path.join(IO, "private", "history.log"), `${now} ${outcome} (try ${tries}) ${problem.key}\n`);
+  return 0;
+}
+
+/** How far back the recordings must go to have this problem in them. */
+const REPORT_DAYS = 3;
+const MOST_DAYS = 14;
+function days(): number {
+  const { problem } = read<{ problem: { last?: string } }>(out("problem.json"));
+  const old = Math.ceil((Date.now() - Date.parse(problem.last ?? "")) / 86_400_000) + 1;
+  console.log(Number.isFinite(old) ? Math.min(MOST_DAYS, Math.max(REPORT_DAYS, old)) : REPORT_DAYS);
+  return 0;
+}
+
+/** The round is over: what was found and decided, what was noticed for later, and how it ended. */
+function ended(outcome = "?"): number {
+  const text = (name: string) => (existsSync(out(name)) ? readFileSync(out(name), "utf8") : "");
+  writeDecision(decisionEnd(text("reply.txt"), outcome, text("failures.txt")));
+  const issues = readOr<Issue[]>(ISSUES, []);
+  saveIssues([...issues, ...noticedIn(text("reply.txt"), issues, new Date().toISOString())]);
   return 0;
 }
 
@@ -220,7 +261,7 @@ function jobs(): number {
   return 0;
 }
 
-const steps: Record<string, () => number> = { pick, jobs, agent, guard, check, note, state: () => remember(process.argv[3]) };
+const steps: Record<string, () => number> = { pick, jobs, days, agent, guard, check, note, state: () => remember(process.argv[3]), ended: () => ended(process.argv[3]) };
 // These two stay up until they're stopped.
 const services: Record<string, () => void> = { lab: () => void serveLab(WORK, TOOLS), "lab-tool": labTool };
 const service = services[process.argv[2] ?? ""];

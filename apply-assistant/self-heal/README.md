@@ -1,14 +1,22 @@
 # Self-heal
 
-Every two hours the server looks at how the last three days' applications went and, when code can
-help, has Claude fix one problem.
+Every two hours, day and night, the server looks at how the last three days' applications went and,
+when code can help, has Claude fix one problem.
 
 | | |
 |---|---|
 | Nothing is getting through (the last 3 failed, code at fault) | worked on at once |
-| Anything else | one fix a day, at night; more on the last day before the weekly Claude limit resets |
+| Anything else | the one that cost the most applications first; at most 6 rounds in 24 hours |
+| Claude | the first 3 rounds leave applying its part of the limit (window under 60%, week under 90%); the others need Claude to spare |
 | A fault the server's watch found in the code (`keeper/diagnose.py`) | before the others |
+| A field that's only slow | once 3 applications have it |
 | The same problem | at most 2 tries |
+
+What it writes down, on the server only (this repository is public), in `/opt/self-heal/io/private`:
+
+- `ISSUES.md`: every issue it ever saw: open, fixed, needing a person, or not for code. One that isn't
+  worked on now stays there for a later round, also the faults Claude notices on the way (`ISSUE:`).
+- `DECISIONS.md`: each round: what it chose and why, what it left, the cause, the fix, the proof, how it ended.
 
 1. **Report** (`server/src/tools/heal-report.ts`): every application's outcome, the reason, the failed
    steps, the slowest fields, silences, time waiting for Claude, jobs that never got their turn, runs
@@ -28,7 +36,8 @@ help, has Claude fix one problem.
    type and simulated site must pass with the fix.
 6. A fix to the extension counts as live once the applying browser is built anew with it.
    **suggest** mode keeps the patch in `/opt/self-heal/fixes`. **live** mode pushes it, waits for the
-   deploy, and takes it back if the server isn't healthy after it.
+   deploy, and takes it back if the server isn't healthy after it. If someone published meanwhile, the
+   fix is tested again on top of that and then pushed.
 7. **Put back** (`server/src/tools/release-holds.ts`): once a fix is live, the jobs it was made for are
    taken off hold, to be applied to again. Each round also puts back jobs held a day ago because
    Claude's share was spent. Never one that may have been sent or that you sent yourself, and at most

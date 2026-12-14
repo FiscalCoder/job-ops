@@ -40,3 +40,7 @@ change its line here too. New fixes add a line.
 - Self-heal sees what happened during a slow field and the page as it was then | server/test/self-heal.test.ts | a slow field comes with what happened during it
 - A tab that isn't in front is kept drawn, so a click in it doesn't wait forever | extension/test/run-tab.test.ts | a tab that isn't in front is kept drawn
 - Self-heal can search every recording and run things in a sealed lab | server/test/self-heal.test.ts | is the only place Claude can run something
+- When the page after Submit is not the form and not a confirmation, a fallback before the unchanged hold looks for an empty captcha answer in any frame and, if it finds one, holds with "a captcha on the page isn't solved". | extension/test/challenge-after-submit.test.ts | is seen by its empty answer, also outside a form; not once it's answered, nor on a page without one
+- When the page after Submit is not the form and not a confirmation, a fallback before the unchanged hold looks for an empty captcha answer in any frame and, if it finds one, holds with "a captcha on the page isn't solved". | extension/test/challenge-after-submit.test.ts | is found in any frame, and a frame that doesn't answer doesn't stop the look
+- Self-heal works on what costs the most applications, six rounds a day | server/test/self-heal.test.ts | at most six rounds in 24 hours; past the third only with Claude to spare
+- Self-heal's issues stay listed until settled | server/test/self-heal.test.ts | an issue stays listed after the report's days, with every application it cost

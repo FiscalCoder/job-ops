@@ -42,6 +42,7 @@ import { answerDialogs } from "../unattended/dialogs";
 import type { UnattendedHelp } from "../unattended/helper";
 import { type Onward, readOnward } from "../unattended/page-parts";
 import { captchaShowing, unsolvedCaptcha } from "../unattended/wall";
+import { challengeAfterSubmit } from "./challenge";
 import { recipeHost, unlearn } from "./site-help";
 import { refuseCookies } from "./cookie-banner";
 import { takeoverSkipped } from "./takeover-policy";
@@ -917,6 +918,9 @@ export class RunController {
     try {
       if (this.tabClosed) return await this.hold("The form's tab was closed");
       // A page after Submit that isn't the form or a confirmation: nothing here is ours to send.
+      // A security check shown instead of the site's answer is named, so it isn't taken for a silent site.
+      if (this.sent && !this.state.steps.length && (await challengeAfterSubmit(this.page)))
+        return await this.hold("No confirmation after Submit: a captcha on the page isn't solved");
       if (this.sent && !this.state.steps.length)
         return await this.hold("No confirmation after Submit");
       const why = holdReason([...this.settledSteps.values()], this.problems);

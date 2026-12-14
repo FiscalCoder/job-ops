@@ -10,6 +10,7 @@ on:
       - "apply-assistant/keeper/**"
       - "apply-assistant/self-heal/self-heal.*"
       - "apply-assistant/self-heal/install.sh"
+      - "apply-assistant/self-heal/heal*.sh"
       - "apply-assistant/extension/**"
       - "!apply-assistant/extension/test/**"
       - "!apply-assistant/extension/e2e/**"
@@ -42,6 +43,7 @@ jobs:
         run: |
           bash apply-assistant/auto-apply/auto-apply.test.sh
           bash apply-assistant/keeper/keeper.test.sh
+          bash apply-assistant/self-heal/heal.test.sh
           python3 apply-assistant/keeper/diagnose_test.py
 
       - name: Build the browser

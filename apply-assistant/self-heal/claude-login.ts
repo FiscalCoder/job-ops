@@ -18,8 +18,8 @@ process.stdout.write(
     reason: pace.reason,
     // Something that stops every application is worth the window, short of its last tenth.
     urgentGo: usage.fiveHour.usedPercent < 90 && usage.weekly.usedPercent < 98,
-    // The last day before the weekly reset: room for more than one fix.
-    spare: pace.go && pace.weeklyTarget >= 98,
+    // Applying stops at 90% of the window and 98% of the week: this leaves it its part of both.
+    fair: usage.fiveHour.usedPercent < 60 && usage.weekly.usedPercent < 90,
   })}\n`,
 );
 process.exit(0);

@@ -5,6 +5,7 @@ import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { parseDiff, refusals } from "../../self-heal/guard.js";
 import { claudeArgs, HELPERS, LAB_TOOL, LEAD_MODEL } from "../../self-heal/helpers.js";
+import { DECISION_CHARS, decisionEnd, decisionStart, issuesPage, mergeIssues, noticedIn, withoutOldest } from "../../self-heal/notebook.js";
 import { pickProblem, type Room } from "../../self-heal/pick.js";
 import { answer, runInLab, shortened } from "../../self-heal/lab.js";
 import { openStore } from "../src/store/db.js";
@@ -108,30 +109,69 @@ describe("what a self-heal fix may change", () => {
 
 const problem = (key: string, more: Partial<Problem> = {}): Problem => ({ key, kind: "failure", count: 1, systems: ["workday"], jobs: ["j"], last: "2026-12-14T00:00:00Z", fixable: true, ...more });
 const report = (problems: Problem[], blocked = false): HealReport => ({ from: "", counts: {}, blocked, problems, applications: [] });
-const ROOM: Room = { go: true, urgentGo: true, spare: false, reason: "ok" };
+const ROOM: Room = { go: true, urgentGo: true, fair: true, reason: "ok" };
 const NOW = new Date("2026-12-15T20:00:00Z");
+const ago = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000).toISOString();
 
 describe("which problem it works on", () => {
-  it("one ordinary fix a day, only at night, and only with room in the Claude limit", () => {
+  it("at most six rounds in 24 hours; past the third only with Claude to spare", () => {
     const r = report([problem("a")]);
-    expect(pickProblem(r, { problems: {} }, ROOM, NOW, false).problem?.key).toBe("a");
-    expect(pickProblem(r, { problems: {} }, ROOM, NOW, true).problem).toBeNull();
-    expect(pickProblem(r, { problems: {} }, { ...ROOM, go: false }, NOW, false).problem).toBeNull();
-    const today = { problems: {}, lastFix: "2026-12-15T15:00:00Z" };
-    expect(pickProblem(r, today, ROOM, NOW, false).problem).toBeNull();
-    expect(pickProblem(r, today, { ...ROOM, spare: true }, NOW, false).problem?.key).toBe("a");
+    const after = (n: number) => ({ problems: {}, rounds: [ago(30), ...Array.from({ length: n }, (_, i) => ago(i + 1))] });
+    const picked = (n: number, room: Partial<Room>) => pickProblem(r, after(n), { ...ROOM, ...room }, NOW).problem?.key ?? null;
+    expect(picked(0, {})).toBe("a");
+    expect(picked(2, { go: false })).toBe("a");
+    expect(picked(3, { go: false })).toBeNull();
+    expect(picked(0, { go: false, fair: false })).toBeNull();
+    expect(picked(5, {})).toBe("a");
+    expect(picked(6, {})).toBeNull();
   });
 
-  it("when nothing gets through, at once: by day, and after today's fix", () => {
-    const state = { problems: {}, lastFix: "2026-12-15T19:00:00Z" };
-    expect(pickProblem(report([problem("a")], true), state, { ...ROOM, go: false }, NOW, true)).toMatchObject({ urgent: true, problem: { key: "a" } });
+  it("when nothing gets through, at once, also after the day's rounds", () => {
+    const state = { problems: {}, rounds: Array.from({ length: 6 }, (_, i) => ago(i + 1)) };
+    expect(pickProblem(report([problem("a")], true), state, { ...ROOM, go: false }, NOW)).toMatchObject({ urgent: true, problem: { key: "a" } });
   });
 
   it("never the same problem more than twice, nor one not seen again since its fix", () => {
     const r = report([problem("a"), problem("b")]);
-    expect(pickProblem(r, { problems: { a: { tries: 2 } } }, ROOM, NOW, false).problem?.key).toBe("b");
-    expect(pickProblem(r, { problems: { a: { tries: 1, fixedAt: "2026-12-14T10:00:00Z" } } }, ROOM, NOW, false).problem?.key).toBe("b");
-    expect(pickProblem(report([problem("c", { fixable: false })]), { problems: {} }, ROOM, NOW, false).problem).toBeNull();
+    expect(pickProblem(r, { problems: { a: { tries: 2 } } }, ROOM, NOW).problem?.key).toBe("b");
+    expect(pickProblem(r, { problems: { a: { tries: 1, fixedAt: "2026-12-14T10:00:00Z" } } }, ROOM, NOW).problem?.key).toBe("b");
+    expect(pickProblem(report([problem("c", { fixable: false })]), { problems: {} }, ROOM, NOW).problem).toBeNull();
+  });
+
+  it("a field that's only slow waits until it's common", () => {
+    const slow = (jobs: string[]) => pickProblem(report([problem("s", { kind: "slow", jobs })]), { problems: {} }, ROOM, NOW).problem?.key;
+    expect(slow(["a", "b"])).toBeUndefined();
+    expect(slow(["a", "b", "c"])).toBe("s");
+  });
+});
+
+describe("what it writes down", () => {
+  const REPLY = "Done.\n- `CAUSE:` the list opens late\n**DECISION:** a longer wait was the other way; this helps every list\nFIX: it waits for the list\nPROOF: seen in the lab\nISSUE: a second upload box is skipped\nISSUE: a second upload box is skipped";
+
+  it("an issue stays listed after the report's days, with every application it cost", () => {
+    const first = mergeIssues([], report([problem("a", { jobs: ["1"] }), problem("gone")]));
+    const later = mergeIssues(first, report([problem("a", { jobs: ["2"], last: "2026-12-15T00:00:00Z" })]));
+    expect(later.map((i) => [i.key, i.jobs.length, i.first])).toEqual([["a", 2, "2026-12-14T00:00:00Z"], ["gone", 1, "2026-12-14T00:00:00Z"]]);
+    const page = issuesPage(later, { problems: { gone: { tries: 1, fixedAt: "2026-12-14T10:00:00Z", note: REPLY } } }, NOW, "Asia/Kolkata");
+    expect(page).toMatch(/Open[^\n]*\(1\)[\s\S]*\*\*a\*\*[\s\S]*2 application\(s\)/);
+    expect(page).toMatch(/Fixed[^\n]*\(1\)[\s\S]*gone[\s\S]*Found: the list opens late/);
+  });
+
+  it("what Claude noticed on the way is kept once, and worked on when nothing else is open", () => {
+    const seen = noticedIn(REPLY, [], NOW.toISOString());
+    expect(seen.map((i) => i.key)).toEqual(["noticed: a second upload box is skipped"]);
+    expect(noticedIn(REPLY, seen, NOW.toISOString())).toEqual([]);
+    expect(pickProblem(report([problem("a"), ...seen]), { problems: {} }, ROOM, NOW).problem?.key).toBe("a");
+    expect(pickProblem(report([problem("a", { fixable: false }), ...seen]), { problems: {} }, ROOM, NOW).problem?.key).toBe(seen[0]?.key);
+  });
+
+  it("each round: what was chosen and why, what was left, and how it ended", () => {
+    const r = report([problem("a", { jobs: ["1", "2"] }), problem("b"), problem("c", { fixable: false })]);
+    const start = decisionStart(pickProblem(r, { problems: {} }, ROOM, NOW), r, { problems: {} }, NOW, "Asia/Kolkata");
+    expect(start).toMatch(/16 Dec, 01:30: a\n[\s\S]*cost the most applications \(2\)[\s\S]*Left for a later round: b[\s\S]*1 not for code/);
+    const end = decisionEnd(REPLY, "Live. Jobs put back to apply again: 2", "");
+    for (const part of ["Cause: the list opens late", "Decided: a longer wait", "Fix: it waits", "Proof: seen", "Also noticed, for later: a second", "Ended: Live"]) expect(end).toContain(part);
+    expect(withoutOldest(`# t\n## old\n${"x".repeat(DECISION_CHARS)}\n## new\ny\n`)).toBe("\n## new\ny\n");
   });
 });
 

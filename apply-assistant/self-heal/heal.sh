@@ -28,6 +28,30 @@ release() {
     || { say "couldn't put held jobs back" >&2; echo 0; }
 }
 
+# The code as published now, in base (git) and plain (without git's files), and the image it needs.
+latest() {
+  [ -d "$DIR/base/.git" ] || git clone --quiet --branch "$BRANCH" "$REPO" "$DIR/base"
+  git -C "$DIR/base" fetch --quiet origin "$BRANCH"
+  git -C "$DIR/base" checkout --quiet --force -B "$BRANCH" "origin/$BRANCH"
+  git -C "$DIR/base" clean -qfdx
+}
+unpack() {
+  docker build -q -t self-heal -f "$DIR/base/apply-assistant/self-heal/Dockerfile" "$DIR/base/apply-assistant" >/dev/null
+  rm -rf "$DIR/plain"; mkdir "$DIR/plain"
+  git -C "$DIR/base" archive HEAD | tar -x -C "$DIR/plain"
+  chmod -R a+rX "$DIR/plain"
+}
+
+# Runs what Claude wrote: no login, no private report, and a network that leads nowhere (with none
+# at all, Chrome says "offline" where a test needs a dead link).
+check() {
+  mkdir -p "$DIR/tests"; rm -rf "${DIR:?}/tests/"*; cp "$DIR/checked.patch" "$DIR/tests/fix.patch"; chown -R 1000:1000 "$DIR/tests"
+  step --network heal-sealed --shm-size 1g -v "$DIR/tests:/io/out" -v "$DIR/plain:/base:ro" -- check
+}
+
+# How the round ended, in DECISIONS.md and ISSUES.md (io/private).
+ended() { step --network none -e HEAL_TZ="$HEAL_TZ" -v "$DIR/io:/io" -- ended "$1" || say "couldn't write the notes"; }
+
 main() {
   exec 9>"$DIR/lock"
   flock -n 9 || { say "already running"; exit 0; }
@@ -37,10 +61,7 @@ main() {
   # The containers run as uid 1000.
   rm -rf "${io:?}/out" "$DIR/work"; mkdir -p "$io/out" "$DIR/work"
 
-  [ -d "$DIR/base/.git" ] || git clone --quiet --branch "$BRANCH" "$REPO" "$DIR/base"
-  git -C "$DIR/base" fetch --quiet origin "$BRANCH"
-  git -C "$DIR/base" checkout --quiet --force -B "$BRANCH" "origin/$BRANCH"
-  git -C "$DIR/base" clean -qfdx
+  latest
 
   say "put back, what held them has passed: $(release --temporary)"
   docker exec apply-assistant node --no-warnings --import tsx server/src/tools/heal-report.ts --user "$HEAL_USER" --days 3 > "$io/private/input.json" 2> "$io/private/report-error.txt" \
@@ -56,18 +77,18 @@ main() {
 
   docker network inspect heal-sealed >/dev/null 2>&1 \
     || docker network create --internal -o com.docker.network.bridge.gateway_mode_ipv4=isolated heal-sealed >/dev/null
-  docker build -q -t self-heal -f "$DIR/base/apply-assistant/self-heal/Dockerfile" "$DIR/base/apply-assistant" >/dev/null
-  # The published code without git's own files, and Claude's copy of it.
-  rm -rf "$DIR/plain"; mkdir "$DIR/plain"
-  git -C "$DIR/base" archive HEAD | tar -x -C "$DIR/plain"
+  unpack
+  # Claude's copy of it.
   cp -a "$DIR/plain/." "$DIR/work/"
-  chown -R 1000:1000 "$io" "$DIR/work"; chmod -R a+rX "$DIR/plain"
+  chown -R 1000:1000 "$io" "$DIR/work"
 
   step --network none -e HEAL_TZ="$HEAL_TZ" -v "$io:/io" -- pick || { [ $? = 10 ] && exit 0; exit 1; }
 
   # Everything recorded, masked, and the lab to try things in (lab.ts): sealed off like the check.
-  docker logs --since 72h apply-assistant 2>&1 | docker exec -i apply-assistant \
-    node --no-warnings --import tsx server/src/tools/heal-evidence.ts --user "$HEAL_USER" --days 3 --out /tmp/heal-evidence \
+  local days
+  days=$(step --network none -v "$io:/io" -- days)
+  docker logs --since "$((days * 24))h" apply-assistant 2>&1 | docker exec -i apply-assistant \
+    node --no-warnings --import tsx server/src/tools/heal-evidence.ts --user "$HEAL_USER" --days "$days" --out /tmp/heal-evidence \
     || { say "the recordings couldn't be read"; tell "Self-heal stopped" "It couldn't read the recordings"; exit 1; }
   rm -rf "$io/evidence" "$io/lab"; mkdir -p "$io/lab"
   docker cp -q apply-assistant:/tmp/heal-evidence "$io/evidence"
@@ -83,13 +104,10 @@ main() {
   for round in 1 2; do
     # The only step with the login and the internet; what it runs goes to the lab.
     CLAUDE_CODE_OAUTH_TOKEN="$token" step -e CLAUDE_CODE_OAUTH_TOKEN -e HOME=/tmp -v "$io/out:/io/out" -v "$DIR/work:/work" -v "$io/evidence:/evidence:ro" -v "$io/lab:/lab" -- agent \
-      || { say "Claude couldn't be reached; next round"; exit 0; }
+      || { say "Claude couldn't be reached; next round"; ended "Claude couldn't be reached; the issue stays open"; exit 0; }
     step --network none -v "$io:/io" -v "$DIR/plain:/base:ro" -v "$DIR/work:/work:ro" -- guard || { grep -q '^Nothing was changed' "$io/out/failures.txt" && break; continue; }
     cp "$io/out/fix.patch" "$DIR/checked.patch"
-    # Runs what Claude wrote: no login, no private report, and a network that leads nowhere (with
-    # none at all, Chrome says "offline" where a test needs a dead link).
-    mkdir -p "$DIR/tests"; rm -rf "${DIR:?}/tests/"*; cp "$DIR/checked.patch" "$DIR/tests/fix.patch"; chown -R 1000:1000 "$DIR/tests"
-    if step --network heal-sealed --shm-size 1g -v "$DIR/tests:/io/out" -v "$DIR/plain:/base:ro" -- check; then ok=1; break; fi
+    if check; then ok=1; break; fi
     cp "$DIR/tests/failures.txt" "$io/out/failures.txt" 2>/dev/null && chown 1000:1000 "$io/out/failures.txt" || true
   done
   unset token
@@ -98,34 +116,52 @@ main() {
   if [ -z "$ok" ]; then
     step --network none -v "$io:/io" -- state failed
     say "no fix this time"
+    ended "No fix. A problem is tried at most twice"
     tell "Self-heal: no fix" "It looked at one problem and found no safe fix. It tries each problem at most twice."
     exit 0
   fi
 
   cp "$DIR/checked.patch" "$io/out/fix.patch"
   step --network none -v "$io:/io" -- note
-  local base="$DIR/base" fix subject
-  git -C "$base" apply --unidiff-zero "$DIR/checked.patch"
-  cat "$io/out/note/log.md" >> "$base/apply-assistant/SELF_HEAL_LOG.md"
-  cat "$io/out/note/kept.md" >> "$base/apply-assistant/KEPT_FIXES.md"
+  local base="$DIR/base" fix subject kept published="" why=""
+  local ssh="ssh -i $PUSH_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" pushed
   subject=$(cat "$io/out/note/subject.txt")
-  git -C "$base" add -A
-  git -C "$base" -c user.name="Self-heal" -c user.email="self-heal@users.noreply.github.com" -c core.hooksPath=/dev/null commit -q -m "$subject"
-  fix=$(git -C "$base" rev-parse HEAD)
+  kept="$DIR/fixes/$(date +%F-%H%M).patch"
   mkdir -p "$DIR/fixes"
-  git -C "$base" format-patch -1 --stdout > "$DIR/fixes/$(date +%F-%H%M).patch"
+  # Never forced: if someone published meanwhile, the fix goes on top of that and is tested again.
+  for turn in 1 2 3; do
+    if [ "$turn" != 1 ]; then
+      say "someone else published meanwhile: tested again on top of that"
+      latest; unpack
+      git -C "$base" apply --check --unidiff-zero "$DIR/checked.patch" 2>/dev/null || { why="the same lines were changed meanwhile"; break; }
+      check || { why="it doesn't pass together with what was published meanwhile"; break; }
+    fi
+    git -C "$base" apply --unidiff-zero "$DIR/checked.patch"
+    cat "$io/out/note/log.md" >> "$base/apply-assistant/SELF_HEAL_LOG.md"
+    cat "$io/out/note/kept.md" >> "$base/apply-assistant/KEPT_FIXES.md"
+    git -C "$base" add -A
+    git -C "$base" -c user.name="Self-heal" -c user.email="self-heal@users.noreply.github.com" -c core.hooksPath=/dev/null commit -q -m "$subject"
+    fix=$(git -C "$base" rev-parse HEAD)
+    git -C "$base" format-patch -1 --stdout > "$kept"
 
-  if [ "$MODE" != "live" ]; then
-    step --network none -v "$io:/io" -- state fixed
-    say "suggested: $subject"
-    tell "Self-heal has a fix to look at" "$subject"
+    if [ "$MODE" != "live" ]; then
+      step --network none -v "$io:/io" -- state fixed
+      say "suggested: $subject"
+      ended "Suggested only, kept in $kept"
+      tell "Self-heal has a fix to look at" "$subject"
+      exit 0
+    fi
+    pushed=$(date -u +%s)
+    if GIT_SSH_COMMAND="$ssh" git -C "$base" push --quiet "$PUSH_URL" "HEAD:$BRANCH"; then published=1; break; fi
+    why="publishing was refused $turn times"
+  done
+  if [ -z "$published" ]; then
+    step --network none -v "$io:/io" -- state failed
+    say "not published, $why: $subject"
+    ended "Not published: $why. The fix is kept in $kept"
+    tell "Self-heal couldn't publish a fix" "$subject: $why."
     exit 0
   fi
-
-  local ssh="ssh -i $PUSH_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" pushed
-  pushed=$(date -u +%s)
-  # Never forced: if someone pushed meanwhile, this fix waits for the next round.
-  GIT_SSH_COMMAND="$ssh" git -C "$base" push --quiet "$PUSH_URL" "HEAD:$BRANCH" || { say "someone else pushed; next round"; exit 0; }
   step --network none -v "$io:/io" -- state fixed
   # Only a change to the server restarts it; one to the extension gives the browser a new image.
   local after=0 built=0
@@ -134,18 +170,18 @@ main() {
   if healthy_since "$after"; then
     # The jobs wait for the browser that has the fix.
     if ! browser_since "$built"; then
-      say "live, but the browser's new build didn't come: $subject"; tell "Self-heal's fix isn't used yet" "The applying browser wasn't built anew: $subject"
+      say "live, but the browser's new build didn't come: $subject"; ended "Published, but the applying browser wasn't built anew"; tell "Self-heal's fix isn't used yet" "The applying browser wasn't built anew: $subject"
       exit 1
     fi
     local jobs back=0
     jobs=$(step --network none -v "$io:/io" -- jobs)
     [ -z "$jobs" ] || back=$(release --jobs "$jobs" --why "what held it is fixed")
-    say "live: $subject ($back put back)"; tell "Self-heal fixed something" "$subject. Jobs put back to apply again: $back."
+    say "live: $subject ($back put back)"; ended "Live. Jobs put back to apply again: $back"; tell "Self-heal fixed something" "$subject. Jobs put back to apply again: $back."
   else
     if take_back "$fix"; then
-      say "taken back: $subject"; tell "Self-heal took a fix back" "The server wasn't healthy after it: $subject"
+      say "taken back: $subject"; ended "Taken back: the server wasn't healthy after it"; tell "Self-heal took a fix back" "The server wasn't healthy after it: $subject"
     else
-      say "couldn't take it back: $subject"; tell "Self-heal couldn't take a fix back" "The server isn't healthy after it, please look: $subject"
+      say "couldn't take it back: $subject"; ended "The server isn't healthy after it, and it couldn't be taken back"; tell "Self-heal couldn't take a fix back" "The server isn't healthy after it, please look: $subject"
       exit 1
     fi
   fi
