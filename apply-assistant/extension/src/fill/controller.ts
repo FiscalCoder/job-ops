@@ -42,6 +42,7 @@ import type { UnattendedHelp } from "../unattended/helper";
 import { type Onward, readOnward } from "../unattended/page-parts";
 import { captchaShowing } from "../unattended/wall";
 import { recipeHost, unlearn } from "./site-help";
+import { refuseCookies } from "./cookie-banner";
 import { takeoverSkipped } from "./takeover-policy";
 import { isListPick, pickToForget } from "./pick-memory";
 import {
@@ -123,6 +124,8 @@ interface StartOptions {
 /** Unattended: an application taking longer than this is held. */
 const UNATTENDED_LIMIT_MS = 15 * 60_000;
 const MAX_PAGES_SENT = 20;
+/** What the server takes for one refused page. */
+const MAX_REPAIR_FIELDS = 100;
 /** How long a page may take to move on after Next, and to confirm after Submit. */
 const NEXT_WAIT_MS = 30_000;
 const SUBMIT_WAIT_MS = 60_000;
@@ -131,7 +134,7 @@ const CONFIRM_FIRST_MS = 8_000;
 const ERRORS_SHOW_MS = 4_000;
 const ONWARD_POLL_MS = 1_500;
 /** Next clicked this often on one page without it moving: something on it is refused. */
-const MAX_SAME_PAGE = 2;
+const MAX_SAME_PAGE = 3;
 
 /** Records why the run couldn't start (with a snapshot when a page is open). */
 async function failStart(
@@ -146,6 +149,8 @@ async function failStart(
   return new Error(message);
 }
 
+/** A closed cookie banner slides or fades away. */
+const BANNER_CLOSE_MS = 500;
 /** Claude itself couldn't be asked: asking again at once only fails again. */
 const CLAUDE_DOWN =
   /API key was rejected|Claude couldn['’]t be reached|daily Claude limit|no Claude login/i;
@@ -715,6 +720,7 @@ export class RunController {
         if (await this.fillTheRest()) return this.loop();
         if (await this.recheck()) return this.loop();
         if (await this.saveEntries()) return this.loop();
+        if (await this.fillNewFields()) return;
         await this.driver.highlight(
           null,
           this.wizard?.system === "generic"
@@ -724,7 +730,7 @@ export class RunController {
               : "Apply Copilot: review the form, then click Submit yourself",
         );
         this.problems = [
-          ...(await this.driver.problems()),
+          ...(await this.driver.problems()).filter((p) => !this.answeredProblems.includes(p)),
           ...(await this.emptiedFields()),
         ];
         if (!this.reviewTraced) {
@@ -741,6 +747,7 @@ export class RunController {
           void this.snapshot("review");
         }
         this.emit();
+        if (await this.repairPage()) return;
         if (this.unattended) return this.sendOn(this.unattended);
         this.timer = setTimeout(
           () => void this.checkSubmitted(),
@@ -763,6 +770,111 @@ export class RunController {
   /** Submit was clicked: from here it's never clicked again unless the site moves on itself. */
   private sent = false;
   private holding = false;
+
+  /** Page problems already dealt with: some sites (Workday) show them until Next works. */
+  private answeredProblems: readonly string[] = [];
+  /** Pages Claude gave fixes for: once each. */
+  private readonly repaired = new Set<string>();
+
+  /**
+   * An answer brought up questions the page didn't have when it was read ("Yes, I'm eligible" →
+   * "Do you need sponsorship?"): planned and filled like the others. A read counts them as known,
+   * so this ends.
+   */
+  private async fillNewFields(): Promise<boolean> {
+    const wizard = this.wizard;
+    if (!wizard || this.state.paused || (wizard.system === "workday" && !this.morePages()))
+      return false;
+    const fresh = new Set(await wizard.newFields().catch(() => []));
+    if (!fresh.size) return false;
+    const planned = await planPagedPage(
+      this.client, this.job.jobId, wizard, false, undefined, false,
+    ).catch((error: unknown) => {
+      this.trace.event("error", `Couldn't plan the page's new questions: ${errorText(error)}`);
+      return [];
+    });
+    const entries = planned.filter((e) => fresh.has(e.ref));
+    if (!entries.length) return false;
+    this.trace.event(
+      "decision",
+      `The page now also asks: ${entries.map((e) => `"${e.label}"`).join(", ").slice(0, 400)}`,
+      { data: { refs: entries.map((e) => e.ref) } },
+    );
+    this.answeredProblems = await wizard.problems();
+    await this.nextPage(this.pageStep, undefined, false, undefined, {
+      entries,
+      all: [...this.pageEntries, ...entries],
+    });
+    return true;
+  }
+
+  /**
+   * Unattended, and the page says something is wrong: Claude reads what it says and the fields,
+   * and replies which to set to what; this run sets them as any other answer. Once per page, and
+   * never after Submit.
+   */
+  private async repairPage(): Promise<boolean> {
+    if (
+      !this.unattended || !this.wizard || this.sent || this.claudeSpent || !this.problems.length ||
+      this.state.paused || this.repaired.has(this.pageStep)
+    )
+      return false;
+    this.repaired.add(this.pageStep);
+    const asked = this.pageEntries.filter(
+      (e) => e.type !== "file" && e.actionClass !== "protected" && !Array.isArray(e.value),
+    ).slice(0, MAX_REPAIR_FIELDS);
+    if (!asked.length) return false;
+    try {
+      const fields = [];
+      for (const e of asked)
+        fields.push({
+          ref: e.ref,
+          label: e.label.slice(0, 500),
+          kind: e.type,
+          required: e.required,
+          options: (e.optionValues ?? []).slice(0, 500).map((o) => o.slice(0, 300)),
+          shown: (await this.driver.readBack(e).catch(() => "")).slice(0, 2_000),
+        });
+      const { fixes, why } = await this.client.repair(this.job.jobId, {
+        errors: this.problems.slice(0, 20).map((p) => p.slice(0, 500)),
+        fields,
+      });
+      const entries = fixes.flatMap(({ ref, value }) => {
+        const entry = asked.find((e) => e.ref === ref);
+        if (!entry) return [];
+        // An unverified claim stays marked as one: it still holds the application.
+        const { reason: _reason, ...rest } = entry;
+        const option = entry.optionValues?.find((o) => o.slice(0, 300) === value);
+        return [{ ...rest, status: "fill" as const, value: option ?? value, source: "claude:repair" }];
+      });
+      if (!entries.length) return false;
+      this.trace.event(
+        "decision",
+        `The site refused the page; filling ${entries.map((e) => `"${e.label}"`).join(", ").slice(0, 300)} as Claude worked out (${why.slice(0, 200)})`,
+      );
+      this.answeredProblems = await this.driver.problems();
+      const fixed = new Map(entries.map((e) => [e.ref, e]));
+      await this.nextPage(this.pageStep, undefined, false, undefined, {
+        entries,
+        all: this.pageEntries.map((e) => fixed.get(e.ref) ?? e),
+      });
+      return true;
+    } catch (error) {
+      this.trace.event("error", `Claude couldn't work out this page's problem: ${errorText(error)}`);
+      return false;
+    }
+  }
+
+  /** Autopilot gave up on this run (it stopped responding): nothing more is filled or sent. */
+  abandon(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.clearTimer();
+    if (this.limit) clearTimeout(this.limit);
+    this.stopWatching();
+    chrome.tabs.onRemoved.removeListener(this.onTabRemoved);
+    void release(this.browser, this.tabId).catch(() => undefined);
+  }
 
   /** Unattended: ends the run with nothing more sent, and why. */
   private async hold(reason: string): Promise<void> {
@@ -808,6 +920,12 @@ export class RunController {
       if (button.disabled)
         return await this.hold(`"${button.text}" can't be clicked: the form isn't complete`);
       if (button.kind === "submit") {
+        // Submit is clicked once, so never with something on the page still marked wrong.
+        this.problems = await this.driver.problems();
+        if (this.problems.length) {
+          if (await this.repairPage()) return;
+          return await this.hold(`The page says: ${this.problems[0]}`);
+        }
         if (!(await help.attempt(this.runId, "sending")))
           return await this.hold("This application may already have been sent");
         this.sent = true;
@@ -817,6 +935,9 @@ export class RunController {
         data: { ...button, url: page.url() },
       });
       const since = new Date();
+      await this.clearCookieBanner();
+      if (this.closed || this.holding) return;
+      this.answeredProblems = [];
       await frame.click("[data-ac-send]");
       await this.afterOnward(help, button.kind, since);
     } catch (error) {
@@ -1398,10 +1519,9 @@ export class RunController {
   ): Promise<void> {
     if (!this.wizard || this.closed) return;
     this.clearTimer();
+    this.busy = true;
     if (await this.toWorkday()) step = (await this.wizard?.step()) || step;
     const wizard = this.wizard;
-    if (!wizard) return;
-    this.busy = true;
     this.notice = null;
     this.problems = [];
     if (step !== this.pageStep) {
@@ -1517,6 +1637,7 @@ export class RunController {
     const early = this.early;
     this.early = null;
     if (!early || early.step !== this.pageStep || !this.wizard || this.closed) return false;
+    this.busy = true;
     const done = new Map(
       this.state.steps
         .filter((s) => s.state === "done" || s.state === "you-did-it")
@@ -1526,7 +1647,7 @@ export class RunController {
       if (s.entry.type !== "file" || s.state === "you-did-it") continue;
       const now = early.entries.find((e) => e.ref === s.entry.ref);
       if (now?.status === "fill" && now.value !== null) continue;
-      const cleared = (await this.driver.clearFile?.(s.entry.ref)) ?? false;
+      const cleared = (await this.driver.clearFile?.(s.entry.ref).catch(() => false)) ?? false;
       this.leftAlone.add(s.entry.ref);
       this.trace.event(
         "decision",
@@ -1548,6 +1669,7 @@ export class RunController {
       this.state.steps.some((s) => s.entry.ref === e.ref && s.state !== "done" && same(s.entry, e));
     if (!added && todo.every(inProgress)) {
       this.trace.event("page-map", "Claude's read of the page is back: it agrees with the plan in progress");
+      this.busy = false;
       return false;
     }
     this.trace.event(
@@ -1557,6 +1679,13 @@ export class RunController {
     );
     await this.nextPage(early.step, undefined, false, undefined, { entries: todo, all });
     return true;
+  }
+
+  /** A cookie banner over the form is closed before anything under it is clicked. */
+  private async clearCookieBanner(): Promise<void> {
+    if (!(await this.page.evaluate(refuseCookies).catch(() => false))) return;
+    this.trace.event("decision", "Closed the site's cookie banner (only the needed cookies)");
+    await sleep(BANNER_CLOSE_MS);
   }
 
   private currentSeq() {
@@ -1623,7 +1752,10 @@ export class RunController {
   }
 
   private async fill(step: Step) {
-    if (this.tabClosed) return;
+    // One at a time: Claude's read of the page can come back while this one is getting ready,
+    // and a second filler then typed into the same fields.
+    if (this.tabClosed || this.busy) return;
+    this.busy = true;
     /** Stuck: the page is read closely and planned again from this field (not the next step). */
     let again: FillFrom | null = null;
     /** How the page is read again: by plain code (false) or by Claude ("html"). */
@@ -1631,12 +1763,12 @@ export class RunController {
     /** You pressed Skip while it was being filled. */
     let skipped = false;
     // You moved on before this page was finished: work on the page you're on.
-    const moved = await this.movedTo();
+    const moved = await this.movedTo().catch(() => null);
     if (moved) return this.nextPage(moved);
     let stall: ReturnType<typeof setTimeout> | null = null;
-    this.busy = true;
     this.emit();
     try {
+      await this.clearCookieBanner();
       if (!(await this.onAllowedSite())) {
         this.notice = "The tab left the job's site, so the run is paused.";
         this.trace.event(
@@ -1823,7 +1955,9 @@ export class RunController {
     )
       return false;
     // Where a takeover almost never works (location fields, a field that isn't there): yours.
-    const skipped = takeoverSkipped(step.entry.label, why);
+    // Nobody there to fill it: a required one gets Claude's try rather than ending the run.
+    const lastChance = this.unattended !== null && step.entry.required;
+    const skipped = takeoverSkipped(step.entry.label, why, lastChance);
     if (skipped) {
       this.trace.event(
         "decision",

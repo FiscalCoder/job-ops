@@ -3,6 +3,7 @@ import { openForm } from "../fill/controller";
 import type { ApplyClient, QueueItem } from "../lib/api";
 import { errorText, TraceRecorder } from "../trace/recorder";
 import { pagedFill } from "../track/job-match";
+import { MAX_STARTS } from "../unattended/keep-alive";
 import type { UnattendedHelp } from "../unattended/helper";
 import { findForm, type NavOutcome, PAGE_SAYS } from "./navigator";
 
@@ -56,8 +57,18 @@ export interface AutopilotDeps {
   /** Without you: gets past sign-ups and emailed codes, and holds what it can't decide. */
   readonly unattended?: {
     readonly help: (jobId: string) => UnattendedHelp;
+    /** Counts a start of this job; more than one means autopilot died during the one before. */
+    readonly countStart: (jobId: string) => Promise<number>;
+    /** Ends the run on screen, whatever it is stuck on. */
+    readonly abandon: () => void;
   };
 }
+
+/** Unattended: a job still going after this stopped responding (a run holds itself at 15 min). */
+export const JOB_LIMIT_MS = 25 * 60_000;
+
+/** The server takes at most this many events at once. */
+const MAX_QUEUED_NOTES = 200;
 
 /** The run id of what was held before its form was even open. */
 const NO_RUN = "autopilot";
@@ -112,6 +123,8 @@ export class Autopilot {
   private paused = false;
   private last: AutopilotStatus | null = null;
   private readonly started = new Set<string>();
+  /** Jobs given up on while something of theirs may still be waiting: it does nothing more. */
+  private readonly givenUp = new Set<string>();
 
   constructor(private readonly deps: AutopilotDeps) {}
 
@@ -168,6 +181,11 @@ export class Autopilot {
       );
       const item = left[0];
       if (!item) break;
+      // Asked for: one that never gets its turn shows up too (server/src/tools/heal-report.ts).
+      if (this.deps.unattended && !this.started.size)
+        this.note(left.slice(0, MAX_QUEUED_NOTES).map((i) => i.jobId), "queued", `Asked to apply: ${left.length} job(s) in this run`, (jobId) => ({
+          employer: left.find((i) => i.jobId === jobId)?.employer,
+        }));
       this.started.add(item.jobId);
       this.skipping = false;
       const done = this.started.size;
@@ -197,7 +215,7 @@ export class Autopilot {
           .catch(() => {});
       }, COST_POLL_MS);
       const counts = { item, done, total, ...(notOpened ? { notOpened } : {}) };
-      await this.runJob(item, (phase, note) =>
+      await this.runInTime(item, (phase, note) =>
         report({ ...counts, phase, ...(note ? { note } : {}) }),
       )
         .catch((error: unknown) =>
@@ -218,6 +236,53 @@ export class Autopilot {
     });
   }
 
+  /** One line in each job's trail, without holding anything up. */
+  private note(jobIds: readonly string[], kind: string, message: string, data?: (jobId: string) => unknown): void {
+    const ts = new Date().toISOString();
+    void this.deps.client
+      .traceEvents(
+        jobIds.map((jobId) => ({
+          jobId, runId: null, ts, source: "extension" as const, kind, stepSeq: null, message,
+          ...(data ? { data: data(jobId) } : {}),
+        })),
+      )
+      .catch(() => {});
+  }
+
+  /** Unattended, a job that stopped responding is held and left: the next ones still go out. */
+  private async runInTime(
+    item: QueueItem,
+    status: (phase: AutopilotStatus["phase"], note?: string) => void,
+  ): Promise<void> {
+    const away = this.deps.unattended;
+    if (!away) return this.runJob(item, status);
+    const help = away.help(item.jobId);
+    const starts = await away.countStart(item.jobId);
+    if (starts > 1)
+      this.note([item.jobId], "error", `Autopilot's tab died during this job (start ${starts})`);
+    if (starts > MAX_STARTS) {
+      await help.attempt(NO_RUN, "held", "Autopilot stopped working twice on this job");
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<"late">((resolve) => {
+      timer = setTimeout(() => resolve("late"), JOB_LIMIT_MS);
+    });
+    const end = await Promise.race([this.runJob(item, status), late])
+      .catch(async (error: unknown) => {
+        // On your list, not just skipped.
+        await help.attempt(NO_RUN, "held", `Something went wrong: ${errorText(error)}`);
+        throw error;
+      })
+      .finally(() => clearTimeout(timer));
+    if (end !== "late") return;
+    this.givenUp.add(item.jobId);
+    away.abandon();
+    status("waiting for you", "Held: it stopped responding; going on to the next job");
+    // One that may have been sent keeps that record: the server refuses this one.
+    await help.attempt(NO_RUN, "held", "It stopped responding");
+  }
+
   private async runJob(
     item: QueueItem,
     status: (phase: AutopilotStatus["phase"], note?: string) => void,
@@ -236,7 +301,8 @@ export class Autopilot {
     if (tab.id === undefined) return;
     const trace = new TraceRecorder(this.deps.client, item.jobId);
     trace.event("autopilot", `Autopilot opened ${link}`, { data: { link, score: item.score } });
-    const stopped = () => this.stopped || this.skipping;
+    const stopped = () =>
+      this.stopped || this.skipping || this.givenUp.has(item.jobId);
     const help = this.deps.unattended?.help(item.jobId);
     // Anything going wrong while looking is put to you, never skipped silently.
     const look = (tabId: number): Promise<NavOutcome> =>

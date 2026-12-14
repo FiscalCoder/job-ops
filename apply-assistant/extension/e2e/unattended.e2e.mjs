@@ -15,11 +15,11 @@ const SERVER_HOST = "apply.hueint.com";
 const PASSWORD = "Xk7!mPq2@vRt9$Lw";
 const at = (id, p = "/job") => `https://careers.${id}.example:8443${p}`;
 
-const IDS = ["code", "signup", "silent", "captcha", "salary", "unsure", "exists", "refused", "closed", "dead", "workday", "slow", "school", "sentbefore", "notasked"];
+const IDS = ["code", "signup", "silent", "captcha", "salary", "unsure", "exists", "refused", "closed", "dead", "workday", "slow", "school", "late", "hung", "sentbefore", "notasked"].filter((id) => !process.env.ONLY || process.env.ONLY.split(",").includes(id));
 const JOBS = IDS.map((jobId, i) => ({
   jobId,
   score: 99 - i,
-  jobUrl: jobId === "dead" ? "https://careers.dead.invalid/job" : jobId === "workday" ? "https://acme.workday.myworkdayjobs.com:8443/en-US/careers/job/Engineer_R1" : at(jobId),
+  jobUrl: jobId === "dead" ? "https://careers.dead.invalid/job" : jobId === "workday" ? "https://acme.workday.myworkdayjobs.com:8443/en-US/careers/job/Engineer_R1" : jobId === "late" ? "https://late.late.myworkdayjobs.com:8443/en-US/careers/job/Engineer_R2/apply/applyManually" : at(jobId),
   title: `Engineer ${jobId}`,
   employer: jobId,
   applicationLink: null,
@@ -110,6 +110,7 @@ const SITES = {
   [at("refused")]: form(`<div id="say" role="alert"></div>`, `document.getElementById("say").textContent = "Phone is not valid";`),
   [at("closed")]: page("<h1>Sorry, this job is no longer available</h1>"),
   [at("sentbefore")]: form("", THANKS),
+  [at("hung")]: form(`<div id="say" role="alert"></div>`, `document.getElementById("say").textContent = "Phone is not valid";`),
   [at("notasked")]: form("", THANKS),
   "https://www.recaptcha.example:8443/recaptcha/anchor": page("I'm not a robot"),
 };
@@ -154,6 +155,38 @@ SITES[`${WD}/en-US/careers/job/Engineer_R1/apply/applyManually`] = page(
      on("next", () => { tell("submit"); app.innerHTML = "<h2>Application Submitted</h2>"; }));
    draw(SIGN, '<h2>Sign In</h2><button>Sign in with Google</button><button id="mail">Sign in with email</button>', () => on("mail", () => signIn()));`,
 );
+// Workday's Application Questions as seen live (2026-12-14): answering one question adds another
+// the page didn't have; Next without it is refused, and what was wrong shows until Next works.
+SITES["https://late.late.myworkdayjobs.com:8443/en-US/careers/job/Engineer_R2/apply/applyManually"] = page(
+  `<style>[role=listbox]{position:absolute;background:#fff;border:1px solid}</style><div data-automation-id="applyFlowPage" id="app"></div>`,
+  String.raw`const app = document.getElementById("app");
+   const tell = (what, d) => fetch("/hit?what=" + what + "&data=" + encodeURIComponent(JSON.stringify(d ?? null)));
+   const $ = (id) => document.getElementById(id);
+   const draw = (step, html) => { app.innerHTML = '<ol><li data-automation-id="progressBarActiveStep">' + step + '</li></ol><div id="errors"></div>' + html + '<footer><button id="next">' + (step === "Review" ? "Submit" : "Save and Continue") + '</button></footer>'; };
+   const ask = (id, label) => '<div data-automation-id="formField-' + id + '" data-fkit-id="q--' + id + '"><fieldset><legend><p>' + label + '<abbr title="required">*</abbr></p></legend><button type="button" aria-haspopup="listbox" id="q--' + id + '" aria-label=" Select One Required">Select One</button></fieldset></div>';
+   const choose = (id, then) => { $("q--" + id).onclick = () => {
+     document.querySelector("[role=listbox]")?.remove();
+     const list = document.createElement("ul"); list.setAttribute("role", "listbox");
+     for (const label of ["Select One", "Yes", "No"]) { const li = document.createElement("li"); li.setAttribute("role", "option"); li.textContent = label;
+       li.onclick = () => { $("q--" + id).textContent = label; list.remove(); then?.(label); }; list.append(li); }
+     $("q--" + id).after(list);
+   }; };
+   document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.querySelector("[role=listbox]")?.remove(); });
+   draw("Application Questions", ask("eligible", "Are you eligible to work in the country where the job is located?") + '<div id="more"></div>' +
+     '<div data-automation-id="formField-ext" data-fkit-id="q--ext"><label for="q--ext">Phone code<abbr>*</abbr></label><input id="q--ext" aria-required="true"></div>');
+   choose("eligible", (label) => { if (label !== "Yes" || $("q--sponsor")) return;
+     $("more").innerHTML = ask("sponsor", "Will you now or in the future require sponsorship?"); choose("sponsor"); });
+   $("next").onclick = () => {
+     const wrong = [];
+     if ($("q--sponsor")?.textContent === "Select One") wrong.push("The field Will you now or in the future require sponsorship? is required and must have a value.");
+     if (!/^\d{4}$/.test($("q--ext").value)) wrong.push("Phone code must be 4 digits.");
+     tell("next", { wrong, sponsor: $("q--sponsor")?.textContent });
+     $("errors").innerHTML = wrong.map((w) => '<div data-automation-id="errorMessage" role="alert">Error: ' + w + '</div>').join("");
+     if (wrong.length) return;
+     draw("Review", "<h2>Review</h2>");
+     $("next").onclick = () => { tell("submit"); app.innerHTML = "<h2>Application Submitted</h2>"; };
+   };`,
+);
 // Its form is there, but one picture never loads: Chrome calls the tab loading for good.
 SITES[at("slow")] = jobPage("/form");
 SITES[at("slow", "/form")] = form(`<img src="/hang">`, THANKS);
@@ -184,7 +217,7 @@ SITES[at("school")] = page(
    });`,
 );
 
-const VALUES = { "Full name": "Testy", Email: "testy@example.com", Phone: "9876543210" };
+const VALUES = { "Are you eligible to work in the country where the job is located?": "Yes", "Will you now or in the future require sponsorship?": "No", "Phone code": "91", "Full name": "Testy", Email: "testy@example.com", Phone: "9876543210" };
 const attempts = new Map([["sentbefore", { jobId: "sentbefore", runId: "old", status: "sending", reason: "", updatedAt: "" }]]);
 const history = [];
 const accounts = new Map();
@@ -193,10 +226,12 @@ const readyAfter = [];
 const ended = [];
 const trail = [];
 const takeovers = [];
+const repairs = [];
 const ok = (route, data) =>
   route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, data }) });
 
 let runs = 0;
+let hung = false;
 function stubServer(route, url) {
   const req = route.request();
   const body = () => req.postDataJSON();
@@ -227,6 +262,11 @@ function stubServer(route, url) {
         link: host.includes("workday") ? `${WD}/activate?t=1` : host.includes("signup") ? at("signup", "/verify?t=1") : null,
       });
   }
+  if (/\/repair$/.test(url.pathname)) {
+    repairs.push(body());
+    const code = body().fields.find((f) => f.label === "Phone code");
+    return ok(route, { fixes: code ? [{ ref: code.ref, value: "0091" }] : [], why: "stub: four digits" });
+  }
   if (/\/operate$/.test(url.pathname)) return takeovers.push(url.pathname), route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ ok: false, error: { code: "NO_KEY", message: "no key" } }) });
   if (/^\/plans\/\w+\/navigate$/.test(url.pathname)) return ok(route, { action: "stuck", ref: "", why: "stub", cost: 0, spent: 0 });
   if (/^\/plans\/\w+\/page$/.test(url.pathname))
@@ -238,13 +278,15 @@ function stubServer(route, url) {
         const list = { School: "My Own College", Club: "Chess" }[f.label];
         const value = list ? list : unsure ? "12" : (VALUES[f.label] ?? null);
         return {
-          ref: f.ref, label: f.label, section: "main", type: list ? "select" : "text", ...(list ? { widget: "combobox", alternatives: f.label === "School" ? ["Other"] : [] } : {}), required: f.label !== "Club", actionClass: "auto",
+          ref: f.ref, label: f.label, section: "main", type: list || f.options?.length ? "select" : "text", ...(list ? { widget: "combobox", alternatives: f.label === "School" ? ["Other"] : [] } : {}), required: f.label !== "Club", actionClass: "auto",
           status: pay ? "needs-you" : value ? "fill" : "skip", value, optionValues: null, source: unsure ? "claude:haiku draft" : "bank:stub",
           ...(pay ? { reason: "No saved answer" } : {}),
           ...(unsure ? { check: "Not in your resume or saved answers: 12" } : {}),
         };
       }),
     });
+  // Once, a request of the "silent server" job's run is never answered (seen live, 2026-12-14).
+  if (url.pathname.startsWith("/trace") && !hung && body()?.events?.some((e) => e.jobId === "hung" && e.kind === "send")) return void (hung = true);
   if (url.pathname.startsWith("/trace") && req.method() === "POST") return trail.push(...(body()?.events ?? [])), ok(route, {});
   if (url.pathname === "/runs" && req.method() === "POST") return ok(route, { id: `run-${++runs}` });
   const done = /^\/runs\/([\w-]+)\/complete$/.exec(url.pathname);
@@ -316,8 +358,8 @@ try {
   check("only the posting that says it's closed is expired; a dead link is held", JSON.stringify(expired) === '["closed"]' && status("dead") === "held", JSON.stringify(expired) + about("dead"));
   check("a job it may have sent before is never opened again", !opened.has("careers.sentbefore.example"));
   check("a job not on the list is never opened", !opened.has("careers.notasked.example"));
-  check("\"sending\" is saved before every Submit", history.filter((h) => h.status === "sending").every((h) => h.submits === 0) && history.filter((h) => h.status === "sending").length === 7, JSON.stringify(history));
-  check("marked applied only when confirmed", ended.filter((o) => o === "submitted").length === 5, JSON.stringify(ended));
+  check("\"sending\" is saved before every Submit", history.filter((h) => h.status === "sending").every((h) => h.submits === 0) && history.filter((h) => h.status === "sending").length === 9, JSON.stringify(history));
+  check("marked applied only when confirmed", ended.filter((o) => o === "submitted").length === 6, JSON.stringify(ended));
   const wd = at_("workday");
   const wdMade = wd.find((h) => h.what === "signup")?.data;
   check("Workday: Apply Manually, sign in with email, makes the account with your email and the site's password", wdMade?.email === "testy@example.com" && wdMade.p1 === PASSWORD && wdMade.p2 === PASSWORD, about("workday"));
@@ -326,7 +368,20 @@ try {
   check("Workday: fills My Information, goes on and submits once", wd.find((h) => h.what === "next")?.data?.name === "Testy" && submits("workday") === 1 && status("workday") === "submitted", about("workday"));
   check("a page Chrome never calls loaded is still filled and sent", submits("slow") === 1 && status("slow") === "submitted", about("slow"));
   check("a school the list doesn't have: Other; Enter never sends the form; an optional list it can't fill is left empty", submits("school") === 1 && at_("school")[0]?.data?.school === "Other" && status("school") === "submitted", about("school"));
+  check("a server that never answers once: the run still ends and autopilot goes on", hung && status("hung") === "unconfirmed" && submits("hung") === 1, about("hung"));
+  const lateNexts = at_("late").filter((h) => h.what === "next").map((h) => h.data);
+  check("a question that appears late is answered before going on", lateNexts[0]?.sponsor === "No", JSON.stringify(lateNexts));
+  check("a page the site refuses: Claude says which field and value, the filler sets it, and it goes on", repairs.length === 1 && repairs[0].errors.some((e) => e.includes("4 digits")) && submits("late") === 1 && status("late") === "submitted", about("late") + JSON.stringify(repairs));
   check("no password or code in the trail", !JSON.stringify(trail).includes(PASSWORD) && !JSON.stringify(trail).includes("481920"));
+  // The autopilot tab died mid-run (a crash, or Chrome unloaded it): the background script opens
+  // the run again, and it goes on with the jobs that have no outcome yet.
+  if (JOBS.some((j) => j.jobId === "notasked")) {
+    await panel.close();
+    await worker.evaluate(() => chrome.storage.local.set({ unattendedRun: { ids: "code,notasked", tabId: null, beat: Date.now() - 600_000, starts: { notasked: 1 } } }));
+    const until = Date.now() + 180_000;
+    while (status("notasked") !== "submitted" && Date.now() < until) await new Promise((r) => setTimeout(r, 1_000));
+    check("a run that died is opened again by itself and goes on", status("notasked") === "submitted" && submits("notasked") === 1 && submits("code") <= 1, about("notasked"));
+  }
   check("no errors in the side panel", errors.length === 0, errors.join("; "));
 } catch (error) {
   failures.push(String(error));

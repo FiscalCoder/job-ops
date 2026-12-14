@@ -20,6 +20,23 @@ const actBody = z.object({
   failure: z.string().max(500).default(""),
 });
 
+const repairBody = z.object({
+  errors: z.array(z.string().trim().min(1).max(500)).min(1).max(20),
+  fields: z
+    .array(
+      z.object({
+        ref: z.string().min(1).max(500),
+        label: z.string().max(500),
+        kind: z.string().max(40),
+        required: z.boolean(),
+        options: z.array(z.string().max(300)).max(500),
+        shown: z.string().max(2_000),
+      }),
+    )
+    .min(1)
+    .max(100),
+});
+
 const host = z
   .string()
   .trim()
@@ -83,6 +100,28 @@ export function createSiteRoutes(deps: {
       }
     },
   );
+
+  router.post("/plans/:jobId/repair", async (req: AuthedRequest, res: Response) => {
+    const body = repairBody.safeParse(req.body);
+    if (!body.success)
+      return sendError(res, 400, "INVALID_REQUEST", "What the site says and the page's fields are needed");
+    try {
+      return sendOk(
+        res,
+        await deps.plans.repair(req.jobOpsToken ?? "", String(req.params.jobId), body.data),
+      );
+    } catch (error) {
+      if (error instanceof NotPlannableError)
+        return sendError(res, 409, "NOT_PLANNABLE", error.message);
+      if (
+        error instanceof TellRejectedError ||
+        error instanceof z.ZodError ||
+        error instanceof SyntaxError
+      )
+        return sendError(res, 422, "NO_ANSWER", "Claude's fixes for this page weren't usable");
+      return sendClaudeFailure(res, error);
+    }
+  });
 
   router.get("/recipes", (req: AuthedRequest, res: Response) => {
     const parsed = host.safeParse(req.query.host);

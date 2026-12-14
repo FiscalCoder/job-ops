@@ -256,6 +256,28 @@ export interface Attempt {
   readonly updatedAt: string;
 }
 
+/** A page the site refused, as it stands: what it says, and each field with what it shows. */
+export interface RepairPage {
+  readonly errors: readonly string[];
+  readonly fields: readonly {
+    readonly ref: string;
+    readonly label: string;
+    readonly kind: string;
+    readonly required: boolean;
+    readonly options: readonly string[];
+    readonly shown: string;
+  }[];
+}
+
+export interface RepairFixes {
+  readonly fixes: readonly { readonly ref: string; readonly value: string }[];
+  readonly why: string;
+}
+
+/** Claude reading a whole page takes a minute or so; nothing the server does takes longer. */
+const ANSWER_WAIT_MS = 180_000;
+const TRACE_WAIT_MS = 30_000;
+
 export class ApplyClient implements TraceApi {
   constructor(
     readonly baseUrl: string,
@@ -459,6 +481,11 @@ export class ApplyClient implements TraceApi {
     why: string;
   }> {
     return this.request(`/plans/${encodeURIComponent(jobId)}/act`, ask);
+  }
+
+  /** The site refused the page: the fields Claude says to set, and to what. */
+  repair(jobId: string, page: RepairPage): Promise<RepairFixes> {
+    return this.request(`/plans/${encodeURIComponent(jobId)}/repair`, page);
   }
 
   /** "Let Claude do it": starts Claude on one field, or sends its last actions' results. */
@@ -678,6 +705,8 @@ export class ApplyClient implements TraceApi {
           ...(this.token ? { authorization: `Bearer ${this.token}` } : {}),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        // A dropped connection can leave a request unanswered for good, and the run with it.
+        signal: AbortSignal.timeout(path.startsWith("/trace") ? TRACE_WAIT_MS : ANSWER_WAIT_MS),
       },
     );
     const payload = (await res.json().catch(() => null)) as {

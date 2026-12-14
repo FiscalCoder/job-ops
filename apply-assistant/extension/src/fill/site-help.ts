@@ -207,8 +207,21 @@ export async function pickOpenChoice(
     // Nothing that matches yet (only other lists' choices, or tags already picked): keep looking.
     const index = bestOption(labels, wanted);
     if (index === null) continue;
-    await handles[index]?.click();
+    const choice = handles[index];
+    await choice?.evaluate((el) => {
+      const reached = () => el.setAttribute("data-ac-reached", "");
+      for (const type of ["mousedown", "click"])
+        el.addEventListener(type, reached, { capture: true, once: true });
+    });
+    await choice?.click();
     await sleep(250);
+    // Something over the list (a banner) took the click: the choice itself is clicked. One that
+    // did get it isn't clicked twice: in a list of several, that would take it off again.
+    await choice?.evaluate((el) => {
+      if (el.isConnected && !el.hasAttribute("data-ac-reached")) (el as HTMLElement).click();
+      el.removeAttribute("data-ac-reached");
+    });
+    await sleep(100);
     return labels[index] ?? null;
   }
   return null;

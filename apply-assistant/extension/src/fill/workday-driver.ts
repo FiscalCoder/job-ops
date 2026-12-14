@@ -12,10 +12,12 @@ import {
   failed,
   OPTION_WAIT_MS,
   POLL_MS,
+  READ_MS,
   type ResumeFile,
   selectionMatches,
   sleep,
   TrustedDriver,
+  within,
 } from "./trusted";
 
 /**
@@ -93,6 +95,8 @@ const MAX_SEARCH_WORDS = 4;
 const MAX_FOUND = 300;
 /** How long a search waits for the last search's list to give way to its own. */
 const STALE_LIST_MS = 1_500;
+/** How long Workday may take to pick a search's exact match by itself. */
+const SELF_PICK_MS = 1_200;
 
 /** How long a clicked radio or checkbox gets to show as selected before it's tried another way. */
 const CHOICE_WAIT_MS = 1_000;
@@ -386,7 +390,8 @@ export class WorkdayDriver extends TrustedDriver {
 
   /** The wizard step you're on ("" while Workday swaps pages). */
   step(): Promise<string> {
-    return this.frame.evaluate(workdayStep).catch(() => "");
+    // Bounded: a page that is navigating never answers, and the run would wait here silently.
+    return within(() => this.frame.evaluate(workdayStep), READ_MS).catch(() => "");
   }
 
   /** The fields of the page read last, so a new page isn't mistaken for it while it loads. */
@@ -419,6 +424,13 @@ export class WorkdayDriver extends TrustedDriver {
       previous = shape;
       await sleep(POLL_MS * 4);
     }
+  }
+
+  /** Fields on the page now that weren't there when it was read (an answer brought them). */
+  async newFields(): Promise<string[]> {
+    const known = new Set((this.lastRefs ?? "").split("|"));
+    const page = await this.frame.evaluate(readWorkdayPage);
+    return page.fields.map((f) => f.ref).filter((ref) => !known.has(ref));
   }
 
   /** The page's fields, with each dropdown's choices (read by opening it and closing it again). */
@@ -677,14 +689,47 @@ export class WorkdayDriver extends TrustedDriver {
     await this.page.keyboard.press("ArrowDown");
   }
 
-  /** How many picks a search field keeps (its tags). */
-  private chips(ref: string): Promise<number> {
+  /** The picks a search field keeps (its tags). */
+  private tags(ref: string): Promise<string[]> {
     return this.frame
       .$$eval(
         `:is(${boxOf(ref)}) [data-automation-id='selectedItem']`,
-        (items) => items.length,
+        (items) => items.map((i) => (i.textContent ?? "").trim().toLowerCase()),
       )
-      .catch(() => 0);
+      .catch(() => []);
+  }
+
+  private async chips(ref: string): Promise<number> {
+    return (await this.tags(ref)).length;
+  }
+
+  /**
+   * Workday picks a search's exact or only match by itself on Enter, a moment later; clicking it
+   * then takes it off again (seen on every skill). True when that pick is there.
+   */
+  private async pickedItself(
+    ref: string,
+    before: readonly string[],
+    label: string,
+  ): Promise<boolean> {
+    const wanted = label.trim().toLowerCase();
+    const deadline = Date.now() + SELF_PICK_MS;
+    for (;;) {
+      const now = await this.tags(ref);
+      if (now.includes(wanted) && !before.includes(wanted)) return true;
+      if (Date.now() > deadline) return false;
+      await sleep(POLL_MS);
+    }
+  }
+
+  /** Takes off a tag Workday added by itself for a search that had no match of yours. */
+  private async dropNewTag(ref: string, before: readonly string[]): Promise<void> {
+    const at = (await this.tags(ref)).findIndex((t) => !before.includes(t));
+    if (at < 0) return;
+    const items = await this.frame.$$(`:is(${boxOf(ref)}) [data-automation-id='selectedItem']`);
+    const remove = await items[at]?.$("[data-automation-id='DELETE_charm']");
+    await remove?.click().catch(() => undefined);
+    await sleep(POLL_MS * 2);
   }
 
   /** After a pick: until Workday shows it as a tag (else the next search lands mid-update). */
@@ -827,10 +872,18 @@ export class WorkdayDriver extends TrustedDriver {
     ref: string,
     open: { labels: string[]; handles: ElementHandle[] },
     wanted: string,
+    before: readonly string[],
   ): Promise<string | null> {
     const usable = open.labels.map((l) => (NOT_A_CHOICE.test(l) ? "" : l));
     const index = bestOption(usable, wanted);
     if (index === null) return null;
+    const label = open.labels[index] ?? "";
+    const only = usable.filter(Boolean).length === 1;
+    if (
+      (only || label.trim().toLowerCase() === wanted.trim().toLowerCase()) &&
+      (await this.pickedItself(ref, before, label))
+    )
+      return label;
     await open.handles[index]?.click();
     await sleep(300);
     const chosen = open.labels[index] ?? null;
@@ -941,10 +994,18 @@ export class WorkdayDriver extends TrustedDriver {
     text: string,
     single: boolean,
   ): Promise<string | null> {
+    const before = await this.tags(ref);
     const open = await this.results(input, text);
-    const picked = open ? await this.pickResult(ref, open, text) : null;
+    const picked = open ? await this.pickResult(ref, open, text, before) : null;
     await this.page.keyboard.press("Escape");
-    if (picked || !single) return picked;
+    if (picked) return picked;
+    if (!single) {
+      // Its only match, picked by Workday with no list shown: yours, or taken off again.
+      const added = (await this.tags(ref)).find((t) => !before.includes(t));
+      if (added && bestOption([added], text) !== null) return added;
+      if (added) await this.dropNewTag(ref, before);
+      return null;
+    }
     const shown = await this.readBackRef(ref);
     return selectionMatches(shown, text) ? shown : null;
   }

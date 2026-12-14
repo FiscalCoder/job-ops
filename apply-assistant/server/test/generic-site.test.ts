@@ -524,6 +524,35 @@ describe("Claude's steps for a field, and the recipes they become", () => {
     ).toBe(400);
   });
 
+  it("a page the site refused: fixes come back only for fields and choices it has, without invented claims", async () => {
+    const { call, create } = await start(() => ({
+      fixes: [
+        { ref: "sponsor", value: "no" },
+        { ref: "phone", value: "+91 98765 43210" },
+        { ref: "sponsor", value: "Maybe" },
+        { ref: "elsewhere", value: "x" },
+        { ref: "about", value: "I led 400 engineers at Initech." },
+      ],
+      why: "Two fields were wrong",
+    }));
+    const field = (ref: string, kind: string, shown = "", options: string[] = []) => ({ ref, label: ref, kind, required: true, options, shown });
+    const page = {
+      errors: ["sponsor is required", "phone is not valid"],
+      fields: [field("sponsor", "select", "Select One", ["Yes", "No"]), field("phone", "text", "9876543210"), field("about", "textarea")],
+    };
+    const res = await call("POST", "/plans/job-1/repair", page);
+    expect(res.status).toBe(200);
+    expect(res.json.data.fixes).toEqual([
+      { ref: "sponsor", value: "No" },
+      { ref: "phone", value: "+91 98765 43210" },
+    ]);
+    expect(String(create.mock.calls[0]?.[0].messages[0]?.content)).toContain("phone is not valid");
+    // Values stay out of the trail.
+    const trail = (await call("GET", "/trace/jobs/job-1")).json.data.events;
+    expect(JSON.stringify(trail.find((e: any) => e.kind === "repair"))).not.toContain("98765");
+    expect((await call("POST", "/plans/job-1/repair", { ...page, errors: [] })).status).toBe(400);
+  });
+
   it("a recipe is kept per site and question, with how often it worked", async () => {
     const { call } = await start(() => ({ steps: [], why: "" }));
     const steps = [

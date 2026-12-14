@@ -4,7 +4,9 @@
 // which become the site's recipe and are replayed without Claude on the next run; steps that
 // would click Submit are refused. Nothing real is contacted.
 //   node e2e/generic.e2e.mjs
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import https from "node:https";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,6 +22,7 @@ const FORM_URL = `https://${SERVER_HOST}/test/careers/jobs/123/apply`;
 const FORM = String.raw`<!doctype html><html><head><title>Acme Careers</title>
 <style>.field{margin:12px 0} [role=listbox]{position:absolute;background:#fff;border:1px solid #888;list-style:none;margin:0;padding:4px}
 [role=option]{padding:4px 8px;cursor:pointer} .menu{border:1px solid #888;list-style:none;padding:4px} .item{padding:4px;cursor:pointer}</style></head><body>
+<div id="banner" style="position:fixed;inset:0;background:#fffc;z-index:9"><p>We use cookies to enhance site navigation.</p><button type="button">Accept All</button><button type="button">Reject All</button></div>
 <h1>Apply for Senior Engineer</h1>
 <form id="form" onsubmit="return false">
   <div class="field"><label for="fn">First name *</label><input id="fn" name="first_name" required></div>
@@ -69,8 +72,16 @@ loc.addEventListener("input", () => {
     li.addEventListener("click", () => { $("#loc-value").textContent = place; loc.value = ""; list.remove(); });
     list.append(li);
   }
+  // Something lies over the list: a click at the choice's place never reaches it.
+  const cover = document.createElement("div");
+  cover.style.cssText = "position:absolute;inset:0";
+  list.append(cover);
   document.body.append(list);
 });
+// A cookie banner over the whole form: it takes every click until refused.
+window.cookies = "";
+for (const b of document.querySelectorAll("#banner button"))
+  b.addEventListener("click", () => { window.cookies = b.textContent; $("#banner").remove(); });
 // A phone box that isn't type=tel and always keeps its country code (sagaUX).
 $("#wa").addEventListener("input", () => {
   if (!$("#wa").value.startsWith("+91")) $("#wa").value = "+91" + $("#wa").value;
@@ -263,13 +274,26 @@ function stubServer(route, url) {
 }
 
 const profile = mkdtempSync(path.join(tmpdir(), "copilot-generic-"));
+// Tabs the extension opens itself aren't stubbed by Playwright: they get this short page, so no
+// test needs the internet.
+const keyFile = path.join(profile, "key.pem");
+const certFile = path.join(profile, "cert.pem");
+execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=stub.example", "-keyout", keyFile, "-out", certFile], { stdio: "ignore" });
+const stub = https.createServer({ key: readFileSync(keyFile), cert: readFileSync(certFile) }, (_req, res) => {
+  res.writeHead(200, { "content-type": "text/html" });
+  res.end("<p>Sign in</p>");
+});
+await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
 const context = await chromium.launchPersistentContext(profile, {
+  ignoreHTTPSErrors: true,
   channel: "chromium",
   headless: true,
   viewport: { width: 1280, height: 900 },
   args: [
     `--disable-extensions-except=${extensionDir}`,
     `--load-extension=${extensionDir}`,
+    `--host-resolver-rules=MAP ${SERVER_HOST}:443 127.0.0.1:${stub.address().port}`,
+    "--ignore-certificate-errors",
   ],
 });
 const failures = [];
@@ -387,6 +411,10 @@ try {
     extras.phone === "+919876543210" && !actAsks.some((a) => a.label === "WhatsApp number"),
     extras.phone,
   );
+  check(
+    "the cookie banner over the form refused, never accepted",
+    (await form.evaluate(() => window.cookies)) === "Reject All",
+  );
   const kept = recipes.get("notice period");
   check(
     "Claude's steps kept as this site's recipe, without your answer",
@@ -433,7 +461,7 @@ try {
   await panel.getByText("LinkedIn and Indeed pages aren't read", { exact: false }).waitFor();
   check("a LinkedIn link isn't read", reads.length === 0);
   // A link that isn't open: read in a background tab, then closed. (Pages the extension opens
-  // aren't stubbed: the server's own sign-in reply is too short to be a job, as it should be.)
+  // get the stub's page, too short to be a job, as it should be.)
   await panel.locator("#import-url").fill(`https://${SERVER_HOST}/queue`);
   await panel.locator("#import-form").getByRole("button", { name: "Add" }).click();
   await panel.getByText("That page shows hardly any text", { exact: false }).waitFor({ timeout: 45_000 });
@@ -481,6 +509,7 @@ try {
     console.log(`Trail: ${e.kind} ${e.message}`);
 } finally {
   await context.close();
+  stub.close();
   rmSync(profile, { recursive: true, force: true });
 }
 console.log(failures.length ? `${failures.length} failed` : "all passed");

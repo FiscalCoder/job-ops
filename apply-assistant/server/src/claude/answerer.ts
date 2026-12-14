@@ -28,6 +28,14 @@ import {
   resumeForPrompt,
 } from "./questions.js";
 import {
+  checkRepairReply,
+  REPAIR_SCHEMA,
+  REPAIR_SYSTEM,
+  type RepairAnswer,
+  type RepairRequest,
+  repairPrompt,
+} from "./repair.js";
+import {
   checkTellReply,
   TELL_SCHEMA,
   TELL_SYSTEM,
@@ -84,6 +92,12 @@ export interface QuestionAnswerer {
   ): Promise<TellAnswer>;
   /** Any company's form: steps that set one field the extension couldn't fill by itself. */
   act(request: ActRequest, onUsage?: UsageListener): Promise<ActAnswer>;
+  /** A page the site refused: which fields to set to what, for the extension's filler. */
+  repair(
+    request: RepairRequest,
+    context: QuestionContext,
+    onUsage?: UsageListener,
+  ): Promise<RepairAnswer>;
   /** Why Claude is off for the signed-in user (no Claude key); null or absent when it's on. */
   unavailable?(): string | null;
 }
@@ -243,6 +257,43 @@ export function createClaudeAnswerer(
       if (message.stop_reason === "refusal")
         throw new TellRejectedError("Claude declined to operate this field");
       return checkActReply(replyText(message), draftModel);
+    },
+
+    async repair(request, context, onUsage = () => {}) {
+      const message = await withAiPurpose("repair-page", () =>
+        messages.create({
+          model: draftModel,
+          max_tokens: DRAFT_MAX_TOKENS,
+          system: REPAIR_SYSTEM,
+          messages: [{ role: "user", content: repairPrompt(request, context) }],
+          output_config: {
+            effort: "low",
+            format: { type: "json_schema", schema: REPAIR_SCHEMA },
+          },
+        }),
+      );
+      usage("worked out fixes for 1 refused page", message, onUsage);
+      if (message.stop_reason === "refusal")
+        throw new TellRejectedError("Claude declined to fix this page");
+      const answer = checkRepairReply(request, replyText(message), draftModel);
+      // Text it wrote (rather than reworded from what was there) may only say what you have said.
+      return {
+        ...answer,
+        fixes: answer.fixes.filter(({ ref, value }) => {
+          const field = request.fields.find((f) => f.ref === ref);
+          if (!field || field.options.length) return true;
+          if (field.kind !== "textarea" && field.shown.trim()) return true;
+          const sources = factSources([
+            resumeForPrompt(context.resume),
+            field.label,
+            field.shown,
+            context.job.title,
+            context.job.employer,
+            ...context.bank.values(),
+          ]);
+          return unverifiedFacts(value, sources).length === 0;
+        }),
+      };
     },
 
     async tell(question, instruction, context, onUsage = () => {}) {

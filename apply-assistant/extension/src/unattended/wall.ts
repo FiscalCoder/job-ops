@@ -4,6 +4,7 @@ import type {
   Page,
 } from "puppeteer-core/lib/puppeteer/puppeteer-core-browser.js";
 import { sleep } from "../fill/options";
+import { within } from "../fill/trusted";
 import { readWall, type Wall } from "./page-parts";
 
 /**
@@ -74,6 +75,7 @@ async function findWall(page: Page): Promise<{ frame: Frame; wall: Wall } | null
 }
 
 const CAPTCHA_WAIT_MS = 12_000;
+const FRAME_READ_MS = 5_000;
 
 /** An unsolved captcha on the page; some clear by themselves, so it's given a moment. */
 export async function captchaShowing(page: Page): Promise<boolean> {
@@ -81,7 +83,9 @@ export async function captchaShowing(page: Page): Promise<boolean> {
   for (;;) {
     const main = page.mainFrame();
     const walls = await Promise.all(
-      [main, ...main.childFrames()].map((f) => f.evaluate(readWall).catch(() => null)),
+      [main, ...main.childFrames()].map((f) =>
+        within(() => f.evaluate(readWall), FRAME_READ_MS).catch(() => null),
+      ),
     );
     if (!walls.some((w) => w?.captcha)) return false;
     if (Date.now() > deadline) return true;

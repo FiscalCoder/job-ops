@@ -9,6 +9,7 @@ import {
   type Question,
   toQuestion,
 } from "../claude/questions.js";
+import type { RepairAnswer, RepairRequest } from "../claude/repair.js";
 import type { TellAnswer } from "../claude/tell.js";
 import { mergePageMap, type PageMapper } from "../claude/page-map.js";
 import { traceUsage } from "../claude/usage-trace.js";
@@ -662,6 +663,37 @@ export function createPlans(deps: PlansDeps) {
           data: { ...ask, forgotten },
         });
       return { forgotten };
+    },
+
+    /** The site refused a page: Claude says which fields to set to what; the extension sets them. */
+    async repair(token: string, jobId: string, request: RepairRequest): Promise<RepairAnswer> {
+      const off = claudeOff(answerer);
+      if (!answerer || off) throw new NotPlannableError(jobId, off ?? "");
+      const { job, resume } = await jobAndResume(token, jobId);
+      const answer = await answerer.repair(
+        request,
+        {
+          job: {
+            title: job.title,
+            employer: job.employer,
+            description: job.jobDescription,
+          },
+          resume,
+          bank: bankMap(),
+        },
+        traceUsage(trace, jobId),
+      );
+      const labelOf = (ref: string) =>
+        request.fields.find((f) => f.ref === ref)?.label.slice(0, 80) ?? ref;
+      trace({
+        jobId,
+        kind: "repair",
+        message: answer.fixes.length
+          ? `The site refused the page; Claude's fixes: ${answer.fixes.map((f) => `"${labelOf(f.ref)}"`).join(", ")} (${answer.why})`
+          : `The site refused the page; Claude found no fix: ${answer.why}`,
+        data: { errors: request.errors, refs: answer.fixes.map((f) => f.ref) },
+      });
+      return answer;
     },
 
     async choose(

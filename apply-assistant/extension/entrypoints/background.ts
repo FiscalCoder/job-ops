@@ -9,10 +9,12 @@ import {
 import { type RunSummary, runLookups } from "../src/lib/worker";
 import { listenForApplicationTabs } from "../src/track/listen";
 import { listenForManualApplications } from "../src/track/manual-capture";
+import { reviveDeadRun } from "../src/unattended/keep-alive";
 
 /** Lookups every 30 minutes while Chrome is open, and on demand from the side panel. */
 
 const ALARM = "lookups";
+const AUTOPILOT_ALARM = "autopilot-alive";
 const EVERY_MINUTES = 30;
 const PAUSE_MS = 400;
 
@@ -60,8 +62,10 @@ export default defineBackground(() => {
     periodInMinutes: EVERY_MINUTES,
     delayInMinutes: 1,
   });
+  chrome.alarms.create(AUTOPILOT_ALARM, { periodInMinutes: 1 });
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === ALARM) void runNow();
+    if (alarm.name === AUTOPILOT_ALARM) void reviveDeadRun();
   });
   chrome.runtime.onMessage.addListener(
     (message: { type?: string; jobId?: string }, _sender, reply) => {

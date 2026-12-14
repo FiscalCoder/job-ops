@@ -137,6 +137,7 @@ const RESULTS = {
 // As on Workday, a skill becomes a tag a moment after it's picked, and a search started before
 // then loses it.
 const TAG_MS = 700;
+let pendingLabel = null;
 let pendingTag = null;
 // The Degree list doesn't open on its first click when filling (the 1st click was the page read).
 let degreeClicks = 0;
@@ -164,13 +165,19 @@ document.addEventListener("keydown", (e) => {
   if (e.key !== "Enter" || !input.closest?.("[data-automation-id=multiSelectContainer]")) return;
   const typed = input.value.toLowerCase();
   const key = input.id.split("--").pop();
-  if (key === "skills" && pendingTag) { clearTimeout(pendingTag); pendingTag = null; }
+  if (key === "skills" && pendingTag) { clearTimeout(pendingTag); pendingTag = pendingLabel = null; }
   const found = RESULTS[key].filter((r) => r.toLowerCase().includes(typed));
   const pick = (label) => {
     if (label === "No Items.") return;
+    const kept = [...input.closest("[data-automation-id=multiSelectContainer]").querySelectorAll("[data-automation-id=selectedItem]")].find((p) => p.textContent === label);
+    if (key === "skills" && (kept || pendingLabel === label)) {
+      clearTimeout(pendingTag); pendingTag = pendingLabel = null; kept?.remove();
+      window.skillsTakenOff = (window.skillsTakenOff ?? 0) + 1;
+      return;
+    }
     const add = () => {
       if (key === "school") input.closest("[data-automation-id=multiSelectContainer]").querySelector("[data-automation-id=selectedItem]")?.remove();
-      pendingTag = null;
+      pendingTag = pendingLabel = null;
       const pill = document.createElement("li");
       // As on Workday, a picked tag is an option of a listbox ("selectedItemList").
       pill.setAttribute("role", "option");
@@ -179,11 +186,14 @@ document.addEventListener("keydown", (e) => {
       input.closest("[data-automation-id=multiSelectContainer]").querySelector("[data-automation-id=selectedItemList]").append(pill);
     };
     input.value = "";
-    if (key === "skills") pendingTag = setTimeout(add, TAG_MS);
+    if (key === "skills") { pendingTag = setTimeout(add, TAG_MS); pendingLabel = label; }
     else add();
   };
   if (key === "school") return searchSchool(input, found, pick);
   openList(input, found.length ? found : ["No Items."], pick);
+  // As on Workday (seen live), a skill's exact or only match is picked by Enter itself; a click on it takes it off.
+  const self = found.find((r) => r.toLowerCase() === typed) ?? (found.length === 1 ? found[0] : null);
+  if (key === "skills" && self) pick(self);
 });
 const review = '<h2>Review</h2><p>Check your application.</p><button id="submit">Submit</button>';
 const STEPS = ["My Information", "My Experience", "Review"];
@@ -623,6 +633,7 @@ try {
       study: pills("#ed-list [data-fkit-id$='--fieldOfStudy']"),
       degree: document.querySelector("#ed-list [id$='--degree']")?.textContent,
       skills: pills("[data-fkit-id='skills--skills']"),
+      skillsTakenOff: window.skillsTakenOff ?? 0,
       uploaded: window.uploaded,
     };
   });
@@ -671,6 +682,11 @@ try {
     "skills added one by one, each kept as a tag before the next (those Workday has)",
     experience.skills === "React,TypeScript,Node.js,Docker",
     experience.skills,
+  );
+  check(
+    "a skill Workday picks by itself is never clicked off again",
+    experience.skillsTakenOff === 0,
+    String(experience.skillsTakenOff),
   );
   check(
     "resume attached to the page's own upload field",

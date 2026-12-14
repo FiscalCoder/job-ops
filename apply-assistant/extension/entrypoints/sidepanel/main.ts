@@ -23,6 +23,7 @@ import {
   type UnattendedHelp,
   unattendedHelp,
 } from "../../src/unattended/helper";
+import { keepAlive } from "../../src/unattended/keep-alive";
 import { askClaude } from "./ask-claude";
 import {
   askOnBar,
@@ -239,7 +240,7 @@ async function startFill(
         );
       },
     };
-    activeRun =
+    const run =
       pagedHow && tabId !== undefined
         ? await RunController.startPaged({
             ...options,
@@ -250,7 +251,11 @@ async function startFill(
             ...options,
             ...(tabId === undefined ? {} : { tabId }),
           });
+    // Autopilot gave up on this job while its form was still opening.
+    if (closeActiveRun !== closeRun) return run.abandon();
+    activeRun = run;
   } catch (error) {
+    if (closeActiveRun !== closeRun) return;
     activeRun = null;
     box.replaceChildren(
       el("p", { class: "error" }, message(error)),
@@ -282,6 +287,12 @@ async function startAutopilot(only?: ReadonlySet<string>) {
   const handled = only
     ? new Set((await api.attempts()).map((a) => a.jobId))
     : new Set<string>();
+  const alive = only
+    ? await keepAlive(
+        [...only].join(","),
+        new URLSearchParams(location.search).has("again"),
+      )
+    : null;
   const pilot: Autopilot = new Autopilot({
     client,
     queue: async () => {
@@ -339,12 +350,21 @@ async function startAutopilot(only?: ReadonlySet<string>) {
         ),
       ),
     autoExpire: autoExpireSetting,
-    ...(only
-      ? { unattended: { help: (jobId: string) => unattendedHelp(api, jobId) } }
+    ...(alive
+      ? {
+          unattended: {
+            help: (jobId: string) => unattendedHelp(api, jobId),
+            countStart: (jobId: string) => alive.start(jobId),
+            abandon: () => {
+              activeRun?.abandon();
+              closeActiveRun?.();
+            },
+          },
+        }
       : {}),
   });
   autopilot = pilot;
-  await pilot.run();
+  await pilot.run().finally(() => alive?.done());
 }
 
 const isGreenhouse = (url: string) => {

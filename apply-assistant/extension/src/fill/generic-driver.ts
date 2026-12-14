@@ -201,6 +201,14 @@ export class GenericDriver extends TrustedDriver {
     return page;
   }
 
+  /** Fields on the page now that weren't there when it was read (an answer brought them). */
+  async newFields(): Promise<string[]> {
+    const known = new Set(this.lastRefs);
+    const read = await within(() => this.frame.evaluate(readGenericPage), READ_MS);
+    const fields = this.onlyOpen ? await this.open(read.fields) : read.fields;
+    return fields.filter((f) => !known.has(f.ref) && !f.value).map((f) => f.ref);
+  }
+
   private async open(
     fields: readonly GenericField[],
   ): Promise<GenericField[]> {

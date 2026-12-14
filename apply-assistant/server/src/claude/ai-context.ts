@@ -9,6 +9,7 @@ import type { NextFunction, Request, Response } from "express";
  */
 
 export type AiPurpose =
+  | "repair-page"
   | "page-map"
   | "deep-read"
   | "map-questions"

@@ -12,6 +12,11 @@ describe("where Claude's takeover isn't sent", () => {
       expect(takeoverSkipped(label, "No choice matching")).toBeNull();
   });
 
+  it("lets Claude try a location when nobody is there to fill it", () => {
+    expect(takeoverSkipped("Country", "Shows \"nothing\" instead", true)).toBeNull();
+    expect(takeoverSkipped("Country", "Field not found on the page", true)).toMatch(/isn't on the page/);
+  });
+
   it("skips a field that isn't on the page", () => {
     expect(takeoverSkipped("Degree", "Field not found on the page; fill it yourself")).toMatch(/isn't on the page/);
   });
