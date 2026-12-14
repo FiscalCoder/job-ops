@@ -223,7 +223,7 @@ export interface Onward {
   readonly kind: "submit" | "next";
   readonly text: string;
   readonly disabled: boolean;
-  /** Not on show: clicked from inside the page. */
+  /** Not on show (only with `closedToo`): never clicked, it says a part of the form has to be opened first. */
   readonly hidden?: boolean;
 }
 
@@ -290,7 +290,6 @@ export function readOnward(closedToo = false): Onward | null {
         )
       : [];
     if (hidden.length !== 1 || !hidden[0]) return null;
-    hidden[0].setAttribute("data-ac-send", "1");
     return { kind: "next", text: words(hidden[0]), disabled: false, hidden: true };
   }
   button.setAttribute("data-ac-send", "1");

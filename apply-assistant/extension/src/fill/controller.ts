@@ -933,7 +933,6 @@ export class RunController {
         if (this.closed || this.holding) return;
         button = await frame.evaluate(readOnward);
       }
-      button ??= await frame.evaluate(readOnward, true);
       if (!button) return await this.hold("No Next or Submit button found");
       if (button.disabled)
         return await this.hold(`"${button.text}" can't be clicked: the form isn't complete`);
@@ -957,8 +956,7 @@ export class RunController {
       if (this.closed || this.holding) return;
       this.answeredProblems = [];
       this.started.clear();
-      if (button.hidden) await frame.evaluate(() => document.querySelector<HTMLElement>("[data-ac-send]")?.click());
-      else await frame.click("[data-ac-send]");
+      await frame.click("[data-ac-send]");
       await this.afterOnward(help, button.kind, since);
     } catch (error) {
       await this.hold(`Something went wrong: ${errorText(error)}`);
