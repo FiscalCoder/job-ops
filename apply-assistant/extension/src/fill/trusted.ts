@@ -487,6 +487,25 @@ export abstract class TrustedDriver implements FormDriver {
                 (id && document.getElementById(id)?.textContent) || "",
               ),
             );
+        // A form of its own that nothing was put in while the application's fields are filled
+        // elsewhere (a newsletter sign-up in the footer): not this application's. The form whose
+        // button sends the page always is.
+        const holdsValue = (f: Element) => {
+          const i = f as HTMLInputElement;
+          if (i.type === "checkbox" || i.type === "radio") return i.checked;
+          if (i.type === "file") return !!i.files?.length;
+          return !["hidden", "submit", "button", "reset", "image"].includes(i.type) && !!i.value?.trim();
+        };
+        const otherForm = (el: HTMLInputElement) => {
+          const form = el.form;
+          if (!form) return false;
+          const send = document.querySelector<HTMLButtonElement>("[data-ac-send]");
+          if (send && (form.contains(send) || send.form === form)) return false;
+          if ([...form.elements].some(holdsValue)) return false;
+          return [...document.querySelectorAll<HTMLInputElement>("input, select, textarea")].some(
+            (f) => f.form !== form && holdsValue(f),
+          );
+        };
         const radios = new Set<string>();
         const empty: string[] = [];
         for (const el of document.querySelectorAll<
@@ -504,6 +523,7 @@ export abstract class TrustedDriver implements FormDriver {
             pickShown(el)
           )
             continue;
+          if (otherForm(input)) continue;
           if (input.type === "radio") {
             if (radios.has(input.name)) continue;
             radios.add(input.name);
