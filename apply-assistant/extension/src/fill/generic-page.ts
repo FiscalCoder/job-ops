@@ -697,7 +697,9 @@ export function shownValue(selector: string): string {
       ? ""
       : said;
   }
-  if (input.value) return input.value;
+  // react-select: what's typed is only a search ("India" in a Yes/No list is no answer).
+  const onlySearch = el.closest(".select__control") !== null || el.parentElement?.hasAttribute("data-value");
+  if (input.value && !onlySearch) return input.value;
   // A searchable dropdown shows its picks beside the (emptied) input, often a level or two up
   // (react-select: a sibling of the input's own container; a typeahead's tokens). Every pick
   // of a multi-select, without its remove button. Stops at the next field.
@@ -710,7 +712,7 @@ export function shownValue(selector: string): string {
       break;
     const found = [
       ...box.querySelectorAll(
-        "[class*='singleValue' i], [class*='single-value' i], [class*='selected' i], [class*='chip' i], [class*='tag' i], [class*='token' i]",
+        "[class*='singleValue' i], [class*='single-value' i], [class*='multiValue' i], [class*='multi-value' i], [class*='selected' i], [class*='chip' i], [class*='tag' i], [class*='token' i]",
       ),
     ].filter((p) => !p.closest("button"));
     const picks = found.filter(

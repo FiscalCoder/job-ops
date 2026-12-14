@@ -35,6 +35,10 @@ describe("holdReason", () => {
     expect(holdReason([step("Is the salary range acceptable?", { check })], [])).toMatch(/salary/i);
   });
 
+  it("sends a page whose other optional questions are empty", () => {
+    expect(holdReason([step("Anything else?", { required: false, status: "fill" }, { state: "skipped" })], [])).toBeNull();
+  });
+
   it("sends saved answers and drafts that passed the fact check", () => {
     expect(holdReason([step("Expected salary"), step("Why us?", { source: "claude:haiku draft" })], [])).toBeNull();
     expect(holdReason([step("Will you need sponsorship?", { source: "claude:haiku → bank:work.authorized_countries (90%)" })], [])).toBeNull();
@@ -53,6 +57,7 @@ describe("holdReason", () => {
     ["an asylum claim Claude's takeover picked", [step("Please confirm which applies", { status: "needs-you", value: null }, { operate: true, value: ["Individual granted asylum in the U.S."] as never })], []],
     ["an unverified claim", [step("Team size", { check: "Not in your resume: 12" })], []],
     ["a required field left empty", [step("Notice period", {}, { state: "skipped" })], []],
+    ["an optional written question nobody got to", [step("Describe a system you designed", { required: false, status: "needs-you", value: null, reason: "Claude's budget is spent" }, { state: "skipped" })], []],
     ["a problem on the page", [], ["Phone is not valid"]],
   ] as const)("holds %s", (_what, steps, problems) => {
     expect(holdReason(steps, problems)).not.toBeNull();
@@ -86,6 +91,9 @@ describe("readWall", () => {
     read(`<input type="email"><input type="password"><input type="password"><button>Sign up</button>
       <label><input type="checkbox" id="t">I agree to the terms</label><label><input type="checkbox" id="m">I agree to marketing emails</label>`);
     expect([...document.querySelectorAll("[data-ac-wall='terms']")].map((b) => b.id)).toEqual(["t"]);
+    read(`<input type="email"><input type="password"><input type="password"><button>Create Account</button>
+      <label><input type="checkbox" id="c">Check the box to confirm you wish to move forward with creating an account with Acme</label>`);
+    expect([...document.querySelectorAll("[data-ac-wall='terms']")].map((b) => b.id)).toEqual(["c"]);
   });
 
   it("finds a code's boxes, never a postal code's, and tells a text message", () => {

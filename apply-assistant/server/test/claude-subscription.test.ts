@@ -235,6 +235,16 @@ describe("dailyTokenCap", () => {
     expect(api.create).not.toHaveBeenCalled();
   });
 
+  it("past the limit, still finishes the application that's running, and starts no other", async () => {
+    const api = fallback();
+    const lately = vi.fn((jobId: string) => (jobId === "running" ? 500 : 0));
+    const capped = dailyTokenCap(api, () => 1000, 1000, () => new Date("2026-12-14T12:00:00Z"), null, lately);
+    const plain = { model: "m", max_tokens: 1, messages: [{ role: "user" as const, content: "hi" }] };
+    await expect(withAiJob({ jobId: "running" }, () => capped.create(plain))).resolves.toBe(apiReply);
+    expect(lately).toHaveBeenCalledWith("running", "2026-12-14T11:30:00.000Z");
+    await expect(withAiJob({ jobId: "next" }, () => capped.create(plain))).rejects.toBeInstanceOf(ClaudeDailyLimitError);
+  });
+
   it("counts the signed-in user's logged tokens since a time", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "daily-cap-test-"));
     try {

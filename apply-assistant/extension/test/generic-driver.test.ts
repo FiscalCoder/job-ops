@@ -124,6 +124,15 @@ describe("react-select dropdowns", () => {
     expect(shownValue("#phone")).toBe("");
   });
 
+  it("a list that takes several picks shows them, and typed words alone are no pick", () => {
+    const list = (picks: string, typed: string) => `<div class="select__control"><div class="select__value-container select__value-container--is-multi">${picks}
+      <div class="select__input-container" data-value="${typed}"><input class="select__input" id="q" role="combobox" aria-autocomplete="list" value="${typed}"></div></div></div>`;
+    document.body.innerHTML = list('<div class="select__multi-value remix-css-1"><div class="select__multi-value__label">No</div><div role="button" aria-label="Remove No"><button type="button" aria-label="Remove selection"></button></div></div>', "");
+    expect(shownValue("#q")).toBe("No");
+    document.body.innerHTML = list("", "India");
+    expect(shownValue("#q")).toBe("");
+  });
+
   it("a typeahead's picks are its tokens, without their remove buttons (Virtusa)", () => {
     document.body.innerHTML = `<div class="rbt"><div class="rbt-input-multi"><div class="rbt-input-wrapper">
       <div class="rbt-token rbt-token-removeable">Remote<button class="rbt-token-remove-button" type="button"><span aria-hidden="true">×</span><span class="sr-only">Remove</span></button></div>

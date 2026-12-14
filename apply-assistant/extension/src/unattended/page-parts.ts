@@ -165,7 +165,7 @@ export function readWall(): Wall {
         /market|newsletter|job alerts?|promot|offers|sms|text message|remember me|keep me/i.test(label)
       )
         continue;
-      if (box.required || box.getAttribute("aria-required") === "true" || /terms|privacy|agree|consent|acknowledge|read and understood/i.test(label))
+      if (box.required || box.getAttribute("aria-required") === "true" || /terms|privacy|agree|consent|acknowledge|read and understood|creating an account/i.test(label))
         mark(box, "terms");
     }
   }

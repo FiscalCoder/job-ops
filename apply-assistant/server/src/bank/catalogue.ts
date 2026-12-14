@@ -250,6 +250,14 @@ export const BANK_KEYS: readonly BankKeyDef[] = [
     { hint: "For background questions. Left empty, such a question waits for you." },
   ),
   def(
+    "education.counts_as_engineering",
+    "Does your education count as an engineering degree?",
+    "History",
+    "yesno",
+    "Yes",
+    { hint: "For forms that ask for an engineering degree in general, not for a B.E. or B.Tech by name." },
+  ),
+  def(
     "education.dates",
     "When you studied at each school",
     "History",

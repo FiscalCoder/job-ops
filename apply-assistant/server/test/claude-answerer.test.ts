@@ -136,6 +136,17 @@ describe("Claude answerer", () => {
       expect(JSON.stringify(create.mock.calls[1]?.[0].messages)).toContain("I moved 40 services.");
     }));
 
+  it("reuses a written answer for the same question on another page, and needs no call to see it's one", () =>
+    runAsUser("u1", async () => {
+      const { create, answerer } = setup(reply("I like building APIs."));
+      const asked = { ...why, ref: "question_7", label: "Describe a complex system you designed." };
+      await answerer.answer([asked], context);
+      const onPage = { ...asked, ref: "#question_7", label: "Describe a complex  system you designed. *", maxChars: 900 };
+      expect(answerer.hasAnswers?.([onPage], context)).toBe(true);
+      expect((await answerer.answer([onPage], context)).get("#question_7")).toMatchObject({ value: "I like building APIs." });
+      expect(create).toHaveBeenCalledTimes(1);
+    }));
+
   it("never lets the posting vouch for a draft's claims", () =>
     runAsUser("u1", async () => {
       const { answerer } = setup(

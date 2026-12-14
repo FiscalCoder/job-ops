@@ -27,6 +27,12 @@ step() {
     -v "$DIR/plain/apply-assistant:/heal:ro" "${opts[@]}" self-heal node --no-warnings /heal/self-heal/heal.ts "$@"
 }
 
+# Held jobs go back to be applied to again; prints how many.
+release() {
+  docker exec apply-assistant node --no-warnings --import tsx server/src/tools/release-holds.ts --user "$HEAL_USER" "$@" \
+    || { say "couldn't put held jobs back" >&2; echo 0; }
+}
+
 main() {
   exec 9>"$DIR/lock"
   flock -n 9 || { say "already running"; exit 0; }
@@ -41,6 +47,7 @@ main() {
   git -C "$DIR/base" checkout --quiet --force -B "$BRANCH" "origin/$BRANCH"
   git -C "$DIR/base" clean -qfdx
 
+  say "put back, what held them has passed: $(release --temporary)"
   docker exec apply-assistant node --no-warnings --import tsx server/src/tools/heal-report.ts --user "$HEAL_USER" --days 3 > "$io/private/input.json"
   local login token
   login=$(docker exec -i -e HEAL_USER="$HEAL_USER" -e HEAL_TENANT="$HEAL_TENANT" -w /app/orchestrator job-ops \
@@ -110,7 +117,10 @@ main() {
   GIT_SSH_COMMAND="$ssh" git -C "$base" push --quiet "$PUSH_URL" "HEAD:$BRANCH" || { say "someone else pushed; next round"; exit 0; }
   step --network none -v "$io:/io" -- state fixed
   if healthy_since "$pushed"; then
-    say "live: $subject"; tell "Self-heal fixed something" "$subject"
+    local jobs back=0
+    jobs=$(step --network none -v "$io:/io" -- jobs)
+    [ -z "$jobs" ] || back=$(release --jobs "$jobs" --why "what held it is fixed")
+    say "live: $subject ($back put back)"; tell "Self-heal fixed something" "$subject. Jobs put back to apply again: $back"
   else
     git -C "$base" -c user.name="Self-heal" -c user.email="self-heal@users.noreply.github.com" revert --no-edit HEAD >/dev/null
     GIT_SSH_COMMAND="$ssh" git -C "$base" push --quiet "$PUSH_URL" "HEAD:$BRANCH"

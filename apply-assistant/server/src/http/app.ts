@@ -213,6 +213,7 @@ export function createApp({
             claude?.dailyTokenLimit ?? 0,
             undefined,
             claude?.subscription ? withoutClaude(claude.subscription) : null,
+            aiCalls.jobTokensUsedSince,
           ),
           aiCalls.jobTokensUsedSince,
         ),

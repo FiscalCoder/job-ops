@@ -13,7 +13,7 @@ import { relevantNotes, WORK_NOTES_KEY } from "./work-notes.js";
  * every answer still waits for your click during the run.
  */
 
-export const PROMPT_VERSION = "q5";
+export const PROMPT_VERSION = "q6";
 
 export interface Question {
   readonly ref: string;
@@ -218,6 +218,7 @@ When the data doesn't settle a question, don't leave it: "answer" with your best
 A choice question whose choices aren't listed (they only appear when the list is opened): answer in plain words as a choice would read ("Fluent", "Yes"); it's matched to the real choices when filling.
 A yes/no question that a saved answer settles without itself being Yes or No (a list of languages or cities): use "answer" with Yes or No.
 For years of experience, use the resume's total professional experience as given, and pick the range that contains it. For years with one skill, or managing people, use profile.skill_years when it lists that skill, as an "answer" with just that number (for several skills in one question, the one that fits all of them, never a sum): those are the candidate's own numbers, even where the resume doesn't show the skill.
+A degree requirement that also accepts an equivalent, a related or technical field, or experience instead: Yes when a diploma in such a field or the experience meets it. One for an engineering degree in general: education.counts_as_engineering when it's saved, also when judging whether the candidate meets the basic qualifications. Asked whether they hold a degree by name (B.E., B.Tech, M.Tech): as the resume shows.
 Never claim a skill, tool or experience the resume and saved answers don't show. Never estimate, choose "unknown": declarations about the candidate's own past or status that the saved answers don't settle, degrees, grades, certificates and licences, people's names, and any promise that AI wasn't used for this application.
 Work rights, visas, citizenship, pay, health, disability and criminal record: answer from the saved answers, with full confidence when they settle the question (a citizen living and authorized to work in a country needs no visa or sponsorship there, and does elsewhere). When they don't settle it, "unknown": never an estimate.
 confidence is 0 to 1. why is at most 15 words.
@@ -417,6 +418,21 @@ export function checkMapItem(
   }
 }
 
+/** Asks for a written answer in plain words: no call needed to find that out. */
+export const isWritten = (question: Question): boolean =>
+  (question.type === "textarea" || question.type === "text") &&
+  asksForWriting(question.label);
+
+/**
+ * A written answer is kept by its question's words: the same question has another ref on the
+ * company's own page than in the job board's form, and was paid for and waited for twice.
+ */
+const asDrafted = (question: Question) => [
+  question.label.replace(/\(optional\)|\*/gi, " ").replace(/\s+/g, " ").trim().toLowerCase(),
+  question.instruction ?? "",
+  question.pastedByCandidate ?? false,
+];
+
 /** Cache key: changes whenever anything sent to Claude changes. */
 export function cacheKey(
   purpose: "map" | "draft",
@@ -430,7 +446,7 @@ export function cacheKey(
         PROMPT_VERSION,
         purpose,
         model,
-        question,
+        purpose === "draft" ? asDrafted(question) : question,
         context.job,
         resumeForPrompt(context.resume),
         savedAnswersForPrompt(context.bank),

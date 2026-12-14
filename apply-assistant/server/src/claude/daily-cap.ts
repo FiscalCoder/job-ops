@@ -16,9 +16,14 @@ export class ClaudeDailyLimitError extends Error {
   }
 }
 
-/** One application's Claude tokens over a day: a normal long form uses 30,000 to 130,000. */
-export const JOB_TOKEN_BUDGET = 250_000;
+/**
+ * One application's Claude tokens over a day: a normal long form uses 30,000 to 130,000. Far above
+ * that, so only a stuck one meets it: at 250,000 a form was sent with its written answers blank.
+ */
+export const JOB_TOKEN_BUDGET = 1_000_000;
 const JOB_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** Claude was asked for this application so recently: it's being filled now. */
+const RUNNING_MS = 30 * 60 * 1000;
 
 /** "budget" in the message is what stops the extension from asking Claude again in this run. */
 export class ClaudeJobBudgetError extends Error {
@@ -47,18 +52,23 @@ export function jobTokenCap(
   };
 }
 
+/** Past the day's limit no application is started, but one that's running is finished. */
 export function dailyTokenCap(
   inner: MessagesApi,
   usedSince: (iso: string) => number,
   limit: number,
   now: () => Date = () => new Date(),
   overflow: MessagesApi | null = null,
+  usedByJobSince: (jobId: string, iso: string) => number = () => 0,
 ): MessagesApi {
   if (limit <= 0) return inner;
   return {
     async create(params) {
       const midnight = `${now().toISOString().slice(0, 10)}T00:00:00.000Z`;
       if (usedSince(midnight) < limit) return inner.create(params);
+      const { jobId } = currentAiContext();
+      const lately = new Date(now().getTime() - RUNNING_MS).toISOString();
+      if (jobId && usedByJobSince(jobId, lately) > 0) return inner.create(params);
       if (!overflow) throw new ClaudeDailyLimitError(limit);
       try {
         return await overflow.create(params);

@@ -31,8 +31,11 @@ export function holdReason(
   problems: readonly string[],
 ): string | null {
   for (const step of steps) {
-    const { label, required, check } = step.entry;
+    const { label, required, check, status, reason } = step.entry;
     if (step.state === "skipped" && required) return `No answer for "${label}"`;
+    // Optional, but worth an answer Claude couldn't get to (the server says so): not sent blank.
+    if (step.state === "skipped" && status === "needs-you")
+      return `"${label}" is still blank: ${reason ?? "no answer yet"}`;
     if (step.state !== "done") continue;
     // The choice counts too: "please confirm which applies" was answered "granted asylum".
     const about = `${label} ${[step.value ?? ""].flat().join(" ").slice(0, 200)}`;

@@ -438,6 +438,15 @@ describe("buildPlan with Claude's answers", () => {
     });
   });
 
+  it("an optional written question Claude couldn't get to waits; other optional ones stay empty", () => {
+    const optional = (label: string) => ({ ref: label, label, type: "textarea", required: false, options: [], section: "questions" });
+    const schema = { hash: "h", location: "Remote", fields: [optional("Describe a complex system you designed."), optional("Anything else?")] } as never;
+    const states = (claudeProblem?: string) =>
+      buildPlan({ schema, resume, bank: fullBank, ...(claudeProblem ? { claudeProblem } : {}) }).entries.map((e) => e.status);
+    expect(states("Claude has used this application's budget")).toEqual(["needs-you", "skip"]);
+    expect(states()).toEqual(["skip", "skip"]);
+  });
+
   it("says why there's no answer when Claude isn't available", () => {
     const built = buildPlan({
       schema: parseGreenhouseSchema(newrelic),

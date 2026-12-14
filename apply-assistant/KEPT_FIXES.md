@@ -29,3 +29,10 @@ change its line here too. New fixes add a line.
 - One ticked box answers a required "select all that apply" | extension/test/required-checkboxes.test.ts | one ticked box answers a required
 - A written answer with claims nothing backs is written again without them | server/test/claude-answerer.test.ts | writes a draft again without the claims nothing backs
 - A guessed asylum or refugee status is never sent | extension/test/unattended.test.ts | an asylum claim under a neutral question
+- A written answer is reused when the same question is on the company's own page | server/test/claude-answerer.test.ts | reuses a written answer for the same question on another page
+- A form isn't sent with a written question blank because Claude's limit ran out | extension/test/unattended.test.ts | an optional written question nobody got to
+- "If yes, will you need a visa petition?" is answered as a visa question | server/test/plan-personal-facts.test.ts | will you need us to petition for a visa
+- A list's picked chip is read, and words only typed into a list are no pick | extension/test/generic-driver.test.ts | a list that takes several picks shows them
+- The box confirming a new account is ticked | extension/test/unattended.test.ts | agrees to terms only
+- A held job goes back once its cause is fixed, never one that may have been sent | server/test/release-holds.test.ts | puts a job back once what held it is fixed
+- An application that's running is finished past the day's Claude limit | server/test/claude-subscription.test.ts | still finishes the application that's running

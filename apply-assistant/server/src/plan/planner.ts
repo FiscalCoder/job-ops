@@ -4,7 +4,7 @@ import { factSources, unverifiedFacts } from "../claude/fact-guard.js";
 import { type ClaudeAnswer, resumeForPrompt } from "../claude/questions.js";
 import type { LearnedAnswer } from "../store/learned-answers-repo.js";
 import { formatBankValue } from "./bank-format.js";
-import { type ActionClass, classifyField, type FieldRule } from "./classify.js";
+import { type ActionClass, asksForWriting, classifyField, type FieldRule } from "./classify.js";
 import { countryOf } from "./country.js";
 import { EMPLOYER_ADDRESSES_KEY, employerAddress } from "./employer-address.js";
 import type { FieldType, FormField, FormSchema } from "./gh-schema.js";
@@ -586,8 +586,13 @@ function resolveRule(
   switch (rule.kind) {
     case "hidden":
       return "skip";
-    case "bank":
+    case "bank": {
+      // "Canada Province/Territory" asks people in Canada only.
+      const place = rule.key === "location.state" ? countryOf(field.label) : null;
+      const home = input.bank.get("location.current_country") ?? "";
+      if (place && home && place !== countryOf(home) && !field.required) return "skip";
       return resolveBank(rule, input.bank, field, jobCountry);
+    }
     case "full-name": {
       const legal = input.bank.get("identity.legal_name")?.trim();
       if (legal && /\blegal\b/i.test(field.label))
@@ -1045,9 +1050,14 @@ function planField(
     };
 
   const typed = fitToField(field, resolved);
-  // An optional field we can't answer is left empty rather than asking you.
+  // An optional field we can't answer is left empty rather than asking you. Not a question for
+  // a written answer Claude couldn't get to: Databricks' six went out blank.
+  const waitsForClaude =
+    input.claudeProblem !== undefined && rule.kind === "question" && asksForWriting(field.label);
   const status =
-    typed.status === "needs-you" && !field.required ? "skip" : typed.status;
+    typed.status === "needs-you" && !field.required && !waitsForClaude
+      ? "skip"
+      : typed.status;
   // Your own answers go in without a click; Claude's (and a consent) wait for you.
   const finalClass =
     status === "fill" && YOURS.test(resolved.source)

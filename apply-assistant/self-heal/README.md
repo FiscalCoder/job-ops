@@ -23,6 +23,10 @@ help, has Claude fix one problem.
    type and simulated site must pass with the fix.
 5. **suggest** mode keeps the patch in `/opt/self-heal/fixes`. **live** mode pushes it, waits for the
    deploy, and takes it back if the server isn't healthy after it.
+6. **Put back** (`server/src/tools/release-holds.ts`): once a fix is live, the jobs it was made for are
+   taken off hold, to be applied to again. Each round also puts back jobs held a day ago because
+   Claude's share was spent. Never one that may have been sent or that you sent yourself, and at most
+   twice per job.
 
 `SELF_HEAL_LOG.md` (in `apply-assistant/`) says what was changed; `KEPT_FIXES.md` lists fixes that must stay.
 

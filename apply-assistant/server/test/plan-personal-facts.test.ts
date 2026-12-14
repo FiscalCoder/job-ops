@@ -167,6 +167,18 @@ describe("where, how and on what terms you'll work", () => {
     expect(plan(field(label, false), told)).toMatchObject({ source: "question", value: null });
   });
 
+  it("'If yes, will you need us to petition for a visa?' is answered as the visa question it is", () => {
+    const asked = answerTo("If yes, will you now or in the future require Acme to file a petition or application for employment-based visa status on your behalf? (Please note that if you are in F-1 OPT you must answer YES)", true, "Chennai, India");
+    expect(asked).toMatchObject({ status: "fill", value: "No" });
+  });
+
+  it("a province field for another country stays empty", () => {
+    const told = new Map([...yours, ["location.current_country", "India"], ["location.state", "Tamil Nadu"]]);
+    const state = (label: string) => buildPlan({ schema: { hash: "h", location: "India", fields: [{ ref: "r", label, type: "text", required: false, options: [], section: "main", canonical: "state" }] } as never, resume: resumeFacts(fakeDesignResume), bank: told }).entries[0];
+    expect(state("Canada Province/Territory")?.status).toBe("skip");
+    expect(state("State")?.value).toBe("Tamil Nadu");
+  });
+
   it("a short question with 'preferred' in it still gets its saved answer", () => {
     expect(plan(field("What is your preferred name?", false), new Map([...yours, ["identity.preferred_name", "Sam"]]))).toMatchObject({ value: "Sam" });
   });

@@ -125,6 +125,8 @@ export const asksForWriting = (label: string): boolean =>
   label.trim().length > 25 && WRITING.test(label.toLowerCase().replace(/’/g, "'").trim());
 /** "If you answered Yes, …": about another answer, so no saved fact is its answer. */
 const FOLLOW_UP = /^if (you )?(have )?(selected|answered|chose|chosen|ticked|responded|said|yes|so)\b/;
+/** "If yes, will you require us to file a petition for a visa?": a whole question of its own. */
+const FOLLOW_UP_VISA = /^if (yes|so)[,: ]+(do|are|will|would)\b.*(sponsor|petition.{0,60}visa)/;
 const YES_NO_ASK = /^(are|do|did|does|would|will|have|has|can|could|is|were|was)\b|\b(are|do|did|would|will|have|can) you\b/;
 const SIGN_NAME =
   /\btype your (full |legal |full legal )?name\b|\b(electronic|digital|typed|applicant'?s?|candidate'?s?|your) signature\b|^(e-?)?signature\s*\*?$/;
@@ -151,7 +153,7 @@ const LABEL_RULES: readonly [RegExp, FieldRule][] = [
     /\b(at least|over|above|older than)( the age of)? 18\b|\b18 (years )?(of age )?or (older|above)|\bage of 18\b/,
     { kind: "fixed", value: "Yes" },
   ],
-  [/sponsor/, { kind: "work-auth", ask: "sponsorship" }],
+  [/sponsor|\bpetition\b.{0,60}\bvisa\b/, { kind: "work-auth", ask: "sponsorship" }],
   // Before "current employer": "...employment agreements and/or post-employment restrictions with
   // your current employer...".
   [
@@ -341,6 +343,7 @@ function ruleFor(field: FormField): FieldRule {
       return { kind: "signature", name, date: date || /\band (the )?date\b/.test(label) };
   }
   const isText = field.type === "text" || field.type === "textarea";
+  if (FOLLOW_UP_VISA.test(label)) return { kind: "work-auth", ask: "sponsorship" };
   if (FOLLOW_UP.test(label)) {
     // After a sanctions question nothing applied to: the choice that says just that.
     const none = field.options.find((o) => /^(not applicable|n\/a)\b/i.test(o.label.trim()));

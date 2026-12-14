@@ -17,6 +17,7 @@ import {
   checkMapItem,
   DRAFT_SYSTEM,
   draftPromptBlocks,
+  isWritten,
   MAP_SCHEMA,
   MAP_SYSTEM,
   MAX_DRAFT_CHARS,
@@ -209,7 +210,9 @@ export function createClaudeAnswerer(
   ): Promise<ClaudeAnswer> {
     const key = cacheKey("draft", draftModel, question, context);
     const cached = cache.get(key) as ClaudeAnswer | null;
-    if (cached) return factChecked(cached, question, context);
+    const fits =
+      cached?.kind !== "draft" || !question.maxChars || cached.value.length <= question.maxChars;
+    if (cached && fits) return factChecked(cached, question, context);
     const write = async (again = "") => {
       const reply = await withAiPurpose("draft-answer", () =>
         messages.create({
@@ -342,6 +345,7 @@ export function createClaudeAnswerer(
 
     hasAnswers(questions, context) {
       return questions.every((q) => {
+        if (isWritten(q)) return cache.get(cacheKey("draft", draftModel, q, context)) !== null;
         const mapped = cache.get(cacheKey("map", mapModel, q, context)) as Cached | null;
         return (
           mapped !== null &&
@@ -358,7 +362,7 @@ export function createClaudeAnswerer(
         const cached = cache.get(cacheKey("map", mapModel, q, context));
         if (cached) known.set(q.ref, cached as Cached);
       }
-      const fresh = questions.filter((q) => !known.has(q.ref));
+      const fresh = questions.filter((q) => !known.has(q.ref) && !isWritten(q));
       const mapped =
         fresh.length > 0
           ? await map(fresh, context, onUsage)
@@ -367,10 +371,10 @@ export function createClaudeAnswerer(
       const results = new Map<string, ClaudeAnswer>();
       for (const q of questions) {
         const step = known.get(q.ref) ?? mapped.get(q.ref);
-        if (!step) continue;
+        if (!step && !isWritten(q)) continue;
         results.set(
           q.ref,
-          step.kind === "write" ? await draft(q, context, onUsage) : step,
+          !step || step.kind === "write" ? await draft(q, context, onUsage) : step,
         );
       }
       return results;

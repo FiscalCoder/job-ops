@@ -200,7 +200,15 @@ function remember(outcome: string | undefined): number {
   return 0;
 }
 
-const steps: Record<string, () => number> = { pick, agent, guard, check, note, state: () => remember(process.argv[3]) };
+/** The jobs the fixed problem held, for release-holds. Claude's step could write problem.json: ids only. */
+function jobs(): number {
+  const { problem } = read<{ problem: { jobs?: unknown } }>(out("problem.json"));
+  const ids = Array.isArray(problem.jobs) ? problem.jobs.filter((id) => typeof id === "string" && /^[\w-]{1,64}$/.test(id)) : [];
+  console.log(ids.join(","));
+  return 0;
+}
+
+const steps: Record<string, () => number> = { pick, jobs, agent, guard, check, note, state: () => remember(process.argv[3]) };
 const step = steps[process.argv[2] ?? ""];
 if (!step) throw new Error(`Unknown step: ${process.argv[2]}`);
 process.exit(step());
