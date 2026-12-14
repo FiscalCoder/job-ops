@@ -99,7 +99,8 @@ disk_ok() { local used; used=$(disk_used); [ "$used" -lt "$DISK_FULL" ] || { ech
 disk_used() { df --output=pcent / | tail -n 1 | tr -dc '0-9'; }
 unit_ok() { ! systemctl is-failed --quiet "$1" || { echo "$1 ended with an error"; return 1; }; }
 exit_signed_in() { docker exec auto-apply-exit tailscale status --json --peers=false 2>/dev/null | grep -q '"BackendState": "Running"' || { echo "the Tailscale sign-in ended"; return 1; }; }
-exit_online() { docker exec auto-apply-exit tailscale exit-node list 2>/dev/null | grep -i 'selected' | grep -qvi 'offline' || { echo "the machine whose connection is used is offline"; return 1; }; }
+# Unused for a while it's shown as offline too, so it's tried first.
+exit_online() { exit_works >/dev/null 2>&1 || docker exec auto-apply-exit tailscale exit-node list 2>/dev/null | grep -i 'selected' | grep -qvi 'offline' || { echo "the machine whose connection is used is offline"; return 1; }; }
 exit_works() { docker exec auto-apply-exit wget -T 15 -qO /dev/null http://connectivitycheck.gstatic.com/generate_204 || { echo "no internet through the exit"; return 1; }; }
 
 # --- what is done about it -------------------------------------------------------------------

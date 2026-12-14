@@ -245,6 +245,7 @@ You may do:
 {actions}
 
 - Look before you act. Say nothing is the cause that you haven't seen in what you read.
+- The check itself can be wrong: read it in apply-assistant/keeper/keeper.sh. If what it checks works, say that.
 - The smallest action that fits the cause. Don't repeat one that didn't help.
 - If the cause is the friend's machine, a lost sign-in, a website or a service outside, nothing here can mend it: say so.
 - A fault in the code isn't mended by restarting: hand it to self-heal.
