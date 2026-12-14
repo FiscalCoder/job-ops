@@ -20,6 +20,12 @@ describe("which job the server applies to", () => {
     expect(pick({ queue: [queue[0] as QueuedJob, queue[3] as QueuedJob] }).job).toBeNull();
   });
 
+  it("a direct link before a freehire one, unless that's 10 points better", () => {
+    const behind = (score: number) => job("behind", { score, jobUrl: "https://freehire.me/r/1" });
+    expect(pick({ queue: [behind(89), job("direct")] }).job?.jobId).toBe("direct");
+    expect(pick({ queue: [behind(91), job("direct")] }).job?.jobId).toBe("behind");
+  });
+
   it("only between 9:00 and 22:00 your time", () => {
     const at = (iso: string) => pick({ now: new Date(iso) }).job;
     expect(at("2026-12-21T03:29:00Z")).toBeNull();

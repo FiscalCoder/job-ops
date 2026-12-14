@@ -68,8 +68,7 @@ export function systemOf(job: QueuedJob): string {
   if (job.target.ats && job.target.postingUrl) return job.target.ats;
   const link = openLink(job);
   if (!link) return "none";
-  const site = new URL(link).hostname.split(".").slice(-2).join(".");
-  return site === "freehire.me" ? `${site} ${job.jobId}` : site;
+  return viaFreehire(link) ? `freehire.me ${job.jobId}` : new URL(link).hostname.split(".").slice(-2).join(".");
 }
 
 /** Held over a question, not because the site or the filler got stuck: says nothing about the system. */
@@ -107,6 +106,11 @@ const restingToday = (input: PickInput): Set<string> => {
   return new Set([...new Set(started.map((t) => t.system))].filter((s) => lastInARow(started.filter((t) => t.system === s), stuck)));
 };
 
+const viaFreehire = (link: string | null): boolean => Boolean(link && /(^|\.)freehire\.me$/.test(new URL(link).hostname));
+
+/** A freehire link often ends on another job board behind a captcha: direct links go first unless it's 10 points better. */
+const rank = (j: QueuedJob): number => (j.score ?? 0) - (viaFreehire(openLink(j)) ? 10 : 0);
+
 /** Every job that may be applied to, the best score first. */
 export function openJobs(input: PickInput): QueuedJob[] {
   const { now, queue, attempts, applied, tried } = input;
@@ -129,7 +133,7 @@ export function openJobs(input: PickInput): QueuedJob[] {
         // Nothing to open: only on LinkedIn or a job board.
         openLink(j) !== null,
     )
-    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+    .sort((a, b) => rank(b) - rank(a));
 }
 
 export function pickJob(input: PickInput): Pick {
