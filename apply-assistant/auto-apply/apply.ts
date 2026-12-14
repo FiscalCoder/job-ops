@@ -1,0 +1,240 @@
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import puppeteer, { type Browser, type Page } from "puppeteer-core";
+import { type Applied, applyingNow, type Attempt, localDay, localHour, LIMITS, openJobs, type Outcome, pickJob, type QueuedJob, summary, systemOf, type Tried } from "./pick.ts";
+
+/**
+ * One round (auto-apply.sh, every ten minutes): picks one job and applies to it with the extension,
+ * in a browser of its own, through the exit. Lines starting with TELL go to the phone.
+ */
+
+const env = (name: string): string => {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} isn't set`);
+  return value;
+};
+const TOKEN = env("TOKEN");
+const JOB_OPS = env("JOB_OPS_URL");
+const SERVER = env("SERVER_URL");
+/** The server's own address: a site must never see it. */
+const OWN_IP = env("OWN_IP");
+const WHERE = process.env.IP_URL ?? "https://www.cloudflare.com/cdn-cgi/trace";
+const STATE = process.env.STATE_DIR ?? "/state";
+const EXTENSION = process.env.EXTENSION_DIR ?? "/app/extension";
+const TIME_ZONE = process.env.TZ ?? "Asia/Kolkata";
+const LOG = path.join(STATE, "log.jsonl");
+const SUMMARY = path.join(STATE, "summary-day");
+/** The extension gives a job up after 25 minutes. */
+const JOB_MS = Number(process.env.JOB_MINUTES ?? 30) * 60_000;
+const LOOK_MS = 5_000;
+const CONNECTION_MS = 30_000;
+const CLAUDE_FULL = { fiveHour: 90, weekly: 98 } as const;
+
+const say = (text: string): void => void process.stdout.write(`${text}\n`);
+const tell = (title: string, text: string): void => say(`TELL\t${title}\t${text.replace(/\t/g, " ").replace(/\n/g, "\\n")}`);
+
+async function call<T>(base: string, route: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  const res = await fetch(`${base}${route}`, {
+    method: init.method ?? "GET",
+    headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" },
+    ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  const reply = (await res.json()) as { ok: boolean; data: T; error?: { message?: string } };
+  if (!reply.ok) throw new Error(`${route}: ${reply.error?.message ?? res.status}`);
+  return reply.data;
+}
+
+/** The address sites see, or null without a connection. The server's own is as good as none. */
+async function exitIp(): Promise<string | null> {
+  try {
+    const text = await (await fetch(WHERE, { signal: AbortSignal.timeout(15_000) })).text();
+    const ip = /^ip=(.+)$/m.exec(text)?.[1]?.trim() ?? null;
+    if (ip === OWN_IP) throw new Error("The server's own address would be seen: stopped");
+    return ip;
+  } catch (error) {
+    say(`no connection through the exit: ${String(error).slice(0, 160)}`);
+    return null;
+  }
+}
+
+const history = (): Tried[] =>
+  existsSync(LOG)
+    ? readFileSync(LOG, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as Tried)
+    : [];
+
+interface Status {
+  readonly autoApply?: { readonly enabled: boolean };
+}
+
+/** Why Claude can't be asked now; not readable counts as room: a saved answer needs no Claude. */
+async function claudeFull(): Promise<string | null> {
+  try {
+    const { usage } = await call<{ usage: Record<"fiveHour" | "weekly", { usedPercent: number }> }>(JOB_OPS, "/api/llm-auth/claude/pace");
+    if (usage.weekly.usedPercent >= CLAUDE_FULL.weekly) return `Claude's week is ${usage.weekly.usedPercent}% used`;
+    if (usage.fiveHour.usedPercent >= CLAUDE_FULL.fiveHour) return `Claude's 5-hour window is ${usage.fiveHour.usedPercent}% used`;
+  } catch (error) {
+    say(`Claude's usage can't be read: ${String(error).slice(0, 160)}`);
+  }
+  return null;
+}
+
+async function everything(now: Date) {
+  const [queue, attempts, sent] = await Promise.all([
+    call<QueuedJob[]>(SERVER, "/queue"),
+    call<Attempt[]>(SERVER, "/attempts"),
+    call<{ jobs: Applied[] }>(JOB_OPS, "/api/jobs?status=applied,in_progress&view=list"),
+  ]);
+  return { now, timeZone: TIME_ZONE, queue, attempts, applied: sent.jobs, tried: history() };
+}
+
+async function openBrowser(): Promise<Browser> {
+  const profile = path.join(STATE, "profile");
+  mkdirSync(profile, { recursive: true });
+  // Left by a browser that was cut off; its container is gone.
+  for (const lock of ["SingletonLock", "SingletonCookie", "SingletonSocket"]) rmSync(path.join(profile, lock), { force: true });
+  // Chrome brings the tabs of the last round back: their "finished" would end this one.
+  rmSync(path.join(profile, "Default", "Sessions"), { recursive: true, force: true });
+  return puppeteer.launch({
+    executablePath: env("CHROMIUM"),
+    headless: false,
+    pipe: true,
+    defaultViewport: null,
+    // An ordinary browser, as on the laptop, not Puppeteer's test settings.
+    ignoreDefaultArgs: true,
+    args: [
+      "--remote-debugging-pipe",
+      `--user-data-dir=${profile}`,
+      `--disable-extensions-except=${EXTENSION}`,
+      `--load-extension=${EXTENSION}`,
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--password-store=basic",
+      "--disable-session-crashed-bubble",
+      "--window-size=1366,900",
+      ...(process.env.CHROMIUM_ARGS?.split(/\s+(?=--)/).filter(Boolean) ?? []),
+      "about:blank",
+    ],
+  });
+}
+
+const panels = async (browser: Browser, jobId: string): Promise<Page[]> =>
+  (await browser.pages()).filter((p) => p.url().startsWith("chrome-extension://") && p.url().includes(`unattended=${encodeURIComponent(jobId)}`));
+
+/** Runs the full-auto link for one job; true when it got to its end. */
+async function apply(jobId: string): Promise<boolean> {
+  const browser = await openBrowser();
+  try {
+    const target = await browser.waitForTarget((t) => t.type() === "service_worker" && t.url().startsWith("chrome-extension://"), { timeout: 60_000 });
+    const worker = await target.worker();
+    if (!worker) throw new Error("The extension didn't start");
+    await worker.evaluate(
+      async (token, serverUrl) => {
+        const { storage } = (globalThis as unknown as { chrome: { storage: { local: { remove(k: string): Promise<void>; set(v: object): Promise<void> } } } }).chrome;
+        // A run that was cut off isn't picked up again by the extension: this picks the jobs.
+        await storage.local.remove("unattendedRun");
+        await storage.local.set({ token, serverUrl, username: "auto-apply" });
+      },
+      TOKEN,
+      SERVER,
+    );
+    const page = await browser.newPage();
+    await page.goto(`chrome-extension://${new URL(target.url()).host}/sidepanel.html?unattended=${encodeURIComponent(jobId)}`);
+    const until = Date.now() + JOB_MS;
+    while (Date.now() < until && browser.connected) {
+      await sleep(LOOK_MS);
+      // The extension opens its tab again when it died, so it's looked for each time.
+      for (const panel of await panels(browser, jobId))
+        if (await panel.evaluate(() => /Autopilot finished/.test((globalThis as unknown as { document: { body: { innerText: string } } }).document.body.innerText)).catch(() => false)) return true;
+    }
+    return false;
+  } finally {
+    await Promise.race([browser.close().catch(() => {}), sleep(15_000)]);
+    browser.process()?.kill("SIGKILL");
+  }
+}
+
+/** Looks at the connection while a job runs: a hold made while it was gone isn't the job's fault. */
+function watchConnection(): { wentAway: () => boolean; stop: () => void } {
+  let failed = 0;
+  let away = false;
+  const timer = setInterval(() => {
+    void exitIp().then((ip) => {
+      failed = ip ? 0 : failed + 1;
+      if (failed >= 2) away = true;
+    });
+  }, CONNECTION_MS);
+  return { wentAway: () => away, stop: () => clearInterval(timer) };
+}
+
+interface Ended {
+  readonly outcome: Outcome;
+  readonly reason: string;
+}
+
+async function outcomeOf(job: QueuedJob, finished: boolean, offline: boolean): Promise<Ended> {
+  const attempt = (await call<Attempt[]>(SERVER, "/attempts")).find((a) => a.jobId === job.jobId);
+  if (attempt?.status === "held" && offline) {
+    await call(SERVER, `/jobs/${job.jobId}/attempt`, { method: "DELETE" });
+    return { outcome: "offline", reason: "The connection went away" };
+  }
+  if (attempt) return { outcome: attempt.status === "sending" ? "unconfirmed" : attempt.status, reason: attempt.reason };
+  if (offline) return { outcome: "offline", reason: "The connection went away" };
+  const gone = !(await call<QueuedJob[]>(SERVER, "/queue")).some((j) => j.jobId === job.jobId);
+  if (gone) return { outcome: "closed", reason: "The posting is closed" };
+  return { outcome: "nothing", reason: finished ? "It ended without a word" : "It didn't end in time" };
+}
+
+async function round(): Promise<void> {
+  mkdirSync(STATE, { recursive: true });
+  const now = new Date();
+  const { autoApply } = await call<Status>(JOB_OPS, "/api/automation");
+  if (!autoApply?.enabled) return say("Switched off in Job Ops (Settings, Automatic runs)");
+  if (!applyingNow(now, TIME_ZONE)) return dailySummary(now);
+  if (!(await exitIp())) return say("Waiting for the exit; applications stay in the queue");
+  const full = await claudeFull();
+  if (full) return say(`Waiting: ${full}`);
+  const { job, why } = pickJob(await everything(now));
+  say(why);
+  if (!job) return;
+
+  say(`applying: ${job.jobId} (${systemOf(job)}, ${job.score})`);
+  const connection = watchConnection();
+  let finished = false;
+  let broke = "";
+  try {
+    finished = await apply(job.jobId);
+  } catch (error) {
+    broke = `The browser failed: ${String(error).slice(0, 200)}`;
+    say(broke);
+  } finally {
+    connection.stop();
+  }
+  // Held within seconds of the connection going: the watch hasn't seen it yet.
+  const seen = await outcomeOf(job, finished, connection.wentAway() || !(await exitIp()));
+  const ended = broke && seen.outcome === "nothing" ? { ...seen, reason: broke } : seen;
+  const entry: Tried = { at: new Date().toISOString(), jobId: job.jobId, employer: job.employer, title: job.title, system: systemOf(job), ...ended };
+  appendFileSync(LOG, `${JSON.stringify(entry)}\n`);
+  say(`${ended.outcome}: ${job.jobId}`);
+  // On your list, and something self-heal looks at, instead of quietly never applied to.
+  const starts = history().filter((t) => t.jobId === job.jobId && (t.outcome === "offline" || t.outcome === "nothing")).length;
+  if (starts >= LIMITS.restarts && (ended.outcome === "offline" || ended.outcome === "nothing"))
+    await call(SERVER, `/jobs/${job.jobId}/attempt`, { method: "POST", body: { runId: "auto-apply", status: "held", reason: `${ended.reason}, ${starts} times` } });
+}
+
+/** Once, after the last application of the day. */
+async function dailySummary(now: Date): Promise<void> {
+  const day = localDay(now, TIME_ZONE);
+  // Before 9:00 there's nothing to tell yet.
+  if (localHour(now, TIME_ZONE) < 12 || (existsSync(SUMMARY) && readFileSync(SUMMARY, "utf8") === day)) return;
+  const at = await everything(now);
+  tell("Today's applications", summary(at.tried, now, TIME_ZONE, openJobs(at).length));
+  writeFileSync(SUMMARY, day);
+}
+
+await round().catch((error: unknown) => {
+  say(`round failed: ${String(error).slice(0, 400)}`);
+  process.exitCode = 1;
+});
+process.exit();

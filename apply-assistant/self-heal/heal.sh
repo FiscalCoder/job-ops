@@ -4,19 +4,14 @@
 set -euo pipefail
 
 DIR=${HEAL_HOME:-/opt/self-heal}
-# HEAL_USER, HEAL_TENANT, HEAL_TZ, REPO, BRANCH, MODE (suggest|live), PUSH_URL, PUSH_KEY, TOPIC
+# HEAL_USER, HEAL_TENANT, HEAL_TZ, REPO, BRANCH, MODE (suggest|live), PUSH_URL, PUSH_KEY
 # shellcheck disable=SC1091
 . "$DIR/config"
+# tell: to the phone
+# shellcheck source=../keeper/tell.sh disable=SC1091
+. "$(dirname "$0")/../keeper/tell.sh"
 
 say() { echo "$(date -Is) $*"; }
-
-tell() { # title, text: to the phone, through the ntfy login Job Ops already has
-  [ -n "${TOPIC:-}" ] || return 0
-  docker exec -e T="$TOPIC" -e TITLE="$1" -e TEXT="$2" job-ops node -e '
-    fetch(process.env.NTFY_URL.replace(/\/+$/,""),{method:"POST",headers:{authorization:"Bearer "+process.env.NTFY_TOKEN},
-    body:JSON.stringify({topic:process.env.T,title:process.env.TITLE,message:process.env.TEXT})}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))' \
-    || say "couldn't send the notification"
-}
 
 # step <docker options…> -- <step> [args]: no network, no login, unless given.
 step() {
@@ -109,14 +104,14 @@ main() {
 
   cp "$DIR/checked.patch" "$io/out/fix.patch"
   step --network none -v "$io:/io" -- note
-  local base="$DIR/base" before subject
-  before=$(git -C "$base" rev-parse HEAD)
+  local base="$DIR/base" fix subject
   git -C "$base" apply --unidiff-zero "$DIR/checked.patch"
   cat "$io/out/note/log.md" >> "$base/apply-assistant/SELF_HEAL_LOG.md"
   cat "$io/out/note/kept.md" >> "$base/apply-assistant/KEPT_FIXES.md"
   subject=$(cat "$io/out/note/subject.txt")
   git -C "$base" add -A
   git -C "$base" -c user.name="Self-heal" -c user.email="self-heal@users.noreply.github.com" -c core.hooksPath=/dev/null commit -q -m "$subject"
+  fix=$(git -C "$base" rev-parse HEAD)
   mkdir -p "$DIR/fixes"
   git -C "$base" format-patch -1 --stdout > "$DIR/fixes/$(date +%F-%H%M).patch"
 
@@ -132,29 +127,56 @@ main() {
   # Never forced: if someone pushed meanwhile, this fix waits for the next round.
   GIT_SSH_COMMAND="$ssh" git -C "$base" push --quiet "$PUSH_URL" "HEAD:$BRANCH" || { say "someone else pushed; next round"; exit 0; }
   step --network none -v "$io:/io" -- state fixed
-  # Only a change to the server restarts it; the extension is built where the browser is.
-  local after=0 also=""
+  # Only a change to the server restarts it; one to the extension gives the browser a new image.
+  local after=0 built=0
   if grep -q '^+++ b/apply-assistant/server/\(src\|public\)/' "$DIR/checked.patch"; then after=$pushed; fi
-  if grep -q '^+++ b/apply-assistant/extension/\(src\|entrypoints\)/' "$DIR/checked.patch"; then also=" The browser needs the new extension build."; fi
+  if grep -q '^+++ b/apply-assistant/extension/\(src\|entrypoints\)/' "$DIR/checked.patch"; then built=$pushed; fi
   if healthy_since "$after"; then
+    # The jobs wait for the browser that has the fix.
+    if ! browser_since "$built"; then
+      say "live, but the browser's new build didn't come: $subject"; tell "Self-heal's fix isn't used yet" "The applying browser wasn't built anew: $subject"
+      exit 1
+    fi
     local jobs back=0
     jobs=$(step --network none -v "$io:/io" -- jobs)
     [ -z "$jobs" ] || back=$(release --jobs "$jobs" --why "what held it is fixed")
-    say "live: $subject ($back put back)"; tell "Self-heal fixed something" "$subject. Jobs put back to apply again: $back.$also"
+    say "live: $subject ($back put back)"; tell "Self-heal fixed something" "$subject. Jobs put back to apply again: $back."
   else
-    git -C "$base" -c user.name="Self-heal" -c user.email="self-heal@users.noreply.github.com" revert --no-edit HEAD >/dev/null
-    GIT_SSH_COMMAND="$ssh" git -C "$base" push --quiet "$PUSH_URL" "HEAD:$BRANCH"
-    say "taken back to $before"; tell "Self-heal took a fix back" "The server wasn't healthy after it: $subject"
+    if take_back "$fix"; then
+      say "taken back: $subject"; tell "Self-heal took a fix back" "The server wasn't healthy after it: $subject"
+    else
+      say "couldn't take it back: $subject"; tell "Self-heal couldn't take a fix back" "The server isn't healthy after it, please look: $subject"
+      exit 1
+    fi
   fi
+}
+
+# On top of what's published now: someone may have pushed since.
+take_back() {
+  git -C "$base" fetch --quiet origin "$BRANCH" \
+    && git -C "$base" checkout --quiet --force -B "$BRANCH" "origin/$BRANCH" \
+    && git -C "$base" -c user.name="Self-heal" -c user.email="self-heal@users.noreply.github.com" revert --no-edit "$1" >/dev/null \
+    && GIT_SSH_COMMAND="$ssh" git -C "$base" push --quiet "$PUSH_URL" "HEAD:$BRANCH"
 }
 
 # The deploy started by the push replaced the container, and it answers.
 healthy_since() {
-  for _ in $(seq 80); do
+  # An hour: the deploy waits for an application that's being filled, and for other deploys.
+  for _ in $(seq 240); do
     sleep 15
     local started
     started=$(date -d "$(docker inspect -f '{{.State.StartedAt}}' apply-assistant 2>/dev/null || echo 1970-01-01)" +%s)
     [ "$started" -gt "$1" ] && curl -fsS -m 5 http://127.0.0.1:3006/health >/dev/null && return 0
+  done
+  return 1
+}
+
+# The deploy put a browser image with the fix in place.
+browser_since() {
+  [ "$1" != 0 ] || return 0
+  for _ in $(seq 240); do
+    [ "$(date -d "$(docker image inspect -f '{{.Metadata.LastTagTime}}' auto-apply 2>/dev/null | sed -E 's/ [+-][0-9]{4} [A-Z]+.*$//')" +%s 2>/dev/null || echo 0)" -gt "$1" ] && return 0
+    sleep 15
   done
   return 1
 }

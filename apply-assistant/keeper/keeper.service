@@ -1,0 +1,8 @@
+[Unit]
+Description=Keeps what the job applications need running
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/keeper/keeper.sh
+TimeoutStartSec=10min

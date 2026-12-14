@@ -80,6 +80,7 @@ describe.sequential("/api/automation", () => {
         topic: expect.stringMatching(/^gmail-[a-z0-9_-]+$/),
         connected: false,
       },
+      autoApply: { enabled: false, available: expect.any(Boolean) },
     });
 
     await createSavedSearch("Daily");
@@ -97,10 +98,12 @@ describe.sequential("/api/automation", () => {
     await patch({ gmailAutoSync: false });
     await patch({ dailySearch: true });
     await patch({ gmailAlerts: true });
+    await patch({ autoApply: true });
     expect(await getStatus()).toMatchObject({
       dailySearch: { enabled: true },
       gmailAutoSync: { enabled: false },
       gmailAlerts: { enabled: true },
+      autoApply: { enabled: true },
     });
   });
 

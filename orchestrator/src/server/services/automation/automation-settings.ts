@@ -18,17 +18,19 @@ export const AUTOMATION_SETTING_KEYS = {
   dailySearch: "dailySearchEnabled",
   gmailAutoSync: "gmailAutoSyncEnabled",
   gmailAlerts: "gmailAlertsEnabled",
+  autoApply: "autoApplyEnabled",
 } as const;
 
 export type AutomationKind = keyof typeof AUTOMATION_SETTING_KEYS;
 export type AutomationSwitches = Record<AutomationKind, boolean>;
 
 // With no row: the daily search and sync keep every existing account running;
-// phone alerts are opt-in.
+// phone alerts and applying without you are opt-in.
 const ON_WITHOUT_ROW: AutomationSwitches = {
   dailySearch: true,
   gmailAutoSync: true,
   gmailAlerts: false,
+  autoApply: false,
 };
 
 const OFF = "0";
@@ -85,12 +87,13 @@ export async function isAutomationEnabled(
 }
 
 export async function getAutomationSwitches(): Promise<AutomationSwitches> {
-  const [dailySearch, gmailAutoSync, gmailAlerts] = await Promise.all([
+  const [dailySearch, gmailAutoSync, gmailAlerts, autoApply] = await Promise.all([
     isAutomationEnabled("dailySearch"),
     isAutomationEnabled("gmailAutoSync"),
     isAutomationEnabled("gmailAlerts"),
+    isAutomationEnabled("autoApply"),
   ]);
-  return { dailySearch, gmailAutoSync, gmailAlerts };
+  return { dailySearch, gmailAutoSync, gmailAlerts, autoApply };
 }
 
 export async function setAutomationEnabled(

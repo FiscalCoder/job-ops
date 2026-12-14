@@ -14,18 +14,19 @@ const ALLOWED = /^apply-assistant\/(server\/(src|test)|extension\/(src|entrypoin
 const TEST = /^apply-assistant\/(server\/test|extension\/(test|e2e))\//;
 const UNIT_TEST = /^apply-assistant\/(server|extension)\/test\/.+\.test\.ts$/;
 /** Sending, sign-ins, passwords, who may see what, spending, the database, and self-heal itself. */
-const NEVER = new RegExp(
-  `^apply-assistant/(${[
-    "server/src/(index|config)\\.ts",
-    "server/src/http/(auth|security|ownership|unattended-routes|settings-routes)\\.ts",
-    "server/src/store/(db|owner|attempts-repo|site-accounts-repo|trace-store|applied-cleanup)\\.ts",
-    "server/src/claude/(access|daily-cap|subscription|off|fact-guard|pricing)\\.ts",
-    "server/src/tools/",
-    "server/test/(kept-fixes|self-heal)",
-    "extension/src/unattended/(gate|wall|helper|keep-alive)\\.ts",
-    "extension/src/lib/settings\\.ts",
-  ].join("|")})`,
-);
+const PROTECTED = [
+  "server/src/(index|config)\\.ts",
+  "server/src/http/(auth|security|ownership|unattended-routes|settings-routes)\\.ts",
+  "server/src/store/(db|owner|attempts-repo|site-accounts-repo|trace-store|applied-cleanup)\\.ts",
+  "server/src/claude/(access|daily-cap|subscription|off|fact-guard|pricing)\\.ts",
+  "server/src/tools/",
+  "server/test/(kept-fixes|self-heal)",
+  "extension/src/unattended/(gate|wall|helper|keep-alive)\\.ts",
+  "extension/src/lib/settings\\.ts",
+];
+const NEVER = new RegExp(`^apply-assistant/(${PROTECTED.join("|")})`);
+/** The same, for Claude to read before it starts. */
+export const PROTECTED_FILES: string = PROTECTED.map((p) => p.replaceAll("\\", "")).join(", ");
 /** Lines that decide whether something is sent, or keep a limit: never taken out. */
 const KEEP_LINES =
   /\bhold\(|holdReason|overstatesDegree|SENSITIVE|NOT_OURS|NOT_CODE|captcha|"sending"|\.sent\b|\bMAX_\w+|_LIMIT|claudeSpent|takeoverSkipped|linkedin|naukri|indeed|AbortSignal/i;

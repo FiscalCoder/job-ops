@@ -1,0 +1,8 @@
+*
+!career-boards/greenhouse
+!apply-assistant/server/src
+!apply-assistant/extension
+!apply-assistant/auto-apply
+**/node_modules
+**/.output
+**/.wxt

@@ -1,0 +1,7 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "paths": { "puppeteer-core": ["../extension/node_modules/puppeteer-core/lib/types.d.ts"] }
+  },
+  "include": ["*.ts"]
+}

@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { HealReport } from "../server/src/tools/heal-report.ts";
-import { parseDiff, refusals } from "./guard.ts";
+import { parseDiff, PROTECTED_FILES, refusals } from "./guard.ts";
 import { claudeArgs } from "./helpers.ts";
 import { labTool, MAX_MINUTES, serveLab } from "./lab.ts";
 import { type HealState, pickProblem, type Room } from "./pick.ts";
@@ -39,7 +39,12 @@ const NOT_REACHED = 3;
 const APPLYING_HOURS = [9, 22] as const;
 
 function pick(): number {
-  const { report, pages } = input();
+  const { report: seen, pages } = input();
+  // What the server's watch found to be the code's fault (keeper/diagnose.py) goes first.
+  const found = readOr<{ at: string; key: string; text: string } | null>(path.join(IO, "private", "from-keeper.json"), null);
+  const report: HealReport = found
+    ? { ...seen, problems: [{ key: found.key, kind: "failure", count: 1, systems: [], jobs: [], last: found.at, fixable: true }, ...seen.problems] }
+    : seen;
   const room = read<Room>(path.join(IO, "private", "room.json"));
   const now = new Date();
   const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: process.env.HEAL_TZ ?? "UTC" }).format(now));
@@ -51,7 +56,7 @@ function pick(): number {
   const jobs = new Set(choice.problem.jobs);
   const applications = report.applications.filter((a) => jobs.has(a.id)).slice(0, 4);
   const page = pages[choice.problem.key] ?? "(no snapshot)";
-  writeFileSync(out("problem.json"), JSON.stringify({ ...choice, counts: report.counts, applications, page, earlier: state.problems[choice.problem.key]?.note ?? "" }));
+  writeFileSync(out("problem.json"), JSON.stringify({ ...choice, counts: report.counts, applications, page, earlier: [found?.key === choice.problem.key ? `The server's watch says: ${found.text}` : "", state.problems[choice.problem.key]?.note ?? ""].filter(Boolean).join("\n\n") }));
   return 0;
 }
 
@@ -60,8 +65,9 @@ function agent(): number {
   const failures = existsSync(out("failures.txt")) ? readFileSync(out("failures.txt"), "utf8") : "";
   const prompt = [
     readFileSync(new URL("./prompt.md", import.meta.url), "utf8"),
+    `Files in apply-assistant/ a fix may not change (patterns); put the fix where they're used instead:\n${PROTECTED_FILES}`,
     `<evidence>\n<problem>${JSON.stringify(problem)}</problem>\n<outcomes>${JSON.stringify(counts)}</outcomes>\n<applications>${JSON.stringify(applications, null, 1)}</applications>\n<page_html>${page}</page_html>\n</evidence>`,
-    earlier ? `What you found the last time you looked at this problem:\n<earlier>\n${earlier}\n</earlier>` : "",
+    earlier ? `What was found earlier about this problem (check it yourself):\n<earlier>\n${earlier}\n</earlier>` : "",
     failures ? `Your change so far is in the files. It was refused; fix exactly this, or undo it:\n<refused>\n${failures}\n</refused>` : "",
   ].join("\n\n");
   const run = spawnSync(

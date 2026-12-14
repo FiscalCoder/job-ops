@@ -10,7 +10,7 @@ const NODE_ONLY = fileURLToPath(
 );
 
 export default defineConfig({
-  manifest: {
+  manifest: ({ mode }) => ({
     name: "Apply Copilot",
     description:
       "Job-board lookups (Greenhouse, Ashby, Lever), LinkedIn apply-link capture and supervised applying for your Job Ops queue.",
@@ -48,13 +48,15 @@ export default defineConfig({
       "https://*.myworkdayjobs.com/*",
       "https://*.myworkdaysite.com/*",
       "https://autocomplete.clearbit.com/*",
+      // The server's own browser (auto-apply/Dockerfile): nobody is there to allow sites.
+      ...(mode === "server" ? ["<all_urls>"] : []),
     ],
     // All sites, asked for once from the side panel: company careers pages (embedded Greenhouse
     // boards), filling by click, and recording manual applications with screenshots.
     optional_host_permissions: ["<all_urls>"],
     action: { default_title: "Apply Copilot" },
     side_panel: { default_path: "sidepanel.html" },
-  },
+  }),
   vite: () => ({
     resolve: {
       alias: [

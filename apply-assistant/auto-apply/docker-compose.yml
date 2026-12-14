@@ -1,0 +1,53 @@
+# The way out for the auto-apply browser, and nothing else: its own project and network, so no
+# other service on the server is touched.
+#   docker compose -p auto-apply -f apply-assistant/auto-apply/docker-compose.yml up -d
+services:
+  # The browser runs inside this container's network (auto-apply.sh).
+  # Signed in once by hand (the login and the exit are kept in the volume):
+  #   docker exec auto-apply-exit tailscale login --hostname=auto-apply --accept-dns=false
+  #   docker exec auto-apply-exit tailscale set --exit-node=<the shared machine>
+  exit:
+    image: tailscale/tailscale:v1.106.5
+    container_name: auto-apply-exit
+    hostname: auto-apply
+    restart: unless-stopped
+    environment:
+      # The server has no old-style IPv6 tables.
+      TS_DEBUG_FIREWALL_MODE: nftables
+    volumes:
+      - state:/var/lib/tailscale
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add: [NET_ADMIN]
+    networks: [default, jobops]
+    # Closed before Tailscale starts: only its own packets (they carry its mark) may use the
+    # server's connection, and the browser may talk to Job Ops and the application server next
+    # door. Without a working exit it has no internet, never Oracle's address.
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        for ipt in iptables-nft ip6tables-nft; do
+          $$ipt -P OUTPUT DROP
+          $$ipt -F OUTPUT
+          $$ipt -A OUTPUT -o lo -j ACCEPT
+          $$ipt -A OUTPUT -o tailscale0 -j ACCEPT
+          $$ipt -A OUTPUT -m mark --mark 0x80000/0xff0000 -j ACCEPT
+        done
+        iptables-nft -A OUTPUT -d 172.16.0.0/12 -p tcp -m multiport --dports 3001,3006 -j ACCEPT
+        # Not the image's own start script: that one restarts every minute until it's signed in.
+        mkdir -p /var/run/tailscale
+        exec tailscaled --state=/var/lib/tailscale/tailscaled.state --socket=/var/run/tailscale/tailscaled.sock --tun=tailscale0
+    # No health check: a lost sign-in would look like a broken container, and a restart can't fix
+    # that. The keeper tells the two apart (keeper/keeper.sh).
+    mem_limit: 256m
+    logging:
+      options: { max-size: 5m, max-file: "3" }
+
+networks:
+  jobops:
+    name: job-ops_default
+    external: true
+
+volumes:
+  state:

@@ -3,6 +3,7 @@
  * user: their switches plus what the server is set up to run.
  */
 
+import { isSystemAdmin } from "@infra/request-context";
 import { db, schema } from "@server/db/index";
 import { getDailySearchConfig } from "@server/services/daily-search/scheduler";
 import {
@@ -40,6 +41,12 @@ export interface AutomationStatus {
     /** The ntfy topic to subscribe to in the phone app. */
     topic: string;
     connected: boolean;
+  };
+  /** Read by apply-assistant/auto-apply before every application. */
+  autoApply: {
+    enabled: boolean;
+    /** The server applies for its owner only. */
+    available: boolean;
   };
 }
 
@@ -100,5 +107,6 @@ export async function getAutomationStatus(): Promise<AutomationStatus> {
       topic,
       connected,
     },
+    autoApply: { enabled: switches.autoApply, available: isSystemAdmin() },
   };
 }

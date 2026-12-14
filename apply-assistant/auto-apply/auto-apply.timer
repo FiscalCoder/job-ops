@@ -1,0 +1,9 @@
+[Unit]
+Description=Applying, every ten minutes from 9:00 to 22:00 in India; the day's summary after that
+
+[Timer]
+OnCalendar=*-*-* 09..21:00/10:00 Asia/Kolkata
+OnCalendar=*-*-* 22:05:00 Asia/Kolkata
+
+[Install]
+WantedBy=timers.target

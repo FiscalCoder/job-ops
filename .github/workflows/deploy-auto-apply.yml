@@ -1,0 +1,65 @@
+name: Deploy auto-apply, keeper and self-heal timers
+
+# Fork-owned. The browser that applies (with the extension as it is now), its way out, the keeper
+# and the timers: apart from the application server, so a change here never restarts it.
+on:
+  push:
+    branches: [feature/credit-savings-remote-focus]
+    paths:
+      - "apply-assistant/auto-apply/**"
+      - "apply-assistant/keeper/**"
+      - "apply-assistant/self-heal/self-heal.*"
+      - "apply-assistant/self-heal/install.sh"
+      - "apply-assistant/extension/**"
+      - "!apply-assistant/extension/test/**"
+      - "!apply-assistant/extension/e2e/**"
+      # The extension's imports from outside its folder.
+      - "apply-assistant/server/src/ats.ts"
+      - "apply-assistant/server/src/capture/linkedin.ts"
+      - "apply-assistant/server/src/plan/ranges.ts"
+      - "apply-assistant/server/src/resolver/greenhouse-url.ts"
+      - "career-boards/greenhouse/**"
+      - ".github/workflows/deploy-auto-apply.yml"
+      - "!apply-assistant/**/*.md"
+  workflow_dispatch: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and try the browser, install the timers
+    runs-on: [self-hosted, jobops-vps]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          clean: false
+
+      - name: Keeper's tests
+        run: |
+          bash apply-assistant/keeper/keeper.test.sh
+          python3 apply-assistant/keeper/diagnose_test.py
+
+      - name: Build the browser
+        run: docker build -t auto-apply:new -f apply-assistant/auto-apply/Dockerfile .
+
+      - name: Try it on fake sites
+        run: |
+          docker run --rm --init --cap-drop ALL --security-opt no-new-privileges --memory 3g --shm-size 1g auto-apply:new \
+            xvfb-run -a -s "-screen 0 1366x900x24" node apply-assistant/auto-apply/practice.mjs
+
+      - name: Install the keeper and self-heal's timer
+        run: |
+          bash apply-assistant/keeper/install.sh
+          bash apply-assistant/self-heal/install.sh
+
+      - name: Start the way out and install applying
+        run: |
+          mkdir -p /opt/auto-apply
+          # An application being filled is finished first.
+          flock -w 3000 /opt/auto-apply/lock docker compose -p auto-apply -f apply-assistant/auto-apply/docker-compose.yml up -d
+          bash apply-assistant/auto-apply/install.sh
+          # From now on the next application uses it.
+          docker tag auto-apply:new auto-apply:latest

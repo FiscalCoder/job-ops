@@ -1,0 +1,169 @@
+import { type Linked, openLink } from "../extension/src/autopilot/links.ts";
+
+/** Which job the server applies to next, if any (README.md has the rules). No network, no clock. */
+
+export interface QueuedJob extends Linked {
+  readonly jobId: string;
+  readonly title: string;
+  readonly employer: string;
+  readonly score: number | null;
+  readonly companyLimit?: { readonly full: boolean } | null;
+}
+export interface Attempt {
+  readonly jobId: string;
+  readonly status: "sending" | "submitted" | "unconfirmed" | "held";
+  readonly reason: string;
+  /** SQLite's UTC "2026-12-20 04:31:00". */
+  readonly updatedAt: string;
+}
+export interface Applied {
+  readonly employer: string;
+  readonly appliedAt: string | null;
+}
+/** offline: the connection went; nothing: it ended without a word. Both are tried again. */
+export type Outcome = "submitted" | "unconfirmed" | "held" | "closed" | "offline" | "nothing";
+export interface Tried {
+  readonly at: string;
+  readonly jobId: string;
+  readonly employer: string;
+  readonly title: string;
+  readonly system: string;
+  readonly outcome: Outcome;
+  readonly reason: string;
+}
+
+export const LIMITS = {
+  sentPerDay: 15,
+  /** Held ones cost time and Claude's share too. */
+  startedPerDay: 30,
+  minScore: 70,
+  companyDays: 30,
+  /** Starts that ended without an outcome, per job. */
+  restarts: 3,
+  /** In a row, in one day: that system (or all of it) rests until tomorrow. */
+  inARow: 3,
+} as const;
+const FROM_HOUR = 9;
+const UNTIL_HOUR = 22;
+const DAY_MS = 86_400_000;
+
+export const localDay = (at: Date, timeZone: string): string =>
+  new Intl.DateTimeFormat("en-CA", { timeZone }).format(at);
+export const localHour = (at: Date, timeZone: string): number =>
+  Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone }).format(at));
+export const utc = (sqlite: string): Date => new Date(/[TZ]/.test(sqlite) ? sqlite : `${sqlite.replace(" ", "T")}Z`);
+
+/** "Acme Technologies Pvt. Ltd." and "ACME" are one company. */
+export const companyOf = (name: string): string => {
+  const words = name.toLowerCase().replace(/[.']/g, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const main = words.filter((w) => !/^(inc|ltd|limited|llc|llp|pvt|private|plc|corp|corporation|co|company|gmbh|technologies|technology|india|group)$/.test(w));
+  return (main.length ? main : words).join(" ");
+};
+
+/** The application system: Greenhouse, Lever…, or the site's own domain (all of Workday is one). */
+export function systemOf(job: QueuedJob): string {
+  if (job.target.ats) return job.target.ats;
+  const link = openLink(job);
+  return link ? new URL(link).hostname.split(".").slice(-2).join(".") : "none";
+}
+
+/** Held over a question, not because the site or the filler got stuck: says nothing about the system. */
+const ABOUT_YOU = /no saved answer|^Unsure about|needs you|is still blank|^No answer for|application's budget|daily (limit|share|cap|token)/i;
+const stuck = (t: Tried): boolean => t.outcome === "nothing" || (t.outcome === "held" && !ABOUT_YOU.test(t.reason));
+
+const lastInARow = (tried: readonly Tried[], is: (t: Tried) => boolean): boolean =>
+  tried.length >= LIMITS.inARow && tried.slice(-LIMITS.inARow).every(is);
+
+export interface PickInput {
+  readonly now: Date;
+  readonly timeZone: string;
+  readonly queue: readonly QueuedJob[];
+  readonly attempts: readonly Attempt[];
+  /** Applications of any kind, also yours by hand. */
+  readonly applied: readonly Applied[];
+  /** What this scheduler did before, oldest first. */
+  readonly tried: readonly Tried[];
+}
+export type Pick = { readonly job: QueuedJob; readonly why: string } | { readonly job: null; readonly why: string };
+
+export const applyingNow = (now: Date, timeZone: string): boolean => {
+  const hour = localHour(now, timeZone);
+  return hour >= FROM_HOUR && hour < UNTIL_HOUR;
+};
+
+const startedToday = ({ now, timeZone, tried }: PickInput): Tried[] => {
+  const day = localDay(now, timeZone);
+  return tried.filter((t) => t.outcome !== "offline" && localDay(new Date(t.at), timeZone) === day);
+};
+
+/** Systems that got stuck too often today. */
+const restingToday = (input: PickInput): Set<string> => {
+  const started = startedToday(input);
+  return new Set([...new Set(started.map((t) => t.system))].filter((s) => lastInARow(started.filter((t) => t.system === s), stuck)));
+};
+
+/** Every job that may be applied to, the best score first. */
+export function openJobs(input: PickInput): QueuedJob[] {
+  const { now, queue, attempts, applied, tried } = input;
+  const since = now.getTime() - LIMITS.companyDays * DAY_MS;
+  const companies = new Set([
+    ...applied.filter((a) => a.appliedAt && utc(a.appliedAt).getTime() > since).map((a) => companyOf(a.employer)),
+    ...tried.filter((t) => (t.outcome === "submitted" || t.outcome === "unconfirmed") && Date.parse(t.at) > since).map((t) => companyOf(t.employer)),
+  ]);
+  const handled = new Set(attempts.map((a) => a.jobId));
+  const resting = restingToday(input);
+  return queue
+    .filter(
+      (j) =>
+        (j.score ?? 0) >= LIMITS.minScore &&
+        !j.companyLimit?.full &&
+        !handled.has(j.jobId) &&
+        !companies.has(companyOf(j.employer)) &&
+        !resting.has(systemOf(j)) &&
+        tried.filter((t) => t.jobId === j.jobId && (t.outcome === "offline" || t.outcome === "nothing")).length < LIMITS.restarts &&
+        // Nothing to open: only on LinkedIn or a job board.
+        openLink(j) !== null,
+    )
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+}
+
+export function pickJob(input: PickInput): Pick {
+  const { now, timeZone, attempts } = input;
+  const none = (why: string): Pick => ({ job: null, why });
+  if (!applyingNow(now, timeZone)) return none(`Applications go out from ${FROM_HOUR}:00 to ${UNTIL_HOUR}:00`);
+  const day = localDay(now, timeZone);
+  const sent = attempts.filter((a) => a.status !== "held" && localDay(utc(a.updatedAt), timeZone) === day).length;
+  if (sent >= LIMITS.sentPerDay) return none(`Today's ${LIMITS.sentPerDay} applications are sent`);
+  const started = startedToday(input);
+  if (started.length >= LIMITS.startedPerDay) return none(`${LIMITS.startedPerDay} jobs were tried today`);
+  if (lastInARow(started.filter((t) => t.outcome === "submitted" || t.outcome === "unconfirmed"), (t) => t.outcome === "unconfirmed"))
+    return none(`The last ${LIMITS.inARow} got no confirmation: nothing more today`);
+
+  const open = openJobs(input);
+  const job = open[0];
+  const resting = [...restingToday(input)];
+  if (!job) return none(`No job left to apply to (${input.queue.length} in the queue${resting.length ? `; resting today: ${resting.join(", ")}` : ""})`);
+  return { job, why: `${sent} sent today, ${open.length} to go` };
+}
+
+/** The day in a few lines, for the phone. */
+export function summary(tried: readonly Tried[], now: Date, timeZone: string, left: number): string {
+  const day = localDay(now, timeZone);
+  const today = tried.filter((t) => localDay(new Date(t.at), timeZone) === day);
+  const of = (...outcomes: Outcome[]) => today.filter((t) => outcomes.includes(t.outcome));
+  const names = (list: readonly Tried[]) => list.map((t) => t.employer).join(", ");
+  const sent = of("submitted");
+  const unsure = of("unconfirmed");
+  const held = of("held");
+  const offline = of("offline", "nothing");
+  return [
+    sent.length ? `Sent ${sent.length}: ${names(sent)}` : "Nothing sent today",
+    unsure.length ? `Sent, no confirmation seen: ${names(unsure)}` : "",
+    held.length ? `Held ${held.length}: ${held.map((t) => `${t.employer} (${t.reason.slice(0, 70)})`).join("; ")}` : "",
+    of("closed").length ? `Closed: ${names(of("closed"))}` : "",
+    offline.length ? `Cut off, tried again later: ${offline.length}` : "",
+    `Still to go: ${left}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}

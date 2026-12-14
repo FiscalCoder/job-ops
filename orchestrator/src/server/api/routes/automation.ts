@@ -22,6 +22,7 @@ const updateSchema = z
     dailySearch: z.boolean().optional(),
     gmailAutoSync: z.boolean().optional(),
     gmailAlerts: z.boolean().optional(),
+    autoApply: z.boolean().optional(),
   })
   .strict()
   .refine((body) => Object.values(body).some((value) => value !== undefined), {
@@ -49,7 +50,7 @@ automationRouter.patch(
       fail(res, badRequest(parsed.error.issues[0]?.message ?? "Invalid body"));
       return;
     }
-    const { dailySearch, gmailAutoSync, gmailAlerts } = parsed.data;
+    const { dailySearch, gmailAutoSync, gmailAlerts, autoApply } = parsed.data;
     if (dailySearch !== undefined) {
       await setAutomationEnabled("dailySearch", dailySearch);
     }
@@ -58,6 +59,9 @@ automationRouter.patch(
     }
     if (gmailAlerts !== undefined) {
       await setAutomationEnabled("gmailAlerts", gmailAlerts);
+    }
+    if (autoApply !== undefined) {
+      await setAutomationEnabled("autoApply", autoApply);
     }
     ok(res, await getAutomationStatus());
   }),

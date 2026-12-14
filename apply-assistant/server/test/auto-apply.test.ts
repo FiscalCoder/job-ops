@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import { type Attempt, companyOf, LIMITS, type PickInput, pickJob, type QueuedJob, summary, type Tried } from "../../auto-apply/pick.js";
+
+const NOON = new Date("2026-12-21T06:30:00Z"); // 12:00 in India
+const job = (jobId: string, more: Partial<QueuedJob> = {}): QueuedJob => ({
+  jobId, title: "Engineer", employer: `${jobId} Inc`, score: 80, jobUrl: `https://careers.${jobId}.example/1`, applicationLink: null, target: {}, ...more,
+});
+const tried = (jobId: string, outcome: Tried["outcome"], more: Partial<Tried> = {}): Tried => ({
+  at: "2026-12-21T05:00:00Z", jobId, employer: `${jobId} Inc`, title: "Engineer", system: "greenhouse", outcome, reason: "It stopped responding", ...more,
+});
+const attempt = (jobId: string, status: Attempt["status"], updatedAt = "2026-12-21 05:00:00"): Attempt => ({ jobId, status, reason: "", updatedAt });
+const pick = (more: Partial<PickInput>) =>
+  pickJob({ now: NOON, timeZone: "Asia/Kolkata", queue: [job("acme")], attempts: [], applied: [], tried: [], ...more });
+
+describe("which job the server applies to", () => {
+  it("the best score first, never under 70, never one only on LinkedIn", () => {
+    const queue = [job("low", { score: 69 }), job("ok"), job("best", { score: 91 }), job("li", { score: 99, jobUrl: "https://www.linkedin.com/jobs/view/1" }), job("none", { score: null })];
+    expect(pick({ queue }).job?.jobId).toBe("best");
+    expect(pick({ queue: [queue[0] as QueuedJob, queue[3] as QueuedJob] }).job).toBeNull();
+  });
+
+  it("only between 9:00 and 22:00 your time", () => {
+    const at = (iso: string) => pick({ now: new Date(iso) }).job;
+    expect(at("2026-12-21T03:29:00Z")).toBeNull();
+    expect(at("2026-12-21T03:31:00Z")).not.toBeNull();
+    expect(at("2026-12-21T16:29:00Z")).not.toBeNull();
+    expect(at("2026-12-21T16:31:00Z")).toBeNull();
+  });
+
+  it("never a job with an outcome, also one that only may have been sent", () => {
+    for (const status of ["sending", "submitted", "unconfirmed", "held"] as const)
+      expect(pick({ attempts: [attempt("acme", status)] }).job).toBeNull();
+  });
+
+  it("at most 15 a day; held ones don't count, nor yesterday's", () => {
+    const many = (status: Attempt["status"], when?: string) => Array.from({ length: LIMITS.sentPerDay }, (_, i) => attempt(`j${i}`, status, when));
+    expect(pick({ attempts: many("submitted") }).job).toBeNull();
+    expect(pick({ attempts: many("held") }).job).not.toBeNull();
+    expect(pick({ attempts: many("submitted", "2026-12-20 18:00:00") }).job).not.toBeNull();
+  });
+
+  it("one per company, also after one you sent by hand, for 30 days", () => {
+    const applied = (appliedAt: string) => [{ employer: "ACME Technologies Pvt. Ltd.", appliedAt }];
+    expect(pick({ applied: applied("2026-12-01T00:00:00Z") }).job).toBeNull();
+    expect(pick({ applied: applied("2026-10-01T00:00:00Z") }).job).not.toBeNull();
+    expect(pick({ tried: [tried("other", "submitted", { employer: "Acme" })] }).job).toBeNull();
+    expect(companyOf("Global Payments")).not.toBe(companyOf("Global Logic"));
+    expect(companyOf("Technologies Group")).toBe("technologies group");
+  });
+
+  it("a system that got stuck three times in a row rests until tomorrow; questions about you don't count", () => {
+    const queue = [job("acme", { target: { ats: "greenhouse", postingUrl: "https://job-boards.greenhouse.io/acme/jobs/1" } })];
+    const three = (more: Partial<Tried> = {}) => ["a", "b", "c"].map((id) => tried(id, "held", more));
+    expect(pick({ queue, tried: three() }).job).toBeNull();
+    expect(pick({ queue, tried: three({ reason: '"Expected salary" has no saved answer of yours' }) }).job).not.toBeNull();
+    expect(pick({ queue, tried: three({ at: "2026-12-20T05:00:00Z" }) }).job).not.toBeNull();
+    expect(pick({ queue, tried: [...three(), tried("d", "submitted")] }).job).not.toBeNull();
+    expect(pick({ queue: [job("lever", { target: { ats: "lever" } })], tried: three() }).job).not.toBeNull();
+  });
+
+  it("three without a confirmation in a row: nothing more today", () => {
+    const three = ["a", "b", "c"].map((id) => tried(id, "unconfirmed"));
+    expect(pick({ tried: three }).job).toBeNull();
+    expect(pick({ tried: [...three, tried("d", "submitted")] }).job).not.toBeNull();
+  });
+
+  it("a job cut off by the connection is tried three times at most, and doesn't use up the day", () => {
+    const cut = (n: number) => Array.from({ length: n }, () => tried("acme", "offline"));
+    expect(pick({ tried: cut(2) }).job?.jobId).toBe("acme");
+    expect(pick({ tried: cut(3) }).job).toBeNull();
+    expect(pick({ tried: Array.from({ length: 40 }, (_, i) => tried(`j${i}`, "offline")) }).job).not.toBeNull();
+    expect(pick({ tried: Array.from({ length: 30 }, (_, i) => tried(`j${i}`, "closed")) }).job).toBeNull();
+  });
+});
+
+describe("the day's summary", () => {
+  it("says what was sent, held and why, and what's left", () => {
+    const text = summary([tried("a", "submitted"), tried("b", "held", { reason: "Captcha" }), tried("old", "submitted", { at: "2026-12-19T05:00:00Z" })], NOON, "Asia/Kolkata", 7);
+    expect(text).toBe("Sent 1: a Inc\nHeld 1: b Inc (Captcha)\nStill to go: 7");
+    expect(summary([], NOON, "Asia/Kolkata", 0)).toContain("Nothing sent today");
+  });
+});

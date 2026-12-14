@@ -157,6 +157,17 @@ export const AutomationSettingsSection: React.FC<
               {checkNow.isPending ? "Checking Gmail…" : "Check now"}
             </Button>
           ) : null}
+          {status.autoApply.available ? (
+            <AutomationRow
+              id="automation-auto-apply"
+              label="Apply to jobs by itself"
+              description="The server applies to your best jobs, up to 15 a day between 9:00 and 22:00 in India, and submits them without asking you. Off: the application being filled is finished, then no new one starts."
+              blocker={null}
+              checked={status.autoApply.enabled}
+              disabled={busy}
+              onChange={(value) => mutation.mutate({ autoApply: value })}
+            />
+          ) : null}
           <p className="text-xs text-muted-foreground">
             These only stop the scheduled runs. You can still start a search
             or a Gmail sync yourself at any time.

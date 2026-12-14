@@ -5,13 +5,15 @@ name: Deploy apply-assistant to VPS
 on:
   push:
     branches: [feature/credit-savings-remote-focus]
-    # The browser extension runs on your PC; changing it needs no server deploy.
-    paths: ["apply-assistant/**", "!apply-assistant/extension/**", ".github/workflows/deploy-apply-assistant.yml"]
+    # Only what is in the server's image or its tests: every deploy restarts the server, even when
+    # nothing in it changed. (Self-heal adds to two .md files here with each fix.)
+    paths: ["apply-assistant/**", "!apply-assistant/extension/**", "!apply-assistant/auto-apply/**", "!apply-assistant/keeper/**", "!apply-assistant/self-heal/**", "!apply-assistant/**/*.md", ".github/workflows/deploy-apply-assistant.yml"]
   workflow_dispatch: {}
 
 concurrency:
-  # Same group as the Job Ops deploy, so the two never run at once in the shared checkout.
-  group: deploy-credit-savings-remote-focus
+  # Its own group: in a shared one, GitHub drops a waiting deploy when a third arrives. The server
+  # has one runner for this repo, so two never run at once in the shared checkout.
+  group: ${{ github.workflow }}
   cancel-in-progress: false
 
 jobs:
@@ -34,7 +36,10 @@ jobs:
           # The container runs as the unprivileged "node" user (uid 1000), so it must own its data folder.
           mkdir -p data/apply-assistant
           chown 1000:1000 data/apply-assistant
-          docker compose -p apply-assistant -f apply-assistant/docker-compose.yml up -d --build
+          docker compose -p apply-assistant -f apply-assistant/docker-compose.yml build
+          # An application being filled is finished first (auto-apply.sh holds this lock, 45 minutes at most).
+          mkdir -p /opt/auto-apply
+          flock -w 3000 /opt/auto-apply/lock docker compose -p apply-assistant -f apply-assistant/docker-compose.yml up -d
 
       - name: Wait for health check
         run: |

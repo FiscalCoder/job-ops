@@ -7,6 +7,7 @@ help, has Claude fix one problem.
 |---|---|
 | Nothing is getting through (the last 3 failed, code at fault) | worked on at once |
 | Anything else | one fix a day, at night; more on the last day before the weekly Claude limit resets |
+| A fault the server's watch found in the code (`keeper/diagnose.py`) | before the others |
 | The same problem | at most 2 tries |
 
 1. **Report** (`server/src/tools/heal-report.ts`): every application's outcome, the reason, the failed
@@ -25,7 +26,8 @@ help, has Claude fix one problem.
    fix without a new test.
 5. **Check**, on a sealed network and with no login: the new test must fail on today's code; then every test,
    type and simulated site must pass with the fix.
-6. **suggest** mode keeps the patch in `/opt/self-heal/fixes`. **live** mode pushes it, waits for the
+6. A fix to the extension counts as live once the applying browser is built anew with it.
+   **suggest** mode keeps the patch in `/opt/self-heal/fixes`. **live** mode pushes it, waits for the
    deploy, and takes it back if the server isn't healthy after it.
 7. **Put back** (`server/src/tools/release-holds.ts`): once a fix is live, the jobs it was made for are
    taken off hold, to be applied to again. Each round also puts back jobs held a day ago because
@@ -34,7 +36,7 @@ help, has Claude fix one problem.
 
 `SELF_HEAL_LOG.md` (in `apply-assistant/`) says what was changed; `KEPT_FIXES.md` lists fixes that must stay.
 
-Install: `install.sh`. Run now: `sudo systemctl start self-heal`. Log: `journalctl -u self-heal`.
+Install: the deploy runs `install.sh` (`deploy-auto-apply.yml`). Run now: `sudo systemctl start self-heal`. Log: `journalctl -u self-heal`.
 Stop: `sudo systemctl disable --now self-heal.timer`. Live: put a GitHub deploy key (write) at
 `/opt/self-heal/push_key` and set `MODE=live` in `/opt/self-heal/config`.
 

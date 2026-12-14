@@ -5,7 +5,10 @@ import { errorText, TraceRecorder } from "../trace/recorder";
 import { pagedFill } from "../track/job-match";
 import { MAX_STARTS } from "../unattended/keep-alive";
 import type { UnattendedHelp } from "../unattended/helper";
+import { openLink, startLink } from "./links";
 import { findForm, type NavOutcome, PAGE_SAYS } from "./navigator";
+
+export { openLink, startLink };
 
 /**
  * Autopilot over the queue (AUTOPILOT_PLAN.md §E): highest score first, each job opened in a
@@ -72,34 +75,6 @@ const MAX_QUEUED_NOTES = 200;
 
 /** The run id of what was held before its form was even open. */
 const NO_RUN = "autopilot";
-
-/** Hosts autopilot never opens a job on: their apply flows aren't automated. */
-const NOT_OURS =
-  /(^|\.)(linkedin|indeed|naukri|glassdoor|monster|foundit|shine|instahyre)\.(com|co\.in|in)$/i;
-
-function allowed(url: string | null | undefined): url is string {
-  if (!url) return false;
-  try {
-    const u = new URL(url);
-    return u.protocol === "https:" && !NOT_OURS.test(u.hostname);
-  } catch {
-    return false;
-  }
-}
-
-/** Where the job is opened: its application link, else the job's page; never LinkedIn or Indeed. */
-export function startLink(item: QueueItem): string | null {
-  if (allowed(item.applicationLink)) return item.applicationLink;
-  if (allowed(item.jobUrl)) return item.jobUrl;
-  return null;
-}
-
-/** Where autopilot opens the job: its known system's posting, else its link; null if neither. */
-export function openLink(item: QueueItem): string | null {
-  return item.target.postingUrl && item.target.ats
-    ? item.target.postingUrl
-    : startLink(item);
-}
 
 /** Highest score first; companies whose limit is used up are left out. */
 export function autopilotOrder(items: readonly QueueItem[]): QueueItem[] {

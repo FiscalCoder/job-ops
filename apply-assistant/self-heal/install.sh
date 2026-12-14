@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Once, as root on the server: sudo HEAL_USER=<Job Ops user id> HEAL_TOPIC=<ntfy topic> bash install.sh
+# The deploy runs it (deploy-auto-apply.yml); settings stay in /opt/self-heal/config.
+# The first time, as root on the server: sudo HEAL_USER=<Job Ops user id> HEAL_TOPIC=<ntfy topic> bash install.sh
 # Starts in "suggest" mode: fixes are kept in /opt/self-heal/fixes and nothing is pushed.
 set -euo pipefail
 DIR=/opt/self-heal
@@ -21,6 +22,7 @@ TOPIC=${HEAL_TOPIC:-}
 C
   chmod 600 "$DIR/config"
 fi
-cp "$DIR/base/apply-assistant/self-heal/"self-heal.{service,timer} /etc/systemd/system/
+here=$(cd "$(dirname "$0")" && pwd)
+install -m 644 "$here"/self-heal.{service,timer} /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now self-heal.timer

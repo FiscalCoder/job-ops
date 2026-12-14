@@ -23,6 +23,7 @@ export interface AutomationStatus {
     topic: string;
     connected: boolean;
   };
+  autoApply: { enabled: boolean; available: boolean };
 }
 
 export interface GmailAlertRun {
@@ -34,6 +35,7 @@ export type AutomationUpdate = Partial<{
   dailySearch: boolean;
   gmailAutoSync: boolean;
   gmailAlerts: boolean;
+  autoApply: boolean;
 }>;
 
 export function getAutomationStatus(): Promise<AutomationStatus> {

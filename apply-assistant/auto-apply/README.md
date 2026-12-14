@@ -1,0 +1,34 @@
+# Auto-apply
+
+The server applies to your best jobs by itself, with the same extension and the same full-auto link
+you use in Chrome. It's off until you switch it on: Job Ops, Settings, Automatic runs, **Apply to jobs
+by itself**. Switched off, the application being filled is finished and no new one starts.
+
+Every ten minutes from 9:00 to 22:00 in India, one round (`auto-apply.sh`, `apply.ts`):
+
+1. Nothing starts without your switch, a way out that isn't this server's own address, and room in the
+   Claude plan. The jobs stay in the queue and the next round looks again.
+2. **Pick** (`pick.ts`): the best score first, from 70 up, one per company in 30 days (yours by hand count
+   too), never one that has an outcome already, never LinkedIn, Naukri or Indeed.
+3. A fresh browser opens the job, fills it and submits it once. What can't be settled is held, with why.
+4. The outcome goes into `state/log.jsonl`; after 22:00 your phone gets the day's list.
+
+| Limit | |
+|---|---|
+| Sent in a day | 15; held ones don't count |
+| Tried in a day | 30 |
+| Three in a row stuck on one system (Greenhouse, Workday…) | that system rests until tomorrow |
+| Three in a row without a confirmation | nothing more today |
+| Cut off by the connection | not held: tried again, three times at most |
+
+**The way out** (`docker-compose.yml`): the browser lives in the network of `auto-apply-exit`, which only
+lets traffic out through Tailscale (a home connection) and to Job Ops and the application server next
+door. When that connection is down there's no internet at all, never this server's address.
+
+**Updates**: a change to the extension builds a new browser (`deploy-auto-apply.yml`), tries it on fake
+sites (`practice.mjs`) and only then uses it. Deploys wait for an application that's being filled.
+
+- Now: `sudo systemctl start auto-apply`. Log: `journalctl -u auto-apply`.
+- Stop from the server: `sudo touch /opt/auto-apply/pause`; `sudo rm` it after.
+- No password is kept: each round gets a login for two hours (`token.ts`).
+- The browser runs without Chromium's own sandbox (the container has no rights and no files but its own folder).

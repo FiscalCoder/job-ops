@@ -7,6 +7,7 @@ import { JobOpsClient } from "./jobops/client.js";
 import { openStore } from "./store/db.js";
 import { createAiCallStore } from "./store/ai-call-store.js";
 import { createAppliedCleanup } from "./store/applied-cleanup.js";
+import { backUpOnceADay } from "./store/backup.js";
 import { createRunsRepo } from "./store/runs-repo.js";
 import { loadAccountKey } from "./store/site-accounts-repo.js";
 import { createTraceStore } from "./store/trace-store.js";
@@ -46,6 +47,12 @@ const prune = () => {
       );
   } catch (error) {
     log(`[ai-calls] prune failed: ${String(error)}`);
+  }
+  try {
+    const name = backUpOnceADay(db, config.dataDir);
+    if (name) log(`[backup] made ${name}`);
+  } catch (error) {
+    log(`[backup] failed: ${String(error)}`);
   }
 };
 prune();

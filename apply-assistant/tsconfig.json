@@ -13,5 +13,5 @@
     "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "include": ["server/src/**/*.ts", "server/test/**/*.ts", "server/e2e/**/*.ts", "self-heal/**/*.ts"]
+  "include": ["server/src/**/*.ts", "server/test/**/*.ts", "server/e2e/**/*.ts", "self-heal/**/*.ts", "auto-apply/pick.ts"]
 }
