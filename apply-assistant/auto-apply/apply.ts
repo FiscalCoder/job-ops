@@ -195,7 +195,7 @@ async function round(): Promise<void> {
   if (!(await exitIp())) return say("Waiting for the exit; applications stay in the queue");
   const full = await claudeFull();
   if (full) return say(`Waiting: ${full}`);
-  const { job, why } = pickJob(await everything(now));
+  const { job, why } = pickJob({ ...(await everything(now)), extra: Number(process.env.EXTRA) || 0 });
   say(why);
   if (!job) return;
 

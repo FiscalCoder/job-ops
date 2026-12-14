@@ -31,6 +31,22 @@ describe("which job the server applies to", () => {
     expect(pick({ queue, tried: walls(3, "2026-12-12T05:00:00Z") }).job?.jobId).toBe("behind");
   });
 
+  it("until the trip five tries a day on companies' own sites not met before, then the usual order", () => {
+    const now = new Date("2026-12-18T06:30:00Z");
+    const at = "2026-12-18T05:00:00Z";
+    const queue = [job("workday", { score: 95, applicationLink: "https://workday.wd5.myworkdayjobs.com/1" }), job("behind", { score: 99, jobUrl: "https://freehire.me/r/1" }), job("own")];
+    expect(pick({ now, queue }).job?.jobId).toBe("own");
+    expect(pick({ queue }).job?.jobId).toBe("workday");
+    expect(pick({ now, queue, tried: [tried("x", "held", { at, system: "own.example" })] }).job?.jobId).toBe("workday");
+    expect(pick({ now, queue, tried: Array.from({ length: 5 }, (_, i) => tried(`t${i}`, "held", { at, system: `site${i}.example` })) }).job?.jobId).toBe("workday");
+  });
+
+  it("a run by hand may go over the day's 15", () => {
+    const attempts = Array.from({ length: LIMITS.sentPerDay }, (_, i) => attempt(`j${i}`, "submitted"));
+    expect(pick({ attempts }).job).toBeNull();
+    expect(pick({ attempts, extra: 2 }).job).not.toBeNull();
+  });
+
   it("only between 9:00 and 22:00 your time", () => {
     const at = (iso: string) => pick({ now: new Date(iso) }).job;
     expect(at("2026-12-21T03:29:00Z")).toBeNull();

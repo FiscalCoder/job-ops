@@ -11,6 +11,7 @@ Every ten minutes from 9:00 to 22:00 in India, one round (`auto-apply.sh`, `appl
 2. **Pick** (`pick.ts`): the best score first, from 70 up, one per company in 30 days (yours by hand count
    too), 10 points extra for Greenhouse, Ashby, Lever and Workday,
    10 less for a site whose last three tries ended at a captcha (until one gets through, or a week), never one that has an outcome already, never LinkedIn, Naukri or Indeed.
+   Until 19 December the day's first five tries go to companies' own sites it hasn't met yet.
 3. A fresh browser opens the job, fills it and submits it once. What can't be settled is held, with why.
 4. The outcome goes into `state/log.jsonl`; after 22:00 your phone gets the day's list.
 
@@ -29,7 +30,7 @@ door. When that connection is down there's no internet at all, never this server
 **Updates**: a change to the extension builds a new browser (`deploy-auto-apply.yml`), tries it on fake
 sites (`practice.mjs`) and only then uses it. Deploys wait for an application that's being filled.
 
-- Now: `sudo systemctl start auto-apply`. Log: `journalctl -u auto-apply`.
+- Now: `sudo systemctl start auto-apply`. Two more than the day's 15: `sudo EXTRA=2 /opt/auto-apply/auto-apply.sh`, run twice. Log: `journalctl -u auto-apply`.
 - Stop from the server: `sudo touch /opt/auto-apply/pause`; `sudo rm` it after.
 - No password is kept: each round gets a login for two hours (`token.ts`).
 - The browser runs without Chromium's own sandbox (the container has no rights and no files but its own folder).

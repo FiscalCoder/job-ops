@@ -43,6 +43,8 @@ export const LIMITS = {
   /** In a row, in one day: that system (or all of it) rests until tomorrow. */
   inARow: 3,
 } as const;
+/** Until the trip: the day's first tries go to companies' own sites not met before, while there's time to fix what they show. */
+const TRIAL = { until: "2026-12-19", perDay: 5 } as const;
 const FROM_HOUR = 9;
 const UNTIL_HOUR = 22;
 const DAY_MS = 86_400_000;
@@ -87,6 +89,8 @@ export interface PickInput {
   readonly applied: readonly Applied[];
   /** What this scheduler did before, oldest first. */
   readonly tried: readonly Tried[];
+  /** More than the day's 15, for a run started by hand. */
+  readonly extra?: number;
 }
 export type Pick = { readonly job: QueuedJob; readonly why: string } | { readonly job: null; readonly why: string };
 
@@ -155,20 +159,28 @@ export function openJobs(input: PickInput): QueuedJob[] {
     .sort((a, b) => rank(b) - rank(a));
 }
 
+/** A company's own site never tried before, for the trial's days. */
+function trialJob(input: PickInput, open: readonly QueuedJob[]): QueuedJob | undefined {
+  const own = (system: string): boolean => !PROVEN.test(system) && siteOf(system) !== "freehire.me";
+  if (localDay(input.now, input.timeZone) > TRIAL.until || startedToday(input).filter((t) => own(t.system)).length >= TRIAL.perDay) return undefined;
+  const met = new Set(input.tried.map((t) => siteOf(t.system)));
+  return open.find((j) => own(systemOf(j)) && !met.has(siteOf(systemOf(j))));
+}
+
 export function pickJob(input: PickInput): Pick {
   const { now, timeZone, attempts } = input;
   const none = (why: string): Pick => ({ job: null, why });
   if (!applyingNow(now, timeZone)) return none(`Applications go out from ${FROM_HOUR}:00 to ${UNTIL_HOUR}:00`);
   const day = localDay(now, timeZone);
   const sent = attempts.filter((a) => a.status !== "held" && localDay(utc(a.updatedAt), timeZone) === day).length;
-  if (sent >= LIMITS.sentPerDay) return none(`Today's ${LIMITS.sentPerDay} applications are sent`);
+  if (sent >= LIMITS.sentPerDay + (input.extra ?? 0)) return none(`Today's ${sent} applications are sent`);
   const started = startedToday(input);
   if (started.length >= LIMITS.startedPerDay) return none(`${LIMITS.startedPerDay} jobs were tried today`);
   if (lastInARow(started.filter((t) => t.outcome === "submitted" || t.outcome === "unconfirmed"), (t) => t.outcome === "unconfirmed"))
     return none(`The last ${LIMITS.inARow} got no confirmation: nothing more today`);
 
   const open = openJobs(input);
-  const job = open[0];
+  const job = trialJob(input, open) ?? open[0];
   const resting = [...restingToday(input)];
   if (!job) return none(`No job left to apply to (${input.queue.length} in the queue${resting.length ? `; resting today: ${resting.join(", ")}` : ""})`);
   return { job, why: `${sent} sent today, ${open.length} to go` };

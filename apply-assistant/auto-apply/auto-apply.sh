@@ -28,7 +28,7 @@ main() {
   # but this one, and only its own folder.
   TOKEN=$token timeout -k 30 45m docker run --rm --init --name auto-apply --network container:auto-apply-exit \
     --cap-drop ALL --security-opt no-new-privileges --memory 3g --cpus 1.5 --shm-size 1g --pids-limit 1000 \
-    -e TOKEN -e OWN_IP="$own" -e JOB_OPS_URL=http://job-ops:3001 -e SERVER_URL=http://apply-assistant:3006 \
+    -e TOKEN -e EXTRA="${EXTRA:-0}" -e OWN_IP="$own" -e JOB_OPS_URL=http://job-ops:3001 -e SERVER_URL=http://apply-assistant:3006 \
     -e CHROMIUM_ARGS="--no-sandbox" -v "$DIR/state:/state" auto-apply \
     | while IFS= read -r line; do
         case $line in
