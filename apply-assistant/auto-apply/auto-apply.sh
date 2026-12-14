@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# One round of applying (README.md), from auto-apply.timer: at most one application.
+# Applying (README.md), from auto-apply.timer: jobs one after the other until one is sent, then it
+# waits for the next turn.
 set -euo pipefail
 DIR=${AUTO_HOME:-/opt/auto-apply}
 # APPLY_USER, APPLY_TENANT
@@ -37,5 +38,15 @@ main() {
       done
 }
 
+lines() { wc -l < "$DIR/state/log.jsonl" 2>/dev/null || echo 0; }
+export BEGAN=${BEGAN:-$(date +%s)}
+before=$(lines)
 main "$@"
+# Held or closed doesn't take a turn: the next job starts at once. Not after eight minutes, so the
+# service's time limit never cuts an application off; the timer goes on from there.
+if [ "$(lines)" -gt "$before" ] && tail -n 1 "$DIR/state/log.jsonl" | grep -qE '"outcome":"(held|closed)"' && [ $(($(date +%s) - BEGAN)) -lt 480 ]; then
+  rm -f "$DIR/failed"
+  exec 9>&-
+  exec "$0"
+fi
 exit

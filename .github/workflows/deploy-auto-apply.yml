@@ -38,8 +38,9 @@ jobs:
         with:
           clean: false
 
-      - name: Keeper's tests
+      - name: Tests of the scripts
         run: |
+          bash apply-assistant/auto-apply/auto-apply.test.sh
           bash apply-assistant/keeper/keeper.test.sh
           python3 apply-assistant/keeper/diagnose_test.py
 

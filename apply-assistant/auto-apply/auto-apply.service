@@ -1,9 +1,9 @@
 [Unit]
-Description=Applies to one job
+Description=Applies to jobs until one is sent
 After=docker.service
 
 [Service]
 Type=oneshot
 ExecStart=/opt/auto-apply/auto-apply.sh
 ExecStopPost=-/usr/bin/docker rm -f auto-apply
-TimeoutStartSec=50min
+TimeoutStartSec=60min

@@ -34,8 +34,8 @@ export interface Tried {
 
 export const LIMITS = {
   sentPerDay: 15,
-  /** Held ones cost time and Claude's share too. */
-  startedPerDay: 30,
+  /** Held ones don't count as sent: it goes on until 15 are. Only stops a day where nothing gets through. */
+  startedPerDay: 100,
   minScore: 70,
   companyDays: 30,
   /** Starts that ended without an outcome, per job. */

@@ -16,8 +16,8 @@ Every ten minutes from 9:00 to 22:00 in India, one round (`auto-apply.sh`, `appl
 
 | Limit | |
 |---|---|
-| Sent in a day | 15; held ones don't count |
-| Tried in a day | 30 |
+| Sent in a day | 15; held or closed ones don't count, the next job starts at once |
+| Tried in a day | 100, only for a day where nothing gets through |
 | Three in a row stuck on one system (Greenhouse, Workday…) | that system rests until tomorrow |
 | Three in a row without a confirmation | nothing more today |
 | Cut off by the connection | not held: tried again, three times at most |
