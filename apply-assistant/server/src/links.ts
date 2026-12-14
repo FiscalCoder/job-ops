@@ -2,7 +2,7 @@
 export interface Linked {
   readonly jobUrl?: string;
   readonly applicationLink?: string | null;
-  readonly target: { readonly ats?: string; readonly postingUrl?: string | null };
+  readonly target: { readonly ats?: string; readonly status?: string; readonly postingUrl?: string | null };
 }
 
 /** Hosts autopilot never opens a job on: their apply flows aren't automated. */
@@ -11,6 +11,13 @@ const NOT_OURS =
 
 function allowed(url: string | null | undefined): url is string {
   return Boolean(url && URL.canParse(url) && new URL(url).protocol === "https:" && !notOurs(url));
+}
+
+/** A posting's link that ended on a bare home page: the posting is gone; a form there is a newsletter's. */
+export function endedOnHomePage(link: string, landed: string): boolean {
+  if (!URL.canParse(link) || !URL.canParse(landed)) return false;
+  const to = new URL(landed);
+  return new URL(link).pathname.length > 1 && to.pathname === "/" && !to.search && !to.hash;
 }
 
 /** LinkedIn, Indeed and the like: also where a redirect or a button led. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Attempt, companyOf, LIMITS, type PickInput, pickJob, type QueuedJob, summary, systemOf, type Tried } from "../../auto-apply/pick.js";
-import { notOurs } from "../src/links.js";
+import { endedOnHomePage, notOurs } from "../src/links.js";
 
 const NOON = new Date("2026-12-21T06:30:00Z"); // 12:00 in India
 const job = (jobId: string, more: Partial<QueuedJob> = {}): QueuedJob => ({
@@ -20,12 +20,15 @@ describe("which job the server applies to", () => {
     expect(pick({ queue: [queue[0] as QueuedJob, queue[3] as QueuedJob] }).job).toBeNull();
   });
 
-  it("where it gets through first, job boards last, unless the score is well above", () => {
-    const behind = (score: number) => job("behind", { score, jobUrl: "https://freehire.me/r/1" });
-    expect(pick({ queue: [behind(89), job("direct")] }).job?.jobId).toBe("direct");
-    expect(pick({ queue: [behind(91), job("direct")] }).job?.jobId).toBe("behind");
+  it("proven systems first; a site moves back only after three captchas in a row, until one gets through or a week", () => {
     const workday = job("workday", { score: 75, applicationLink: "https://workday.wd5.myworkdayjobs.com/1" });
     expect(pick({ queue: [job("direct"), workday] }).job?.jobId).toBe("workday");
+    const queue = [job("behind", { score: 85, jobUrl: "https://freehire.me/r/1" }), job("direct")];
+    const walls = (n: number, at = "2026-12-20T05:00:00Z") => Array.from({ length: n }, (_, i) => tried(`w${i}`, "held", { at, system: `freehire.me w${i}`, reason: "The site shows a security check (a captcha)" }));
+    expect(pick({ queue, tried: walls(2) }).job?.jobId).toBe("behind");
+    expect(pick({ queue, tried: walls(3) }).job?.jobId).toBe("direct");
+    expect(pick({ queue, tried: [...walls(3), tried("ok", "submitted", { at: "2026-12-20T06:00:00Z", system: "freehire.me ok" })] }).job?.jobId).toBe("behind");
+    expect(pick({ queue, tried: walls(3, "2026-12-12T05:00:00Z") }).job?.jobId).toBe("behind");
   });
 
   it("only between 9:00 and 22:00 your time", () => {
@@ -71,6 +74,20 @@ describe("which job the server applies to", () => {
     expect(systemOf(job("a", { applicationLink: "https://a.wd5.myworkdayjobs.com/1", target: { ats: "greenhouse", postingUrl: null } }))).toBe("myworkdayjobs.com");
     // Behind freehire's links can be any system: one stuck says nothing about the others.
     expect(systemOf(job("a", { jobUrl: "https://freehire.me/r/1" }))).not.toBe(systemOf(job("b", { jobUrl: "https://freehire.me/r/2" })));
+  });
+
+  it("never a posting known to be closed, or only maybe the right one", () => {
+    const at = (status: string) => pick({ queue: [job("acme", { target: { ats: "greenhouse", status, postingUrl: "https://job-boards.greenhouse.io/acme/jobs/1" } })] }).job;
+    expect(at("matched")).not.toBeNull();
+    expect(at("closed")).toBeNull();
+    expect(at("possible")).toBeNull();
+  });
+
+  it("a posting that sends you to the home page is gone", () => {
+    const link = "https://job-boards.greenhouse.io/acme/jobs/1";
+    expect(endedOnHomePage(link, "https://join.acme.example/")).toBe(true);
+    expect(["https://acme.example/jobs/1", "https://acme.example/?gh_jid=1", "https://acme.example/#/job/1", "about:blank"].some((u) => endedOnHomePage(link, u))).toBe(false);
+    expect(endedOnHomePage("https://acme.example/", "https://acme.example/")).toBe(false);
   });
 
   it("knows a job board, also where a link led", () => {

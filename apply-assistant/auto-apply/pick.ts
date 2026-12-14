@@ -108,12 +108,21 @@ const restingToday = (input: PickInput): Set<string> => {
 
 const viaFreehire = (link: string | null): boolean => Boolean(link && /(^|\.)freehire\.me$/.test(new URL(link).hostname));
 
-/** Systems applications were sent on and confirmed, and job boards: their links often end on yet another one, or at a captcha. */
+/** Systems applications were sent on and confirmed. */
 const PROVEN = /^(greenhouse|ashby|lever|myworkdayjobs\.com)$/;
-const BOARDS = /^(freehire\.me .*|arbeitnow\.com|startup\.jobs|himalayas\.app|betterteam\.com)$/;
+const WALL = /captcha|security check|leads to LinkedIn or a job board/i;
+const WALL_DAYS = 7;
+/** The site a job's link is on; all of freehire's are one here. */
+const siteOf = (system: string): string => system.split(" ")[0] ?? system;
 
-/** Ten points for where it's likely to get through, ten less for a job board. */
-const rank = (j: QueuedJob): number => (j.score ?? 0) + (PROVEN.test(systemOf(j)) ? 10 : 0) - (BOARDS.test(systemOf(j)) ? 10 : 0);
+/**
+ * Sites whose last three tries all ended at a captcha or on LinkedIn and the like. Learned, never
+ * listed: one that gets through, or a week, and it counts as any other again.
+ */
+const walled = ({ now, tried }: PickInput): Set<string> => {
+  const recent = tried.filter((t) => t.outcome !== "offline" && Date.parse(t.at) > now.getTime() - WALL_DAYS * DAY_MS);
+  return new Set([...new Set(recent.map((t) => siteOf(t.system)))].filter((s) => lastInARow(recent.filter((t) => siteOf(t.system) === s), (t) => t.outcome === "held" && WALL.test(t.reason))));
+};
 
 /** Every job that may be applied to, the best first. */
 export function openJobs(input: PickInput): QueuedJob[] {
@@ -125,11 +134,17 @@ export function openJobs(input: PickInput): QueuedJob[] {
   ]);
   const handled = new Set(attempts.map((a) => a.jobId));
   const resting = restingToday(input);
+  const behindWall = walled(input);
+  // Ten points for where it gets through, ten less behind a wall: later, not never.
+  const rank = (j: QueuedJob): number => (j.score ?? 0) + (PROVEN.test(systemOf(j)) ? 10 : 0) - (behindWall.has(siteOf(systemOf(j))) ? 10 : 0);
   return queue
     .filter(
       (j) =>
         (j.score ?? 0) >= LIMITS.minScore &&
         !j.companyLimit?.full &&
+        // Known to be closed, or only maybe the right posting.
+        j.target.status !== "closed" &&
+        j.target.status !== "possible" &&
         !handled.has(j.jobId) &&
         !companies.has(companyOf(j.employer)) &&
         !resting.has(systemOf(j)) &&

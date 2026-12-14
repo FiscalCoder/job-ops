@@ -8,7 +8,7 @@ import {
 import { waitForTabSettled } from "../fill/controller";
 import { keepDrawn } from "../fill/run-tab";
 import { labelKey, recipeHost } from "../fill/site-help";
-import { notOurs } from "../../../server/src/links";
+import { endedOnHomePage, notOurs } from "../../../server/src/links";
 import type { ApplyClient } from "../lib/api";
 import { errorText, type TraceRecorder } from "../trace/recorder";
 import { isWorkdayApply } from "../track/job-match";
@@ -299,6 +299,8 @@ async function walk(
           unreachable: true,
         };
       }
+      if (hop === 0 && deps.link && endedOnHomePage(deps.link, info.url))
+        return { kind: "closed", tabId, url: info.url, reason: "The job's link ends on the company's home page: the posting is gone" };
       if (info.form) return { kind: "form", tabId, url: info.url };
       if (info.closed)
         return { kind: "closed", tabId, url: info.url, reason: `${PAGE_SAYS} "${info.closed}"` };
