@@ -9,7 +9,7 @@ import {
   checkActReply,
 } from "./act.js";
 import { withAiPurpose } from "./ai-context.js";
-import { factSources, unverifiedFacts } from "./fact-guard.js";
+import { factSources, unverifiedAnswer, unverifiedFacts } from "./fact-guard.js";
 import { type ClaudeUsage, usageOfMessage } from "./pricing.js";
 import {
   type ClaudeAnswer,
@@ -63,7 +63,7 @@ function factChecked(
     context.job.employer,
     ...context.bank.values(),
   ]);
-  const unverified = unverifiedFacts(answer.value, sources);
+  const unverified = unverifiedAnswer(question.label, answer.value, sources);
   return unverified.length > 0 ? { ...answer, unverified } : answer;
 }
 
