@@ -137,6 +137,9 @@ export function openJobs(input: PickInput): QueuedJob[] {
     ...tried.filter((t) => (t.outcome === "submitted" || t.outcome === "unconfirmed") && Date.parse(t.at) > since).map((t) => companyOf(t.employer)),
   ]);
   const handled = new Set(attempts.map((a) => a.jobId));
+  // The same job is often there twice, from two places: one that was tried (and maybe finished by you) counts for both.
+  const sameJob = (j: QueuedJob): string => `${companyOf(j.employer)} | ${j.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()}`;
+  const triedJobs = new Set(queue.filter((j) => handled.has(j.jobId)).map(sameJob));
   const resting = restingToday(input);
   const behindWall = walled(input);
   // Ten points for where it gets through, ten less behind a wall: later, not never.
@@ -150,6 +153,7 @@ export function openJobs(input: PickInput): QueuedJob[] {
         j.target.status !== "closed" &&
         j.target.status !== "possible" &&
         !handled.has(j.jobId) &&
+        !triedJobs.has(sameJob(j)) &&
         !companies.has(companyOf(j.employer)) &&
         !resting.has(systemOf(j)) &&
         tried.filter((t) => t.jobId === j.jobId && (t.outcome === "offline" || t.outcome === "nothing")).length < LIMITS.restarts &&

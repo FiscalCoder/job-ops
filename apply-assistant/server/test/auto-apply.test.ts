@@ -41,6 +41,11 @@ describe("which job the server applies to", () => {
     expect(pick({ now, queue, tried: Array.from({ length: 5 }, (_, i) => tried(`t${i}`, "held", { at, system: `site${i}.example` })) }).job?.jobId).toBe("workday");
   });
 
+  it("a second copy of a job that was tried is left alone", () => {
+    const queue = [job("one", { employer: "Acme", title: "Engineer - Web" }), job("two", { employer: "Acme Inc.", title: "Engineer, Web" }), job("other", { employer: "Acme", title: "Analyst", score: 71 })];
+    expect(pick({ queue, attempts: [attempt("one", "held")] }).job?.jobId).toBe("other");
+  });
+
   it("a run by hand may go over the day's 15", () => {
     const attempts = Array.from({ length: LIMITS.sentPerDay }, (_, i) => attempt(`j${i}`, "submitted"));
     expect(pick({ attempts }).job).toBeNull();
