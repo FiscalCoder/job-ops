@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   focusSearchBox,
+  GenericDriver,
   PLACEHOLDER,
   readGenericPage,
   shownValue,
@@ -52,6 +53,23 @@ const FORM = `
   <input type="hidden" name="csrf" value="x">
   <button type="submit">Submit application</button>
 </form>`;
+
+describe("swapped", () => {
+  it("a form that moved on in place is noticed once; a field hidden all along is no new page", async () => {
+    HTMLElement.prototype.checkVisibility = function () {
+      return !(this as HTMLElement).closest("[hidden]");
+    };
+    const driver = Object.assign(Object.create(GenericDriver.prototype), {
+      frame: { evaluate: async (fn: (a: unknown) => unknown, arg: unknown) => fn(arg) },
+      swappedFrom: "",
+    });
+    document.body.innerHTML = `<div hidden><input type="file" id="cv"></div>`;
+    driver.lastRefs = ["#cv"];
+    expect([await driver.swapped(), await driver.swapped()]).toEqual([true, false]);
+    driver.lastRefs = ["#first"];
+    expect(await driver.swapped()).toBe(true);
+  });
+});
 
 describe("readGenericPage", () => {
   it("each field once, by a selector that finds it again, with its label, kind and choices", () => {

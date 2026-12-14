@@ -193,6 +193,8 @@ export class GenericDriver extends TrustedDriver {
 
   /** The fields of the page last read, to notice when the site swaps them for the next part. */
   private lastRefs: readonly string[] = [];
+  /** The fields the site last swapped out. */
+  private swappedFrom = "";
 
   async readPage(): Promise<GenericPage> {
     const read = await within(() => this.frame.evaluate(readGenericPage), READ_MS);
@@ -287,7 +289,13 @@ export class GenericDriver extends TrustedDriver {
       ),
       READ_MS,
     ).catch(() => 0);
-    return gone * 2 > this.lastRefs.length;
+    if (gone * 2 <= this.lastRefs.length) return false;
+    // Read again and the same fields still "gone": they were hidden all along (Avature's upload
+    // box), and the run would start this page over until its time is up.
+    const fields = this.lastRefs.join("\n");
+    if (fields === this.swappedFrom) return false;
+    this.swappedFrom = fields;
+    return true;
   }
 
   /**
