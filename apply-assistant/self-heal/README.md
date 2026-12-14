@@ -1,0 +1,33 @@
+# Self-heal
+
+Every two hours the server looks at how the last three days' applications went and, when code can
+help, has Claude fix one problem.
+
+| | |
+|---|---|
+| Nothing is getting through (the last 3 failed, code at fault) | worked on at once |
+| Anything else | one fix a day, at night; more on the last day before the weekly Claude limit resets |
+| The same problem | at most 2 tries |
+
+1. **Report** (`server/src/tools/heal-report.ts`): every application's outcome, the reason, the failed
+   steps, the slowest fields, silences, time waiting for Claude, jobs that never got their turn, runs
+   that died. Your answers and employers' names are masked.
+2. **Claude** edits a copy of the code with your own subscription. Opus 5.5 (high effort) finds the cause,
+   decides the fix and reviews it; Haiku searches and Sonnet writes for it (`helpers.ts`). If Opus is
+   busy, Sonnet leads. They can read and edit; they can't run
+   anything, and can't reach the internet, your data or the server.
+3. **Guard** (`guard.ts`) refuses: edited or removed tests, removed send rules or limits, sign-in,
+   password, database, deploy and self-heal files, network calls, private texts, large changes, and any
+   fix without a new test.
+4. **Check**, on a sealed network and with no login: the new test must fail on today's code; then every test,
+   type and simulated site must pass with the fix.
+5. **suggest** mode keeps the patch in `/opt/self-heal/fixes`. **live** mode pushes it, waits for the
+   deploy, and takes it back if the server isn't healthy after it.
+
+`SELF_HEAL_LOG.md` (repository root) says what was changed; `KEPT_FIXES.md` lists fixes that must stay.
+
+Install: `install.sh`. Run now: `sudo systemctl start self-heal`. Log: `journalctl -u self-heal`.
+Stop: `sudo systemctl disable --now self-heal.timer`. Live: put a GitHub deploy key (write) at
+`/opt/self-heal/push_key` and set `MODE=live` in `/opt/self-heal/config`.
+
+The report alone: `docker exec apply-assistant node --import tsx server/src/tools/heal-report.ts --user <id> --days 3`.

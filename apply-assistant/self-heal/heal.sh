@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# One self-heal round on app-1 (README.md). Every step runs in a throwaway container; only this
+# script can commit and push, and only a patch that passed every check.
+set -euo pipefail
+
+DIR=${HEAL_HOME:-/opt/self-heal}
+# HEAL_USER, HEAL_TENANT, HEAL_TZ, REPO, BRANCH, MODE (suggest|live), PUSH_URL, PUSH_KEY, TOPIC
+# shellcheck disable=SC1091
+. "$DIR/config"
+
+say() { echo "$(date -Is) $*"; }
+
+tell() { # title, text: to the phone, through the ntfy login Job Ops already has
+  [ -n "${TOPIC:-}" ] || return 0
+  docker exec -e T="$TOPIC" -e TITLE="$1" -e TEXT="$2" job-ops node -e '
+    fetch(process.env.NTFY_URL.replace(/\/+$/,""),{method:"POST",headers:{authorization:"Bearer "+process.env.NTFY_TOKEN},
+    body:JSON.stringify({topic:process.env.T,title:process.env.TITLE,message:process.env.TEXT})}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))' \
+    || say "couldn't send the notification"
+}
+
+# step <docker options…> -- <step> [args]: no network, no login, unless given.
+step() {
+  local opts=()
+  while [ "$1" != "--" ]; do opts+=("$1"); shift; done
+  shift
+  docker run --rm --cpus 1.5 --memory 4g --pids-limit 1000 --cap-drop ALL --security-opt no-new-privileges \
+    -v "$DIR/plain/apply-assistant:/heal:ro" "${opts[@]}" self-heal node --no-warnings /heal/self-heal/heal.ts "$@"
+}
+
+main() {
+  exec 9>"$DIR/lock"
+  flock -n 9 || { say "already running"; exit 0; }
+  umask 077
+  local io="$DIR/io"
+  mkdir -p "$io/private" "$io/out"
+  # The containers run as uid 1000.
+  rm -rf "${io:?}/out" "$DIR/work"; mkdir -p "$io/out" "$DIR/work"
+
+  [ -d "$DIR/base/.git" ] || git clone --quiet --branch "$BRANCH" "$REPO" "$DIR/base"
+  git -C "$DIR/base" fetch --quiet origin "$BRANCH"
+  git -C "$DIR/base" checkout --quiet --force -B "$BRANCH" "origin/$BRANCH"
+  git -C "$DIR/base" clean -qfdx
+
+  docker exec apply-assistant node --no-warnings --import tsx server/src/tools/heal-report.ts --user "$HEAL_USER" --days 3 > "$io/private/input.json"
+  local login token
+  login=$(docker exec -i -e HEAL_USER="$HEAL_USER" -e HEAL_TENANT="$HEAL_TENANT" -w /app/orchestrator job-ops \
+    sh -c 'f=$(mktemp -d)/login.mts; cat > "$f"; npx tsx "$f"; rm -rf "$(dirname "$f")"' \
+    < "$DIR/base/apply-assistant/self-heal/claude-login.ts" | sed -n 's/^HEAL//p')
+  [ -n "$login" ] || { say "no Claude login"; tell "Self-heal" "Couldn't use the Claude login"; exit 1; }
+  token=$(sed -E 's/.*"token":"([^"]+)".*/\1/' <<<"$login")
+  sed -E 's/"token":"[^"]+",//' <<<"$login" > "$io/private/room.json"
+  unset login
+
+  docker network inspect heal-sealed >/dev/null 2>&1 \
+    || docker network create --internal -o com.docker.network.bridge.gateway_mode_ipv4=isolated heal-sealed >/dev/null
+  docker build -q -t self-heal -f "$DIR/base/apply-assistant/self-heal/Dockerfile" "$DIR/base/apply-assistant" >/dev/null
+  # The published code without git's own files, and Claude's copy of it.
+  rm -rf "$DIR/plain"; mkdir "$DIR/plain"
+  git -C "$DIR/base" archive HEAD | tar -x -C "$DIR/plain"
+  cp -a "$DIR/plain/." "$DIR/work/"
+  chown -R 1000:1000 "$io" "$DIR/work"; chmod -R a+rX "$DIR/plain"
+
+  step --network none -e HEAL_TZ="$HEAL_TZ" -v "$io:/io" -- pick || { [ $? = 10 ] && exit 0; exit 1; }
+
+  local ok=""
+  for round in 1 2; do
+    # The only step with the login and the internet; it can read and edit its copy, and run nothing.
+    CLAUDE_CODE_OAUTH_TOKEN="$token" step -e CLAUDE_CODE_OAUTH_TOKEN -e HOME=/tmp -v "$io/out:/io/out" -v "$DIR/work:/work" -- agent \
+      || { say "Claude couldn't be reached; next round"; exit 0; }
+    step --network none -v "$io:/io" -v "$DIR/plain:/base:ro" -v "$DIR/work:/work:ro" -- guard || { grep -q '^Nothing was changed' "$io/out/failures.txt" && break; continue; }
+    cp "$io/out/fix.patch" "$DIR/checked.patch"
+    # Runs what Claude wrote: no login, no private report, and a network that leads nowhere (with
+    # none at all, Chrome says "offline" where a test needs a dead link).
+    mkdir -p "$DIR/tests"; rm -rf "${DIR:?}/tests/"*; cp "$DIR/checked.patch" "$DIR/tests/fix.patch"; chown -R 1000:1000 "$DIR/tests"
+    if step --network heal-sealed --shm-size 1g -v "$DIR/tests:/io/out" -v "$DIR/plain:/base:ro" -- check; then ok=1; break; fi
+    cp "$DIR/tests/failures.txt" "$io/out/failures.txt" 2>/dev/null && chown 1000:1000 "$io/out/failures.txt" || true
+  done
+  unset token
+
+  if [ -z "$ok" ]; then
+    step --network none -v "$io:/io" -- state failed
+    say "no fix this time"
+    tell "Self-heal: no fix" "It looked at one problem and found no safe fix. It tries each problem at most twice."
+    exit 0
+  fi
+
+  cp "$DIR/checked.patch" "$io/out/fix.patch"
+  step --network none -v "$io:/io" -- note
+  local base="$DIR/base" before subject
+  before=$(git -C "$base" rev-parse HEAD)
+  git -C "$base" apply --unidiff-zero "$DIR/checked.patch"
+  cat "$io/out/note/log.md" >> "$base/SELF_HEAL_LOG.md"
+  cat "$io/out/note/kept.md" >> "$base/apply-assistant/KEPT_FIXES.md"
+  subject=$(cat "$io/out/note/subject.txt")
+  git -C "$base" add -A
+  git -C "$base" -c user.name="Self-heal" -c user.email="self-heal@users.noreply.github.com" -c core.hooksPath=/dev/null commit -q -m "$subject"
+  mkdir -p "$DIR/fixes"
+  git -C "$base" format-patch -1 --stdout > "$DIR/fixes/$(date +%F-%H%M).patch"
+
+  if [ "$MODE" != "live" ]; then
+    step --network none -v "$io:/io" -- state fixed
+    say "suggested: $subject"
+    tell "Self-heal has a fix to look at" "$subject"
+    exit 0
+  fi
+
+  local ssh="ssh -i $PUSH_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" pushed
+  pushed=$(date -u +%s)
+  # Never forced: if someone pushed meanwhile, this fix waits for the next round.
+  GIT_SSH_COMMAND="$ssh" git -C "$base" push --quiet "$PUSH_URL" "HEAD:$BRANCH" || { say "someone else pushed; next round"; exit 0; }
+  step --network none -v "$io:/io" -- state fixed
+  if healthy_since "$pushed"; then
+    say "live: $subject"; tell "Self-heal fixed something" "$subject"
+  else
+    git -C "$base" -c user.name="Self-heal" -c user.email="self-heal@users.noreply.github.com" revert --no-edit HEAD >/dev/null
+    GIT_SSH_COMMAND="$ssh" git -C "$base" push --quiet "$PUSH_URL" "HEAD:$BRANCH"
+    say "taken back to $before"; tell "Self-heal took a fix back" "The server wasn't healthy after it: $subject"
+  fi
+}
+
+# The deploy started by the push replaced the container, and it answers.
+healthy_since() {
+  for _ in $(seq 80); do
+    sleep 15
+    local started
+    started=$(date -d "$(docker inspect -f '{{.State.StartedAt}}' apply-assistant 2>/dev/null || echo 1970-01-01)" +%s)
+    [ "$started" -gt "$1" ] && curl -fsS -m 5 http://127.0.0.1:3006/health >/dev/null && return 0
+  done
+  return 1
+}
+
+main "$@"
+exit

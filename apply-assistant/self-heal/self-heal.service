@@ -1,0 +1,9 @@
+[Unit]
+Description=Apply assistant self-heal round
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/self-heal/base/apply-assistant/self-heal/heal.sh
+TimeoutStartSec=4h
+Nice=10

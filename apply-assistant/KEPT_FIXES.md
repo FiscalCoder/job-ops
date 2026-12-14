@@ -1,0 +1,24 @@
+# Fixes that must stay
+
+Each line is a fix made after something failed on a real site: `what | test file | test name`.
+`server/test/kept-fixes.test.ts` fails when one of these tests is gone, so a fix can't be lost while
+working on something else. Changing one of these behaviours on purpose? Say so in the commit and
+change its line here too. New fixes add a line.
+
+- Two fillers never type into the same fields | extension/test/one-filler.test.ts | a field being made ready holds off a second filler
+- A required location field gets Claude's try when nobody is there | extension/test/takeover-policy.test.ts | lets Claude try a location when nobody is there to fill it
+- Best estimates when away, never about pay or work rights | extension/test/unattended.test.ts | sends a best estimate, but never one about pay or work rights
+- No Master's claimed for a diploma | extension/test/unattended.test.ts | never claims a Master's for a diploma
+- A job that stops responding is held, the next ones still run | extension/test/autopilot-stuck.test.ts | a job that stops responding is held and the next ones still run
+- A run whose tab died is opened again | extension/test/keep-alive.test.ts | reopens a dead run with the same jobs, keeping how often each was started
+- Claude's fixes for a refused page: only fields and choices it has | server/test/generic-site.test.ts | a page the site refused: fixes come back only for fields and choices it has, without invented claims
+- Cookie banner over the form: refused, never accepted | extension/e2e/generic.e2e.mjs | the cookie banner over the form refused, never accepted
+- A skill Workday picks itself isn't clicked off again | extension/e2e/workday.e2e.mjs | a skill Workday picks by itself is never clicked off again
+- A question that appears after an answer is filled before Next | extension/e2e/unattended.e2e.mjs | a question that appears late is answered before going on
+- A refused page is repaired from what Claude says, and goes on | extension/e2e/unattended.e2e.mjs | a page the site refuses: Claude says which field and value, the filler sets it, and it goes on
+- Submit is clicked once, whatever the site answers | extension/e2e/unattended.e2e.mjs | a refused Submit isn't clicked again
+- No confirmation: reported, never sent twice | extension/e2e/unattended.e2e.mjs | no confirmation: Submit clicked once, never again, and reported unconfirmed
+- A school the list doesn't have becomes Other; Enter never sends the form | extension/e2e/unattended.e2e.mjs | a school the list doesn't have: Other; Enter never sends the form; an optional list it can't fill is left empty
+- Workday sign-up, emailed link and code | extension/e2e/unattended.e2e.mjs | Workday: opens the emailed link, enters the emailed code
+- A page Chrome never calls loaded is still filled | extension/e2e/unattended.e2e.mjs | a page Chrome never calls loaded is still filled and sent
+- A Workday page that never answers doesn't leave the run waiting in silence | extension/test/workday-step-hang.test.ts | gives up on a page that never answers while it navigates

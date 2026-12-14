@@ -1,0 +1,9 @@
+[Unit]
+Description=Self-heal: every two hours (one ordinary fix a day, at night; a full stop at once)
+
+[Timer]
+OnCalendar=*-*-* 00/2:20:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
