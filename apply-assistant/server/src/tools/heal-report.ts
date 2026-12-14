@@ -20,9 +20,9 @@ const BLOCKING_RUN = 3;
 const TAIL_EVENTS = 25;
 const MAX_PAGE_CHARS = 60_000;
 
-/** Held on purpose, or waiting for something only you have: no code change fixes these. */
+/** Held on purpose, or waiting for something only you have: no code change fixes these (or, for sign-ins, self-heal may not make it). */
 export const NOT_CODE =
-  /captcha|has no saved answer|no saved answer|may already have been sent|already reads as applied|no longer (available|accepting)|stopped responding to your connection|\bsms\b|text message|wrong email|account already exists|security clearance|today's applications/i;
+  /captcha|has no saved answer|no saved answer|may already have been sent|already reads as applied|no longer (available|accepting)|stopped responding to your connection|\bsms\b|text message|wrong email|account already exists|security clearance|today's applications|past the sign-in|needs you: Claude: /i;
 
 export type Outcome = "submitted" | "unconfirmed" | "held" | "died" | "never started";
 

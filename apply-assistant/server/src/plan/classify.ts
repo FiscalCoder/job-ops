@@ -32,6 +32,10 @@ export type FieldRule =
   | { kind: "eeo"; key: string }
   /** A Yes/No "Are you located in <place>?": answered from your saved location. */
   | { kind: "located-in"; place: string }
+  /** A declaration signed by typing your name, the date, or both. */
+  | { kind: "signature"; name: boolean; date: boolean }
+  /** Sanctions and export control: from your saved country and citizenship. */
+  | { kind: "sanctions" }
   /** Always the same answer (Workday's "Phone Device Type": Mobile). */
   | { kind: "fixed"; value: string }
   /** One part of the n-th job / degree on your resume (Workday's work history and education). */
@@ -114,6 +118,10 @@ const NOT_CONSENT =
 const BACKGROUND_CHECK =
   /\b(agree|consent|acknowledge|understand|willing|comfortable|authori[sz]e)\b.{0,160}\bbackground (check|verification|screening)/;
 const CHECK_FINDINGS = /reveal|disclos|anything|adverse|fail|criminal|convict/;
+const SIGN_NAME =
+  /\btype your (full |legal |full legal )?name\b|\b(electronic|digital|typed|applicant'?s?|candidate'?s?|your) signature\b|^(e-?)?signature\s*\*?$/;
+const SIGN_DATE = /\btoday's date\b|\bdate signed\b|\b(signature|signing) date\b|\bdate of signature\b/;
+const SANCTIONS = /\bsanction(s|ed)\b|export control|embargoed countr/;
 /** Willing to work from an office; not an interview there, where you live, or work rights. */
 const OFFICE = /\b(office|on-?site|hybrid)\b/;
 const WILLING = /\b(willing|able|available|open|comfortable|ok|okay)\b/;
@@ -211,6 +219,10 @@ const LABEL_RULES: readonly [RegExp, FieldRule][] = [
   [
     /politically exposed|(political|public) (office|party)|(government|public) official/,
     bank("history.public_office"),
+  ],
+  [
+    /^(have you|do you|are you)\b.{0,60}\b(convicted|criminal (record|conviction|history|charges?|offen[cs]es?)|felony|pending charges)/,
+    bank("history.criminal_record"),
   ],
   // shortcut: any "been employed by <company>" counts as worked-here (Lowe's asks about Deloitte,
   // its auditor); a company that's on your resume would need its own rule.
@@ -314,6 +326,13 @@ function ruleFor(field: FormField): FieldRule {
     !/futur|marketing/.test(label)
   )
     return { kind: "consent", key: "work.background_check" };
+  if (field.type === "text" || field.type === "textarea") {
+    const date = SIGN_DATE.test(label);
+    const name = SIGN_NAME.test(label) && !/^(signature|signing) date/.test(label);
+    if (name || date)
+      return { kind: "signature", name, date: date || /\band (the )?date\b/.test(label) };
+  }
+  if (SANCTIONS.test(label)) return { kind: "sanctions" };
   // "Processing of Personal Data", with "Acknowledge/Confirm" as its only choice.
   const agrees =
     CONSENT_VERB.test(label) ||
@@ -351,6 +370,8 @@ function actionClassFor(rule: FieldRule): ActionClass {
     case "eeo":
     case "question":
     case "located-in":
+    case "sanctions":
+    case "signature":
     case "cover-letter":
     case "attachment":
       return "confirm";

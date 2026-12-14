@@ -4,7 +4,9 @@ import type {
   Page,
 } from "puppeteer-core/lib/puppeteer/puppeteer-core-browser.js";
 import { sleep } from "../fill/options";
+import { DETACHED } from "../fill/run-tab";
 import { within } from "../fill/trusted";
+import { errorText } from "../trace/recorder";
 import { readWall, type Wall } from "./page-parts";
 
 /**
@@ -167,7 +169,8 @@ export async function passWall(
     return times;
   };
   let found = await findWall(page);
-  for (let round = 0; round < MAX_ROUNDS; round++) {
+  /** Answers the page that shows now; null to look again. */
+  const answer = async (): Promise<WallResult | null> => {
     if (options.stopped()) return held("Stopped");
     if (!found) return touched ? { kind: "passed" } : { kind: "none" };
     const { frame, wall } = found;
@@ -203,7 +206,7 @@ export async function passWall(
         if (go) await go.click();
         found = await settled(page, after.wall.fingerprint, timing.settleMs);
       } else found = after ?? (await settled(page, wall.fingerprint, timing.settleMs));
-      continue;
+      return null;
     }
 
     if (wall.kind === "method") {
@@ -211,7 +214,7 @@ export async function passWall(
       await (await marked(frame, "submit"))[0]?.click();
       touched = true;
       found = await settled(page, wall.fingerprint, timing.settleMs);
-      continue;
+      return null;
     }
 
     // It emailed a link to confirm the account you just made (or refuses it until you do).
@@ -226,7 +229,7 @@ export async function passWall(
       tried.delete("signin");
       await page.reload({ waitUntil: "domcontentloaded" }).catch(() => null);
       found = await settled(page, "", timing.settleMs);
-      continue;
+      return null;
     }
     if (wall.kind === null) return held("The site wants the new account confirmed first");
 
@@ -237,7 +240,7 @@ export async function passWall(
       await (await marked(frame, "to-signin"))[0]?.click();
       touched = true;
       found = await settled(page, wall.fingerprint, timing.settleMs);
-      continue;
+      return null;
     }
     if (wall.kind === "signin" && creating) {
       if (!wall.toSignup || again("to-signup") > 1)
@@ -245,7 +248,7 @@ export async function passWall(
       await (await marked(frame, "to-signup"))[0]?.click();
       touched = true;
       found = await settled(page, wall.fingerprint, timing.settleMs);
-      continue;
+      return null;
     }
     if (again(wall.kind) > (wall.kind === "email" ? 1 : 2))
       return held(`${host} didn't accept the ${wall.kind === "signup" ? "new account" : "sign-in"}${wall.message ? `: ${wall.message}` : ""}`);
@@ -277,6 +280,17 @@ export async function passWall(
     if (!madeAt && found?.wall.kind === "signin" && signIn && !account.ready && found.wall.message && tried.get("signin"))
       return held(`You already have an account on ${host}, with your own password`);
     if (wall.kind === "signup" && found?.wall.kind === "signin") signIn = true;
+    return null;
+  };
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    try {
+      const result = await answer();
+      if (result) return result;
+    } catch (error) {
+      // The site went on to its next page meanwhile (after a sign-in it accepted late).
+      if (!DETACHED.test(errorText(error))) throw error;
+      found = await settled(page, "", timing.settleMs);
+    }
   }
   return held("Couldn't get past the site's sign-in");
 }

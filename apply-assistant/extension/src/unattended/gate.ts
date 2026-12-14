@@ -5,19 +5,16 @@ import type { Step } from "../fill/supervisor";
  * else holds the application (nothing sent) with the reason.
  */
 
-/** Never guessed for you: work rights, pay, and legal or personal declarations. */
+/** Answered from what you've saved, never estimated: work rights, pay, personal declarations, and promises that no AI was used. */
 export const SENSITIVE =
-  /visa|sponsor|work (permit|authori[sz]ation)|(authori[sz]ed|eligible|legal(ly)?|right) to work|citizen|nationality|immigration|salary|compensation|\bctc\b|\b(expected|current|base|desired) pay\b|remuneration|criminal|convict|felony|background check|non-?compete|sanction|export control|security clearance|disabilit|veteran/i;
+  /visa|sponsor|work (permit|authori[sz]ation)|(authori[sz]ed|eligible|legal(ly)?|right) to work|citizen|nationality|immigration|salary|compensation|\bctc\b|\b(expected|current|base|desired) pay\b|remuneration|criminal|convict|felony|background check|non-?compete|sanction|export control|security clearance|disabilit|veteran|\bown words\b|plagiari|\b(not|without|no|never)\b.{0,60}\b(ai|artificial intelligence|chatgpt)\b/i;
 
 /** The server's note on a low-confidence answer (planner.ts, unsure). */
 const BEST_GUESS = /^Claude was unsure/;
 
-/** Claude chose the answer itself, rather than picking one of your saved answers. */
+/** Set without an answer planned from what you've saved. An unsure plan carries a `check`. */
 const guessed = (step: Step): boolean =>
-  (step.entry.source.startsWith("claude:") &&
-    !step.entry.source.includes("→ bank:")) ||
-  step.operate === true ||
-  (step.entry.status === "needs-you" && step.state === "done");
+  step.entry.status === "needs-you" || step.entry.value === null;
 
 /**
  * A list without your diploma was given the nearest degree above it ("Master of Science"): yours

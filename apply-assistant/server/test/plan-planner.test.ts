@@ -498,6 +498,29 @@ describe("consent choices, opt-ins and ID numbers", () => {
     expect(entry(plan, "b").status).not.toBe("fill");
   });
 
+  it("sanctions: none applies to someone whose country and citizenship aren't named; else it's yours", () => {
+    const label = "Please confirm whether any of the below applies to you. Note: used to ensure compliance with U.S. sanctions and export controls.";
+    const choices = ["Citizen or permanent resident of Cuba, Iran, North Korea, or Syria", "Ordinarily a resident of Russia or Belarus", "None of the above"];
+    const plan = (bank: Map<string, string>) =>
+      buildPlan({
+        schema: schemaWith([
+          field("a", label, choices),
+          field("b", label, []),
+          field("c", "Export control: are you a citizen of Iran or Cuba?", ["Yes", "No"]),
+          field("d", "I confirm that I am not subject to any sanctions", ["I confirm"]),
+          field("e", "Export control: which licence covers you?", ["A", "B"]),
+        ]),
+        resume,
+        bank,
+      });
+    const known = plan(new Map([...fullBank, ["identity.citizenship", "India"]]));
+    expect(["a", "b", "c", "d"].map((ref) => entry(known, ref).value)).toEqual(["None of the above", "None of the above", "No", "I confirm"]);
+    expect(entry(known, "a")).toMatchObject({ status: "fill", source: "rule:sanctions" });
+    expect(entry(known, "e").status).toBe("needs-you");
+    expect(entry(plan(fullBank), "a").status).toBe("needs-you");
+    expect(entry(plan(new Map([...fullBank, ["identity.citizenship", "Iran"]])), "a").status).toBe("needs-you");
+  });
+
   it("leaves optional opt-ins unticked and sends required ones and ID numbers to you", () => {
     const plan = buildPlan({
       schema: schemaWith([

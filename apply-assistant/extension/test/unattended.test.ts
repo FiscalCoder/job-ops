@@ -23,6 +23,12 @@ const step = (label: string, entry: Partial<PlanEntry> = {}, more: Partial<Step>
 });
 
 describe("holdReason", () => {
+  it("lets a sanctions answer from saved facts and an accepted declaration through, not Claude's guess", () => {
+    expect(holdReason([step("Any of these apply (U.S. sanctions)?", { source: "rule:sanctions" })], [])).toBeNull();
+    expect(holdReason([step("I confirm this information is true and correct", { source: "claude:haiku" })], [])).toBeNull();
+    expect(holdReason([step("Any of these apply (U.S. sanctions)?", { source: "claude:haiku", status: "needs-you", value: null }, { operate: true })], [])).toMatch(/sanctions/);
+  });
+
   it("sends a best estimate, but never one about pay or work rights", () => {
     const check = "Claude was unsure (35%) about Yes";
     expect(holdReason([step("Have you worked fully remote before?", { check })], [])).toBeNull();
@@ -34,8 +40,15 @@ describe("holdReason", () => {
     expect(holdReason([step("Will you need sponsorship?", { source: "claude:haiku → bank:work.authorized_countries (90%)" })], [])).toBeNull();
   });
 
+  it("sends Claude's sure answers on work rights, pay and health: they come from what you saved", () => {
+    for (const label of ["Do you need visa sponsorship?", "Is this salary range acceptable?", "Do you have a disability?"])
+      expect(holdReason([step(label, { source: "claude:haiku (95%): citizen of India" })], []), label).toBeNull();
+  });
+
   it.each([
-    ["a guessed visa answer", [step("Do you need visa sponsorship?", { source: "claude:haiku (95%): likely no" })], []],
+    ["a guessed visa answer", [step("Do you need visa sponsorship?", { source: "claude:haiku (40%)", check: "Claude was unsure (40%) about No" })], []],
+    ["a criminal record answer nobody saved", [step("Have you been convicted of a felony?", { source: "claude:haiku", status: "needs-you", value: null })], []],
+    ["a promise that no AI was used", [step("I agree to use only my own words; the use of AI will disqualify my application", { source: "claude:haiku", status: "needs-you", value: null }, { operate: true })], []],
     ["an unverified claim", [step("Team size", { check: "Not in your resume: 12" })], []],
     ["a required field left empty", [step("Notice period", {}, { state: "skipped" })], []],
     ["a problem on the page", [], ["Phone is not valid"]],

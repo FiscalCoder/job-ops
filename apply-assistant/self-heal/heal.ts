@@ -188,9 +188,11 @@ function remember(outcome: string | undefined): number {
   const { problem } = read<{ problem: { key: string } }>(out("problem.json"));
   const state = readOr<HealState>(STATE, { problems: {} });
   const now = new Date().toISOString();
+  // Claude saw no code to change: only the problem happening again is worth another look.
+  const settled = outcome === "fixed" || (existsSync(out("failures.txt")) && readFileSync(out("failures.txt"), "utf8").startsWith("Nothing was changed"));
   const tries = (state.problems[problem.key]?.tries ?? 0) + 1;
   const next: HealState = {
-    problems: { ...state.problems, [problem.key]: { tries, ...(outcome === "fixed" ? { fixedAt: now } : {}) } },
+    problems: { ...state.problems, [problem.key]: { tries, ...(settled ? { fixedAt: now } : {}) } },
     lastFix: now,
   };
   writeFileSync(STATE, JSON.stringify(next, null, 1));

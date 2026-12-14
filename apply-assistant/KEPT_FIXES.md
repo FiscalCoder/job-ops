@@ -22,3 +22,5 @@ change its line here too. New fixes add a line.
 - Workday sign-up, emailed link and code | extension/e2e/unattended.e2e.mjs | Workday: opens the emailed link, enters the emailed code
 - A page Chrome never calls loaded is still filled | extension/e2e/unattended.e2e.mjs | a page Chrome never calls loaded is still filled and sent
 - A Workday page that never answers doesn't leave the run waiting in silence | extension/test/workday-step-hang.test.ts | gives up on a page that never answers while it navigates
+- A sign-in page replaced while it's being answered is looked at again, not held | extension/test/wall-detached.test.ts | looks at the new page instead of giving up
+- Sanctions questions are answered from your saved country and citizenship | server/test/plan-planner.test.ts | sanctions: none applies to someone whose country and citizenship aren't named

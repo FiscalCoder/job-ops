@@ -242,6 +242,14 @@ export const BANK_KEYS: readonly BankKeyDef[] = [
     { hint: "For compliance questions about political or public office." },
   ),
   def(
+    "history.criminal_record",
+    "Ever convicted of a crime, or charges pending?",
+    "History",
+    "yesno",
+    "No",
+    { hint: "For background questions. Left empty, such a question waits for you." },
+  ),
+  def(
     "education.dates",
     "When you studied at each school",
     "History",

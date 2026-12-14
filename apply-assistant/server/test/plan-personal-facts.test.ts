@@ -130,6 +130,24 @@ describe("where, how and on what terms you'll work", () => {
       expect(plan(field(label))?.status).toBe("needs-you");
   });
 
+  it("a criminal record question takes your saved answer, and waits for you without one", () => {
+    const told = new Map([...yours, ["history.criminal_record", "No"]]);
+    for (const label of ["Have you ever been convicted of a crime?", "Do you have any pending charges or a criminal record?"]) {
+      expect(plan(field(label), told), label).toMatchObject({ status: "fill", value: "No" });
+      expect(plan(field(label), bank)?.status, label).toBe("needs-you");
+    }
+  });
+
+  it("signs a declaration with your name, the date, or both", () => {
+    const sign = (label: string) => plan({ ...field(label, false), label })?.value;
+    const today = new Date();
+    expect(sign("I have read the certification above and agree to its terms. Please type your name and the date.")).toMatch(
+      new RegExp(`^Priya, ${today.getDate()} \\w+ ${today.getFullYear()}$`),
+    );
+    expect(sign("Electronic signature")).toBe("Priya");
+    expect(sign("Today's date")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
   it("a legal name is your legal name, else the usual full name", () => {
     const f = field("What is your Legal first and last name?", false);
     expect(plan(f)?.value).toBe("Priya");

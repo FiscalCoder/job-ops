@@ -669,6 +669,17 @@ function resolveRule(
             rule.key,
           );
     }
+    case "signature": {
+      const typed = (key: string) => input.bank.get(key)?.trim();
+      const name = typed("identity.legal_name") || [typed("identity.first_name"), typed("identity.last_name")].filter(Boolean).join(" ");
+      if (rule.name && !name)
+        return missing("bank:identity.first_name", "No saved answer in your answer bank", "identity.first_name");
+      // Beside a name the month is spelled out; alone, as every other date is given.
+      const date = rule.date && format(new Date(), rule.name ? "d MMMM yyyy" : "yyyy-MM-dd");
+      return { value: [rule.name && name, date].filter(Boolean).join(", "), source: "rule:signature" };
+    }
+    case "sanctions":
+      return resolveSanctions(field, input);
     case "fixed":
       return { value: rule.value, source: "rule:fixed" };
     case "history":
@@ -685,6 +696,35 @@ function resolveRule(
         (field.required ? missing("you", rule.reason) : "skip")
       );
   }
+}
+
+const NONE_APPLIES = /^(none|no,? none|not applicable|n\/a)\b/i;
+
+/** "None of the above" when the question names neither your country nor your citizenship. */
+function resolveSanctions(field: FormField, input: PlanInput): Resolved {
+  const saved = (key: string) => input.bank.get(key)?.trim().toLowerCase() ?? "";
+  const country = saved("location.current_country");
+  const citizenship = saved("identity.citizenship");
+  const asked = [field.label, ...field.options.map((o) => o.label)].join(" ").toLowerCase();
+  if (!country || !citizenship || asked.includes(country) || asked.includes(citizenship))
+    return missing("rule:sanctions", "A sanctions question your saved country and citizenship don't settle");
+  const none = field.options.filter(
+    (o) =>
+      NONE_APPLIES.test(o.label.trim()) ||
+      // "I confirm that I am not subject to sanctions": I confirm.
+      (/\b(confirm|certify|declare)\b.*\bnot\b/i.test(field.label) && AFFIRMATIVE.test(o.label.trim()) && !NEGATIVE.test(o.label)),
+  );
+  const option =
+    none.length === 1
+      ? none[0]
+      : /\b(are|do|have) you\b.*\b(citizens?|nationals?|residents?|resid(e|ing)|located|live|living)\b/i.test(field.label)
+        ? field.options.find((o) => /^no\b/i.test(o.label.trim()))
+        : undefined;
+  if (option) return { value: option.label, source: "rule:sanctions", option };
+  // The choices show only once the list is open.
+  return !field.options.length && /\b(any|which) of the (below|following|above)\b/i.test(field.label)
+    ? { value: "None of the above", source: "rule:sanctions" }
+    : missing("rule:sanctions", "No choice says that none of it applies");
 }
 
 /** Below this, Claude's answer is still filled, and listed at review for you to check. */

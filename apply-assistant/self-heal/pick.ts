@@ -4,7 +4,7 @@ import type { HealReport, Problem } from "../server/src/tools/heal-report.js";
 
 export interface Tried {
   readonly tries: number;
-  /** When a fix for it was made; seen again after that, it didn't work. */
+  /** When a fix for it was made, or none was needed; only seen again after that is it open. */
   readonly fixedAt?: string;
 }
 export interface HealState {
