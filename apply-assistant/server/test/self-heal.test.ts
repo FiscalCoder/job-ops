@@ -125,6 +125,27 @@ describe("what went wrong", () => {
     expect(secrets).toEqual(expect.arrayContaining(["Initech", "9876501234"]));
   });
 
+  it("reads with pages of work notes saved, and hides their lines and your employers", () => {
+    const { db, add, attempt } = start();
+    const line = "Led the billing rewrite that moved every claim to the new engine";
+    const save = db.prepare("insert into answer_bank (user_id, key, value, is_protected, updated_by) values (?, ?, ?, 0, 'user')");
+    save.run(user, "profile.work_notes", `# Notes\n${line}\n${"Plain words about one more part of the (same) system.\n".repeat(1500)}`);
+    save.run(user, "history.employer_addresses", "Globex | 1 Main Road | Springfield | | 12345 | India");
+    add("a", "09:00:00", "autopilot", "Autopilot opened https://jobs.lever.co/initech/1");
+    add("a", "09:00:10", "error", `Typed: ${line}, at Globex`);
+    attempt("a", "held", "No Next button");
+    const { report: made, secrets } = buildHealReport(db, { userId: user, days: 1, now });
+    expect(JSON.stringify(made)).not.toMatch(/billing rewrite|globex/i);
+    expect(secrets).not.toContain("# Notes");
+  });
+
+  it("a posting that's gone is no failure", () => {
+    const { db, add } = start();
+    add("a", "09:00:00", "autopilot", "Autopilot opened https://jobs.lever.co/initech/1");
+    add("a", "09:00:05", "decision", "closed: The page says it doesn't exist → you chose expire");
+    expect(buildHealReport(db, { userId: user, days: 1, now }).report.counts).toEqual({});
+  });
+
   it("a job finished by hand counts as autopilot's failure; another user's jobs aren't in it", () => {
     const { db, add, attempt } = start();
     add("a", "09:00:00", "autopilot", "Autopilot opened https://jobs.lever.co/initech/1");

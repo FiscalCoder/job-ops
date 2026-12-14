@@ -36,3 +36,4 @@ change its line here too. New fixes add a line.
 - The box confirming a new account is ticked | extension/test/unattended.test.ts | agrees to terms only
 - A held job goes back once its cause is fixed, never one that may have been sent | server/test/release-holds.test.ts | puts a job back once what held it is fixed
 - An application that's running is finished past the day's Claude limit | server/test/claude-subscription.test.ts | still finishes the application that's running
+- The report reads with pages of work notes saved, and hides them | server/test/self-heal.test.ts | reads with pages of work notes saved

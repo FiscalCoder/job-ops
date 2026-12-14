@@ -48,7 +48,8 @@ main() {
   git -C "$DIR/base" clean -qfdx
 
   say "put back, what held them has passed: $(release --temporary)"
-  docker exec apply-assistant node --no-warnings --import tsx server/src/tools/heal-report.ts --user "$HEAL_USER" --days 3 > "$io/private/input.json"
+  docker exec apply-assistant node --no-warnings --import tsx server/src/tools/heal-report.ts --user "$HEAL_USER" --days 3 > "$io/private/input.json" 2> "$io/private/report-error.txt" \
+    || { say "the report failed, see io/private/report-error.txt"; tell "Self-heal stopped" "It couldn't read how the applications went"; exit 1; }
   local login token
   login=$(docker exec -i -e HEAL_USER="$HEAL_USER" -e HEAL_TENANT="$HEAL_TENANT" -w /app/orchestrator job-ops \
     sh -c 'f=$(mktemp -d)/login.mts; cat > "$f"; npx tsx "$f"; rm -rf "$(dirname "$f")"' \
@@ -116,11 +117,15 @@ main() {
   # Never forced: if someone pushed meanwhile, this fix waits for the next round.
   GIT_SSH_COMMAND="$ssh" git -C "$base" push --quiet "$PUSH_URL" "HEAD:$BRANCH" || { say "someone else pushed; next round"; exit 0; }
   step --network none -v "$io:/io" -- state fixed
-  if healthy_since "$pushed"; then
+  # Only a change to the server restarts it; the extension is built where the browser is.
+  local after=0 also=""
+  if grep -q '^+++ b/apply-assistant/server/\(src\|public\)/' "$DIR/checked.patch"; then after=$pushed; fi
+  if grep -q '^+++ b/apply-assistant/extension/\(src\|entrypoints\)/' "$DIR/checked.patch"; then also=" The browser needs the new extension build."; fi
+  if healthy_since "$after"; then
     local jobs back=0
     jobs=$(step --network none -v "$io:/io" -- jobs)
     [ -z "$jobs" ] || back=$(release --jobs "$jobs" --why "what held it is fixed")
-    say "live: $subject ($back put back)"; tell "Self-heal fixed something" "$subject. Jobs put back to apply again: $back"
+    say "live: $subject ($back put back)"; tell "Self-heal fixed something" "$subject. Jobs put back to apply again: $back.$also"
   else
     git -C "$base" -c user.name="Self-heal" -c user.email="self-heal@users.noreply.github.com" revert --no-edit HEAD >/dev/null
     GIT_SSH_COMMAND="$ssh" git -C "$base" push --quiet "$PUSH_URL" "HEAD:$BRANCH"

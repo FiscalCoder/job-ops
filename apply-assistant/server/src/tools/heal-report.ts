@@ -3,6 +3,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
+import { WORK_NOTES_KEY } from "../claude/work-notes.js";
 
 /**
  * What went wrong and where the time went, for self-heal (self-heal/README.md) and for you:
@@ -165,6 +166,9 @@ function application(
     } else if (held) {
       outcome = "held";
       reason = held.message.replace(/^Held, nothing sent: /, "");
+    } else if (events.at(-1)?.kind === "decision" && events.at(-1)?.message.startsWith("closed: ")) {
+      // The posting is gone: nothing went wrong.
+      return null;
     } else if (find("run-ended")) {
       // You stopped it yourself.
       return null;
@@ -251,6 +255,13 @@ export const isBlocked = (applications: readonly Application[]): boolean => {
   return latest.length === BLOCKING_RUN && latest.every((a) => failedOnes(a) && !NOT_CODE.test(a.reason));
 };
 
+/** Pages of notes are hidden line by line: whole they're no valid pattern, and their single words are everyday ones. */
+const NOTE_LINE_CHARS = 40;
+const privateTexts = (key: string, value: string): string[] =>
+  key === WORK_NOTES_KEY
+    ? value.split("\n").filter((line) => line.trim().length >= NOTE_LINE_CHARS)
+    : value.split(/[\n;|]|, /).concat(value);
+
 export function buildHealReport(
   db: DatabaseSync,
   options: { readonly userId: string; readonly days: number; readonly now?: Date },
@@ -305,9 +316,7 @@ export function buildHealReport(
       }
     }
   const secrets = [
-    ...bank.flatMap(({ key, value }) =>
-      value.split(/[\n;]|, /).concat(value).map((text) => ({ text, as: key })),
-    ),
+    ...bank.flatMap(({ key, value }) => privateTexts(key, value).map((text) => ({ text, as: key }))),
     ...[...employers].map((text) => ({ text, as: "employer" })),
   ];
   const mask = masker(secrets);
