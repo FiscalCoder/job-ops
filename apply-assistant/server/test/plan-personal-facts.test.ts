@@ -138,6 +138,22 @@ describe("where, how and on what terms you'll work", () => {
     }
   });
 
+  it("promises no AI in interviews only when you said so, and never that AI didn't help with the application", () => {
+    const told = new Map([...yours, ["history.no_ai_in_interviews", "Yes"]]);
+    const interview = "Do you agree not to utilize AI in any interview activities in the hiring process with Acme unless specifically requested by the Recruiter?";
+    expect(plan(field(interview), told)).toMatchObject({ status: "fill", value: "Yes" });
+    expect(plan(field(interview), bank)?.status).toBe("needs-you");
+    for (const label of [
+      "Do you confirm that you did not use AI to complete this application?",
+      "Do you agree not to use AI in your application or interviews?",
+      "Will you use AI during the interview?",
+      "I confirm that the information is true and no AI tools were used to write my answers",
+      "I certify my complete answers were written without the use of AI",
+    ])
+      expect(plan(field(label), told)?.value ?? null, label).toBeNull();
+    expect(plan(field("We do not use AI to make hiring decisions. I acknowledge the privacy notice."), told)?.value).toBe("Yes");
+  });
+
   it("signs a declaration with your name, the date, or both", () => {
     const sign = (label: string) => plan({ ...field(label, false), label })?.value;
     const today = new Date();

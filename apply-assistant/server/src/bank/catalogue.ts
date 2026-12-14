@@ -250,6 +250,14 @@ export const BANK_KEYS: readonly BankKeyDef[] = [
     { hint: "For background questions. Left empty, such a question waits for you." },
   ),
   def(
+    "history.no_ai_in_interviews",
+    "Do you agree not to use AI in interviews?",
+    "History",
+    "yesno",
+    "Yes",
+    { hint: "A promise about what you'll do later, so only you can make it. Never used for forms that ask whether AI helped with the application." },
+  ),
+  def(
     "education.counts_as_engineering",
     "Does your education count as an engineering degree?",
     "History",

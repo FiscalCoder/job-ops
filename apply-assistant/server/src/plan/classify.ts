@@ -111,9 +111,12 @@ const CONSENT_VERB =
   /\b(agree|consent|acknowledge|certify|confirm|understand|accept)\b/;
 const CONSENT_OBJECT =
   /(privacy|personal data|data protection|processing|notice|policy|terms|true|accurate|correct|complete|use of your data|(artificial intelligence|machine learning).{0,200}(analy[sz]|screen|process|your (application|data|resume)))/;
-/** Opt-ins worded like consent (talent pools, marketing, texts, checks): never ticked for you. */
+/**
+ * Opt-ins worded like consent (talent pools, marketing, texts, checks): never ticked for you. Nor
+ * that no AI helped with the application: it did.
+ */
 const NOT_CONSENT =
-  /futur|talent (pool|community|network)|marketing|newsletter|\bsms\b|text messages?|promotion|background check|criminal/;
+  /futur|talent (pool|community|network)|marketing|newsletter|\bsms\b|text messages?|promotion|background check|criminal|(?<!\bwe (do |did |will )?)\b(not|without|no|never|didn't|haven't)\b.{0,40}\b(use[ds]?|using|utili[sz](e|ed|ing)|help|aid|assistance|generated|written|rely|relied)\b.{0,40}\b(ai|artificial intelligence|chatgpt)\b|\b(no|without) (any )?(ai|artificial intelligence|chatgpt)\b/;
 /** Agreeing to a check, never saying what one would find. */
 const BACKGROUND_CHECK =
   /\b(agree|consent|acknowledge|understand|willing|comfortable|authori[sz]e)\b.{0,160}\bbackground (check|verification|screening)/;
@@ -233,6 +236,11 @@ const LABEL_RULES: readonly [RegExp, FieldRule][] = [
   [
     /^(have you|do you|are you)\b.{0,60}\b(convicted|criminal (record|conviction|history|charges?|offen[cs]es?)|felony|pending charges)/,
     bank("history.criminal_record"),
+  ],
+  [
+    // Only interviews: that AI didn't help with the application is never promised.
+    /^(?!.*\b(applications?|resume|cv|cover letter|written|this form|these (answers|questions))\b).*\b(agree|confirm|commit|acknowledge|certify|understand|promise|pledge)\b.{0,80}\b(not|never|without|refrain|won't|no)\b.{0,60}\b(ai|artificial intelligence|chatgpt)\b.{0,80}\binterview/,
+    bank("history.no_ai_in_interviews"),
   ],
   // shortcut: any "been employed by <company>" counts as worked-here (Lowe's asks about Deloitte,
   // its auditor); a company that's on your resume would need its own rule.
