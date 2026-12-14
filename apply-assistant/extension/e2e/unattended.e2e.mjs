@@ -118,7 +118,7 @@ const SITES = {
     `const cv = document.getElementById("cv"); let used = false;
      cv.addEventListener("click", (e) => { if (!e.defaultPrevented) ${hit("window")}; });
      document.getElementById("up").onclick = () => { used = true; cv.click(); };
-     cv.addEventListener("change", () => { if (used) document.getElementById("part").style.display = ""; });
+     cv.addEventListener("change", () => { alert("Your resume is being read"); if (confirm("Delete your application?")) ${hit("deleted")}; if (used) document.getElementById("part").style.display = ""; });
      document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); fetch("/hit?what=" + (cv.files.length ? "next" : "empty")); location.href = "/form2"; });`,
   ),
   [at("upload", "/form2")]: form("", THANKS),
@@ -354,6 +354,8 @@ const context = await chromium.launchPersistentContext(profile, {
   ignoreHTTPSErrors: true,
   args: [`--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`, "--host-resolver-rules=MAP *.example 127.0.0.1, MAP *.myworkdayjobs.com 127.0.0.1", "--ignore-certificate-errors"],
 });
+// Playwright closes pop-ups by itself unless somebody listens: here the extension has to.
+context.on("page", (p) => p.on("dialog", () => {}));
 const failures = [];
 const check = (name, pass, detail = "") => {
   console.log(`${pass ? "PASS" : "FAIL"} ${name}${pass || !detail ? "" : `: ${detail}`}`);

@@ -7,6 +7,7 @@ import {
 } from "puppeteer-core/lib/puppeteer/puppeteer-core-browser.js";
 import { waitForTabSettled } from "../fill/controller";
 import { keepDrawn } from "../fill/run-tab";
+import { answerDialogs } from "../unattended/dialogs";
 import { labelKey, recipeHost } from "../fill/site-help";
 import { endedOnHomePage, notOurs } from "../../../server/src/links";
 import type { ApplyClient } from "../lib/api";
@@ -78,12 +79,13 @@ const pathOf = (url: string) => {
   }
 };
 
-async function attach(tabId: number): Promise<{ browser: Browser; page: Page | null }> {
+async function attach(tabId: number, deps: Pick<Deps, "passWall" | "trace">): Promise<{ browser: Browser; page: Page | null }> {
   const browser = await connect({
     transport: await ExtensionTransport.connectTab(tabId),
     defaultViewport: null,
   });
   const [page] = await browser.pages();
+  if (page && deps.passWall) answerDialogs(page, (what) => deps.trace.event("navigate", what));
   if (page) await keepDrawn(page);
   return { browser, page: page ?? null };
 }
@@ -299,7 +301,7 @@ async function walk(
         reason: `The link is broken (${(tab.title ?? url).slice(0, 80)})`,
         ...(BROKEN.test(url) ? { unreachable: true } : {}),
       };
-    const { browser, page } = await attach(tabId);
+    const { browser, page } = await attach(tabId, deps);
     try {
       if (!page) return { kind: "stuck", tabId, url, reason: "No page in the tab" };
       const { info, frames } = await readAll(page);

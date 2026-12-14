@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Attempt, companyOf, LIMITS, type PickInput, pickJob, type QueuedJob, summary, systemOf, type Tried } from "../../auto-apply/pick.js";
+import { claudeSpentToday, type Attempt, companyOf, LIMITS, type PickInput, pickJob, type QueuedJob, summary, systemOf, type Tried } from "../../auto-apply/pick.js";
 import { endedOnHomePage, notOurs } from "../src/links.js";
 
 const NOON = new Date("2026-12-21T06:30:00Z"); // 12:00 in India
@@ -129,6 +129,14 @@ describe("which job the server applies to", () => {
     const attempts = Array.from({ length: LIMITS.sentPerDay }, (_, i) => ({ ...attempt(`j${i}`, "unconfirmed"), reason }));
     expect(pick({ tried: three, attempts }).job?.jobId).toBe("acme");
     expect(pick({ attempts: [{ ...attempt("acme", "unconfirmed"), reason }] }).job).toBeNull();
+  });
+
+  it("the day's Claude limit: waited out until midnight UTC, and only that limit", () => {
+    const reason = "Claude: Daily Claude limit reached (3,000,000 tokens); it resets at midnight UTC.";
+    const spent = [tried("acme", "offline", { reason, at: "2026-12-21T18:16:00Z" })];
+    expect(claudeSpentToday(spent, new Date("2026-12-21T23:59:00Z"))).toBe(true);
+    expect(claudeSpentToday(spent, new Date("2026-12-22T00:01:00Z"))).toBe(false);
+    expect(claudeSpentToday([tried("acme", "held", { reason: "This application's budget is used" })], NOON)).toBe(false);
   });
 
   it("a job cut off by the connection is tried three times at most, and doesn't use up the day", () => {

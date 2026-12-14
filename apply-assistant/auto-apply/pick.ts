@@ -193,6 +193,13 @@ export function pickJob(input: PickInput): Pick {
   return { job, why: `${sent} sent today, ${open.length} to go` };
 }
 
+/** Held only because the server's daily Claude limit was used up: not the job's fault, it's tried again. */
+export const DAILY_CLAUDE = /^(Claude: )?Daily Claude limit reached/;
+
+/** The limit starts again at midnight UTC; until then a job would only be held over it. */
+export const claudeSpentToday = (tried: readonly Tried[], now: Date): boolean =>
+  tried.some((t) => DAILY_CLAUDE.test(t.reason) && localDay(new Date(t.at), "UTC") === localDay(now, "UTC"));
+
 /** The day in a few lines, for the phone. */
 export function summary(tried: readonly Tried[], now: Date, timeZone: string, left: number): string {
   const day = localDay(now, timeZone);

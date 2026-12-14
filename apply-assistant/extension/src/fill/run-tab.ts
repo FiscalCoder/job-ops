@@ -127,6 +127,8 @@ export async function keepDrawn(page: Page): Promise<void> {
 export async function attachTab(
   tabId: number,
   attach: (page: Page) => Promise<FormDriver | null>,
+  /** Unattended: what's set on the page before it's read. */
+  prepare?: (page: Page) => void,
 ): Promise<Attached> {
   const browser = await connect({
     transport: await ExtensionTransport.connectTab(tabId),
@@ -134,6 +136,7 @@ export async function attachTab(
   });
   try {
     const [page] = await browser.pages();
+    if (page) prepare?.(page);
     if (page) await keepDrawn(page);
     return { browser, page, driver: page ? await attach(page) : null };
   } catch (error) {

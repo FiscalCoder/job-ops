@@ -2,7 +2,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
-import { type Applied, applyingNow, type Attempt, localDay, localHour, LIMITS, openJobs, type Outcome, pickJob, type QueuedJob, summary, systemOf, type Tried } from "./pick.ts";
+import { type Applied, applyingNow, type Attempt, claudeSpentToday, DAILY_CLAUDE, localDay, localHour, LIMITS, openJobs, type Outcome, pickJob, type QueuedJob, summary, systemOf, type Tried } from "./pick.ts";
 
 /**
  * One round (auto-apply.sh, every ten minutes): picks one job and applies to it with the extension,
@@ -179,6 +179,10 @@ async function outcomeOf(job: QueuedJob, finished: boolean, offline: boolean): P
     await call(SERVER, `/jobs/${job.jobId}/attempt`, { method: "DELETE" });
     return { outcome: "offline", reason: "The connection went away" };
   }
+  if (attempt?.status === "held" && DAILY_CLAUDE.test(attempt.reason)) {
+    await call(SERVER, `/jobs/${job.jobId}/attempt`, { method: "DELETE" });
+    return { outcome: "offline", reason: attempt.reason };
+  }
   if (attempt) return { outcome: attempt.status === "sending" ? "unconfirmed" : attempt.status, reason: attempt.reason };
   if (offline) return { outcome: "offline", reason: "The connection went away" };
   const gone = !(await call<QueuedJob[]>(SERVER, "/queue")).some((j) => j.jobId === job.jobId);
@@ -196,6 +200,7 @@ async function round(): Promise<void> {
   if (!(await exitIp())) return say("Waiting for the exit; applications stay in the queue");
   const full = await claudeFull();
   if (full) return say(`Waiting: ${full}`);
+  if (claudeSpentToday(history(), now)) return say("Waiting: the day's Claude tokens are used; they start again at midnight UTC");
   const { job, why } = pickJob({ ...(await everything(now)), extra });
   say(why);
   if (!job) return;

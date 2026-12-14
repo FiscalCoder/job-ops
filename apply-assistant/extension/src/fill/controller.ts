@@ -38,6 +38,7 @@ import {
   overstatesDegree,
   SENSITIVE,
 } from "../unattended/gate";
+import { answerDialogs } from "../unattended/dialogs";
 import type { UnattendedHelp } from "../unattended/helper";
 import { type Onward, readOnward } from "../unattended/page-parts";
 import { captchaShowing, unsolvedCaptcha } from "../unattended/wall";
@@ -383,13 +384,16 @@ export class RunController {
     // The run records this tab itself; manual-application recording stays out of it.
     await setSupervised(tabId, true);
     let attached: Attached;
+    const prepare = options.unattended
+      ? (page: Page) => answerDialogs(page, (what) => trace.event("decision", what))
+      : undefined;
     try {
-      attached = await attachTab(tabId, options.attach).catch(
+      attached = await attachTab(tabId, options.attach, prepare).catch(
         async (error: unknown) => {
           // The page moved on while being read (a redirect): read it again once it settles.
           if (!DETACHED.test(errorText(error))) throw error;
           await waitForTabSettled(tabId);
-          return attachTab(tabId, options.attach);
+          return attachTab(tabId, options.attach, prepare);
         },
       );
     } catch (error) {
