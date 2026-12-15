@@ -30,6 +30,9 @@ What it writes down, on the server only (this repository is public), in `/opt/se
    busy, Sonnet leads. It searches the recordings and runs what it likes in the **lab** (`lab.ts`): a
    second container with the code, tests, a browser and the recordings, and no internet, login or way
    to change the code. It can't reach your data or the server. What it found is kept for its next try.
+   The failed page and its applications are files in `/evidence/problem` it searches, not part of every
+   turn; at most 100 turns; a refused fix goes on in the same conversation (`--resume`). What each run
+   used, per model, goes to `history.log` and `DECISIONS.md`.
 4. **Guard** (`guard.ts`) refuses: edited or removed tests, removed send rules or limits, sign-in,
    password, database, deploy and self-heal files, network calls, private texts, large changes, and any
    fix without a new test.

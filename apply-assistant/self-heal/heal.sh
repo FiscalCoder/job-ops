@@ -123,6 +123,9 @@ main() {
   git -C "$DIR/base" log -p -40 --no-merges -- apply-assistant > "$DIR/git-log.txt"
   head -c 1500000 "$DIR/git-log.txt" > "$io/evidence/git-log.txt"; rm "$DIR/git-log.txt"
   chown -R 1000:1000 "$io/evidence" "$io/lab"
+  step --network none -v "$io:/io" -- brief
+  # Claude's conversation, kept between the two tries of one round only.
+  rm -rf "$io/claude"; mkdir -p "$io/claude"; chown 1000:1000 "$io/claude"
   docker rm -f heal-lab >/dev/null 2>&1 || true
   trap 'docker rm -f heal-lab >/dev/null 2>&1; rm -rf "$DIR/io/evidence"' EXIT
   step -d --name heal-lab --init --network heal-sealed --shm-size 1g -v "$DIR/work:/work:ro" -v "$io/evidence:/evidence:ro" -v "$io/lab:/lab" -- lab >/dev/null
@@ -130,7 +133,7 @@ main() {
   local ok=""
   for round in 1 2; do
     # The only step with the login and the internet; what it runs goes to the lab.
-    CLAUDE_CODE_OAUTH_TOKEN="$token" step -e CLAUDE_CODE_OAUTH_TOKEN -e HOME=/tmp -v "$io/out:/io/out" -v "$DIR/work:/work" -v "$io/evidence:/evidence:ro" -v "$io/lab:/lab" -- agent \
+    CLAUDE_CODE_OAUTH_TOKEN="$token" step -e CLAUDE_CODE_OAUTH_TOKEN -e HOME=/tmp -v "$io/claude:/tmp/.claude" -v "$io/out:/io/out" -v "$DIR/work:/work" -v "$io/evidence:/evidence:ro" -v "$io/lab:/lab" -- agent \
       || { say "Claude couldn't be reached; next round"; ended "Claude couldn't be reached; the issue stays open"; exit 0; }
     step --network none -v "$io:/io" -v "$DIR/plain:/base:ro" -v "$DIR/work:/work:ro" -- guard || { grep -q '^Nothing was changed' "$io/out/failures.txt" && break; continue; }
     cp "$io/out/fix.patch" "$DIR/checked.patch"

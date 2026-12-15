@@ -3,7 +3,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSyn
 import path from "node:path";
 import type { HealReport } from "../server/src/tools/heal-report.ts";
 import { parseDiff, PROTECTED_FILES, refusals } from "./guard.ts";
-import { claudeArgs } from "./helpers.ts";
+import { claudeArgs, usageLine } from "./helpers.ts";
 import { labTool, MAX_MINUTES, serveLab } from "./lab.ts";
 import { byCost, decisionEnd, decisionStart, type Issue, issuesPage, mergeIssues, noticedIn, recentRounds, withoutOldest } from "./notebook.ts";
 import { type Follow, FOLLOW_ROUNDS, type HealState, pickProblem, type Room } from "./pick.ts";
@@ -89,19 +89,44 @@ function pick(): number {
   return 0;
 }
 
+/** Where the problem's own page and applications go (heal.sh): read as files, not carried in every turn. */
+const BRIEF = "problem";
+
+/** The failed page and its applications, into /evidence/problem for Claude to search. */
+function brief(): number {
+  const { applications, page } = read<{ applications: unknown; page: string }>(out("problem.json"));
+  const folder = path.join(IO, "evidence", BRIEF);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(path.join(folder, "page.html"), page);
+  writeFileSync(path.join(folder, "applications.json"), JSON.stringify(applications, null, 1));
+  return 0;
+}
+
 function agent(): number {
-  const { problem, applications, page, counts, earlier } = read<Record<string, unknown>>(out("problem.json"));
+  const { problem, counts, earlier } = read<Record<string, unknown>>(out("problem.json"));
   const failures = existsSync(out("failures.txt")) ? readFileSync(out("failures.txt"), "utf8") : "";
-  const prompt = [
+  const refused = failures ? `Your change so far is in the files. It was refused; fix exactly this, or undo it:\n<refused>\n${failures}\n</refused>` : "";
+  // A refused fix goes on in the same conversation: what Claude found is still there.
+  const earlierRun = failures && existsSync(out("session.txt")) ? readFileSync(out("session.txt"), "utf8").trim() : "";
+  if (earlierRun) {
+    const on = runClaude(refused, earlierRun);
+    if (on !== NOT_REACHED) return on;
+    console.log("The earlier conversation couldn't go on: starting again");
+  }
+  return runClaude([
     readFileSync(new URL("./prompt.md", import.meta.url), "utf8"),
     `Files in apply-assistant/ a fix may not change (patterns); put the fix where they're used instead:\n${PROTECTED_FILES}`,
-    `<evidence>\n<problem>${JSON.stringify(problem)}</problem>\n<outcomes>${JSON.stringify(counts)}</outcomes>\n<applications>${JSON.stringify(applications, null, 1)}</applications>\n<page_html>${page}</page_html>\n</evidence>`,
+    `<evidence>\n<problem>${JSON.stringify(problem)}</problem>\n<outcomes>${JSON.stringify(counts)}</outcomes>\n</evidence>`,
+    `This problem's own page as saved when it stopped is /evidence/${BRIEF}/page.html, and its applications (their steps and events) are /evidence/${BRIEF}/applications.json: search them, they're large.`,
     earlier ? `What was found earlier about this problem (check it yourself):\n<earlier>\n${earlier}\n</earlier>` : "",
-    failures ? `Your change so far is in the files. It was refused; fix exactly this, or undo it:\n<refused>\n${failures}\n</refused>` : "",
-  ].join("\n\n");
+    refused,
+  ].join("\n\n"));
+}
+
+function runClaude(prompt: string, resume?: string): number {
   const run = spawnSync(
     "claude",
-    claudeArgs(process.env.HEAL_MODEL),
+    claudeArgs(process.env.HEAL_MODEL, resume),
     // Helpers are waited for: a background one could outlive the answer.
     { cwd: WORK, input: prompt, encoding: "utf8", env: { ...process.env, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1", MCP_TOOL_TIMEOUT: String((MAX_MINUTES + 5) * 60_000) }, timeout: AGENT_MINUTES * 60_000, maxBuffer: 64 * 1024 * 1024 },
   );
@@ -109,9 +134,12 @@ function agent(): number {
     console.log(`Claude stopped: ${(run.stderr || run.stdout || String(run.error)).slice(0, 400)}`);
     return NOT_REACHED;
   }
-  const reply = JSON.parse(run.stdout) as { result?: string; is_error?: boolean; num_turns?: number; modelUsage?: Record<string, unknown> };
+  const reply = JSON.parse(run.stdout) as Parameters<typeof usageLine>[0] & { result?: string; is_error?: boolean; session_id?: string };
   writeFileSync(out("reply.txt"), reply.result ?? "");
-  console.log(`Claude finished in ${reply.num_turns} turns (${Object.keys(reply.modelUsage ?? {}).join(", ")})`);
+  if (reply.session_id) writeFileSync(out("session.txt"), reply.session_id);
+  const used = usageLine(reply);
+  appendFileSync(out("usage.txt"), `${used}\n`);
+  console.log(`Claude finished: ${used}`);
   return reply.is_error ? NOT_REACHED : 0;
 }
 
@@ -239,6 +267,7 @@ function remember(outcome: string | undefined): number {
   };
   writeFileSync(STATE, JSON.stringify(next, null, 1));
   appendFileSync(path.join(IO, "private", "history.log"), `${now} ${outcome} (try ${tries}) ${problem.key}\n`);
+  if (existsSync(out("usage.txt"))) appendFileSync(path.join(IO, "private", "history.log"), readFileSync(out("usage.txt"), "utf8").replace(/^/gm, "  Claude: "));
   return 0;
 }
 
@@ -255,7 +284,8 @@ function days(): number {
 /** The round is over: what was found and decided, what was noticed for later, and how it ended. */
 function ended(outcome = "?"): number {
   const text = (name: string) => (existsSync(out(name)) ? readFileSync(out(name), "utf8") : "");
-  writeDecision(decisionEnd(text("reply.txt"), outcome, text("failures.txt")));
+  const used = text("usage.txt").trim().split("\n").filter(Boolean);
+  writeDecision(decisionEnd(text("reply.txt"), outcome, text("failures.txt")) + used.map((u) => `- Claude used: ${u}\n`).join(""));
   const issues = readOr<Issue[]>(ISSUES, []);
   saveIssues([...issues, ...noticedIn(text("reply.txt"), issues, new Date().toISOString())]);
   return 0;
@@ -310,7 +340,7 @@ function retried(): number {
   return RETRIED.sent;
 }
 
-const steps: Record<string, () => number> = { pick, jobs, follow: followJobs, retried, days, agent, guard, check, note, state: () => remember(process.argv[3]), ended: () => ended(process.argv[3]) };
+const steps: Record<string, () => number> = { pick, brief, jobs, follow: followJobs, retried, days, agent, guard, check, note, state: () => remember(process.argv[3]), ended: () => ended(process.argv[3]) };
 // These two stay up until they're stopped.
 const services: Record<string, () => void> = { lab: () => void serveLab(WORK, TOOLS), "lab-tool": labTool };
 const service = services[process.argv[2] ?? ""];

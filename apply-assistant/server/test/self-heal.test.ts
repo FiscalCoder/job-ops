@@ -5,7 +5,7 @@ import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { parseDiff, refusals } from "../../self-heal/guard.js";
-import { claudeArgs, HELPERS, LAB_TOOL, LEAD_MODEL } from "../../self-heal/helpers.js";
+import { claudeArgs, HELPERS, LAB_TOOL, LEAD_MODEL, MAX_TURNS, usageLine } from "../../self-heal/helpers.js";
 import { DECISION_CHARS, decisionEnd, decisionStart, issuesPage, mergeIssues, noticedIn, withoutOldest } from "../../self-heal/notebook.js";
 import { pickProblem, type Room } from "../../self-heal/pick.js";
 import { answer, runInLab, shortened } from "../../self-heal/lab.js";
@@ -28,6 +28,28 @@ describe("who works on a self-heal fix", () => {
     expect([...new Set(tools)].sort()).toEqual(["Agent", "Edit", "Glob", "Grep", "Read", "Write"]);
     expect(HELPERS.finder.tools).not.toContain("Edit");
     expect(Object.values(HELPERS).map((h) => h.model as string)).not.toContain(LEAD_MODEL);
+  });
+
+  it("stops a round going in circles, and a refused fix goes on in the same conversation", () => {
+    const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
+    expect(after(claudeArgs(), "--max-turns")).toBe(String(MAX_TURNS));
+    expect(claudeArgs()).not.toContain("--resume");
+    const on = claudeArgs(LEAD_MODEL, "0b6f1c2e-session");
+    expect(after(on, "--resume")).toBe("0b6f1c2e-session");
+    expect(after(on, "--model")).toBe(LEAD_MODEL);
+  });
+
+  it("says what each round used, per model", () => {
+    const line = usageLine({
+      num_turns: 31,
+      total_cost_usd: 3.456,
+      modelUsage: {
+        "claude-opus-5-5": { inputTokens: 20_000, cacheReadInputTokens: 1_800_000, cacheCreationInputTokens: 180_000, outputTokens: 42_000 },
+        "claude-haiku-5-5": { inputTokens: 9_000, outputTokens: 1_000 },
+      },
+    });
+    expect(line).toBe("31 turns; claude-opus-5-5 2.0M read (1.8M of it cached), 42k written; claude-haiku-5-5 9k read (0k of it cached), 1k written; $3.46 at API prices");
+    expect(usageLine({})).toBe("? turns; no use reported; $0.00 at API prices");
   });
 });
 

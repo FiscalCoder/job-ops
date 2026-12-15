@@ -24,10 +24,14 @@ export const HELPERS = {
 export const LAB_TOOL = "mcp__lab__run";
 const LAB = { mcpServers: { lab: { command: "node", args: ["--no-warnings", "/heal/self-heal/heal.ts", "lab-tool"] } } };
 
+/** The longest round so far took 49 turns: past this a round is going in circles. */
+export const MAX_TURNS = 100;
+
 /** What Claude is started with: file tools, the lab and these two helpers; nothing that connects. */
-export function claudeArgs(lead = LEAD_MODEL): string[] {
+export function claudeArgs(lead = LEAD_MODEL, resume?: string): string[] {
   return [
-    "-p", "--output-format", "json", "--max-turns", "250",
+    ...(resume ? ["--resume", resume] : []),
+    "-p", "--output-format", "json", "--max-turns", String(MAX_TURNS),
     "--model", lead, "--effort", "high", "--fallback-model", FALLBACK_MODEL,
     "--agents", JSON.stringify(HELPERS),
     "--permission-mode", "default", "--setting-sources", "", "--strict-mcp-config",
@@ -38,4 +42,22 @@ export function claudeArgs(lead = LEAD_MODEL): string[] {
     // Claude Code's own helpers would run on the lead's model.
     "--disallowedTools", "Agent(general-purpose)", "Agent(Explore)", "Agent(Plan)", "Agent(claude)",
   ];
+}
+
+interface ModelUse {
+  readonly inputTokens?: number;
+  readonly outputTokens?: number;
+  readonly cacheReadInputTokens?: number;
+  readonly cacheCreationInputTokens?: number;
+  readonly costUSD?: number;
+}
+const k = (n = 0) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1e3)}k`);
+
+/** One line of what a Claude run used, per model (its cost at API prices, to compare rounds). */
+export function usageLine(reply: { num_turns?: number; total_cost_usd?: number; modelUsage?: Record<string, ModelUse> }): string {
+  const models = Object.entries(reply.modelUsage ?? {}).map(([model, u]) => {
+    const read = (u.inputTokens ?? 0) + (u.cacheReadInputTokens ?? 0) + (u.cacheCreationInputTokens ?? 0);
+    return `${model} ${k(read)} read (${k(u.cacheReadInputTokens)} of it cached), ${k(u.outputTokens)} written`;
+  });
+  return `${reply.num_turns ?? "?"} turns; ${models.join("; ") || "no use reported"}; $${(reply.total_cost_usd ?? 0).toFixed(2)} at API prices`;
 }
