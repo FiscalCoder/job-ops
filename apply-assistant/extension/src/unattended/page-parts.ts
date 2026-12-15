@@ -16,6 +16,8 @@ export interface Wall {
   readonly signingIn: boolean;
   readonly toSignin: boolean;
   readonly toSignup: boolean;
+  /** A sign-in's "Forgot your password?". */
+  readonly toReset: boolean;
   readonly submit: boolean;
   /** One box per digit. */
   readonly codeBoxes: number;
@@ -24,7 +26,7 @@ export interface Wall {
   readonly fingerprint: string;
 }
 
-/** Marks: data-ac-wall = email | password | terms | code | submit | to-signin | to-signup. `method`: only ways to sign in, its email one marked submit. */
+/** Marks: data-ac-wall = email | password | terms | code | submit | to-signin | to-signup | to-reset. `method`: only ways to sign in, its email one marked submit. */
 export function readWall(): Wall {
   const MARK = "data-ac-wall";
   const squash = (t: string | null | undefined) =>
@@ -113,7 +115,8 @@ export function readWall(): Wall {
   const SIGN_UP =
     /^(create (an |my |your |new )*(candidate )?(account|profile)|sign ?up( now)?|register( now)?|new user\??)$/i;
   const ONWARD =
-    /^(next|continue|verify( code| email)?|confirm|submit( code| application)?|proceed)$/i;
+    /^(next|continue|verify( code| email)?|confirm|submit( code| application)?|proceed|(re)?set (my |your |a )?(new )?password|(change|update|save) (my |your )?(new )?password|send( (a |the )?(reset )?(link|e-?mail))?)$/i;
+  const FORGOT = /^(forgot|reset) (your |my )?password\??$|^forgotten (your )?password\??$/i;
   const signIn = find(SIGN_IN);
   const signUp = find(SIGN_UP);
   const onward = find(ONWARD);
@@ -140,6 +143,7 @@ export function readWall(): Wall {
     kind = "signin";
     submit = mark(signIn ?? onward, "submit");
     if (signUp) mark(signUp, "to-signup");
+    mark(find(FORGOT), "to-reset");
   } else if (
     email &&
     typed.length === 1 &&
@@ -206,12 +210,13 @@ export function readWall(): Wall {
       !/e-?mail/i.test(text),
     captcha,
     verify:
-      /(verify|confirm|activate) your (new |candidate )?(e-?mail|account)|e-?mail (has been|was) sent to|check your (e-?mail|inbox)|(sent|emailed) (you )?(an? )?(e-?mail|(verification|confirmation|activation) (link|e-?mail))/i.test(text),
+      /(verify|confirm|activate) your (new |candidate )?(e-?mail|account)|e-?mail (has been|was) sent to|check your (e-?mail|inbox)|(sent|emailed) (you )?(an? )?(e-?mail|(verification|confirmation|activation|(password )?reset) (link|e-?mail))/i.test(text),
     signingIn: /sign ?in|account/i.test(
       document.querySelector("[data-automation-id='progressBarActiveStep']")?.textContent ?? "",
     ),
     toSignin: kind === "signup" && signIn !== undefined,
     toSignup: kind === "signin" && signUp !== undefined,
+    toReset: kind === "signin" && document.querySelector(`[${MARK}='to-reset']`) !== null,
     submit,
     codeBoxes: codes.length,
     message,

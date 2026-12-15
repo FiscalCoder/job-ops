@@ -83,6 +83,9 @@ export function createSiteAccountsRepo(db: DatabaseSync, key: Buffer) {
   const readyStmt = db.prepare(
     "update site_accounts set ready = 1, updated_at = datetime('now') where user_id = ? and host = ?",
   );
+  const renewStmt = db.prepare(
+    "update site_accounts set sealed = ?, ready = 0, updated_at = datetime('now') where user_id = ? and host = ?",
+  );
   const listStmt = db.prepare(
     "select host, email, ready, created_at as createdAt from site_accounts where user_id = ? order by host",
   );
@@ -106,6 +109,11 @@ export function createSiteAccountsRepo(db: DatabaseSync, key: Buffer) {
       const account = get(host);
       if (!account) throw new Error(`Couldn't save the account for ${host}`);
       return account;
+    },
+    /** A new password, set through the site's "Forgot your password?": the old one didn't work. */
+    renew(host: string): SiteAccount | null {
+      renewStmt.run(seal(newPassword(), key, context(host)), currentUser(), host);
+      return get(host);
     },
     markReady(host: string): boolean {
       return Number(readyStmt.run(currentUser(), host).changes) > 0;

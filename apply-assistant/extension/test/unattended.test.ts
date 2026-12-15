@@ -94,6 +94,15 @@ describe("readWall", () => {
     expect(document.querySelector("[data-ac-wall='submit']")?.textContent).toBe("Sign In");
   });
 
+  it("a sign-in's \"Forgot your password?\", the page asking where to send the link, and the one setting the new password", () => {
+    expect(read(`<input type="email"><input type="password"><button>Sign In</button><a href="/forgot">Forgot your password?</a>`)).toMatchObject({ kind: "signin", toReset: true });
+    expect(document.querySelector("[data-ac-wall='to-reset']")?.textContent).toBe("Forgot your password?");
+    expect(read(`<input type="email"><input type="password"><button>Sign In</button>`).toReset).toBe(false);
+    expect(read(`<h1>Forgot password</h1><label>Email <input type="email"></label><button>Reset Password</button>`)).toMatchObject({ kind: "email", submit: true });
+    expect(read(`<p>We sent you a password reset link.</p>`)).toMatchObject({ kind: null, verify: true });
+    expect(read(`<label>New password <input type="password"></label><label>Confirm new password <input type="password"></label><button>Set new password</button>`)).toMatchObject({ kind: "signup", submit: true });
+  });
+
   it("agrees to terms only", () => {
     read(`<input type="email"><input type="password"><input type="password"><button>Sign up</button>
       <label><input type="checkbox" id="t">I agree to the terms</label><label><input type="checkbox" id="m">I agree to marketing emails</label>`);

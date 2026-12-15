@@ -534,6 +534,14 @@ export class ApplyClient implements TraceApi {
     return this.request(`/jobs/${encodeURIComponent(jobId)}/account`, { host });
   }
 
+  /** A new password for the site, after its "Forgot your password?". */
+  siteAccountRenew(
+    jobId: string,
+    host: string,
+  ): Promise<{ host: string; email: string; password: string; ready: boolean }> {
+    return this.request(`/jobs/${encodeURIComponent(jobId)}/account/renew`, { host });
+  }
+
   siteAccountReady(jobId: string, host: string): Promise<unknown> {
     return this.request(`/jobs/${encodeURIComponent(jobId)}/account/ready`, {
       host,

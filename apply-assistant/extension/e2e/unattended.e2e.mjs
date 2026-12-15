@@ -13,9 +13,10 @@ import { chromium } from "playwright";
 const extensionDir = fileURLToPath(new URL("../.output/chrome-mv3", import.meta.url));
 const SERVER_HOST = "apply.hueint.com";
 const PASSWORD = "Xk7!mPq2@vRt9$Lw";
+const RENEWED = "Qn4#tWz8!hJm2$Rp";
 const at = (id, p = "/job") => `https://careers.${id}.example:8443${p}`;
 
-const IDS = ["code", "signup", "silent", "captcha", "salary", "unsure", "exists", "refused", "closed", "dead", "workday", "slow", "school", "late", "hung", "sentbefore", "twice", "upload", "notasked"].filter((id) => !process.env.ONLY || process.env.ONLY.split(",").includes(id));
+const IDS = ["code", "signup", "silent", "captcha", "salary", "unsure", "exists", "refused", "closed", "dead", "workday", "slow", "school", "late", "hung", "sentbefore", "twice", "upload", "notasked", "reset", "gate"].filter((id) => !process.env.ONLY || process.env.ONLY.split(",").includes(id));
 const JOBS = IDS.map((jobId, i) => ({
   jobId,
   score: 99 - i,
@@ -129,6 +130,44 @@ const SITES = {
   ),
   [at("salary")]: form(`<p><label for="pay">Expected salary</label><input id="pay" name="pay" required></p>`, THANKS),
   [at("unsure")]: form(`<p><label for="team">Team size led</label><input id="team" name="team"></p>`, THANKS),
+  // An account of yours from before: the saved password is refused until a new one is set by its emailed link.
+  [at("reset")]: jobPage("/signin"),
+  [at("reset", "/signin")]: page(
+    `<h1>Sign in to apply</h1><div id="say" role="alert"></div><form id="f">
+     <label>Email Address <input type="email" name="email"></label>
+     <label>Password <input type="password" name="p1"></label>
+     <button type="submit">Sign In</button></form><a href="/forgot">Forgot your password?</a>`,
+    `document.getElementById("f").addEventListener("submit", async (e) => {
+       e.preventDefault();
+       const d = Object.fromEntries(new FormData(e.target));
+       await fetch("/hit?what=signin&data=" + encodeURIComponent(JSON.stringify(d)));
+       if (d.p1 && d.p1 === localStorage.pw) location.href = "/form";
+       else document.getElementById("say").textContent = "Wrong email or password";
+     });`,
+  ),
+  [at("reset", "/forgot")]: page(
+    `<h1>Forgot password</h1><form id="f"><label>Email <input type="email" name="email"></label><button type="submit">Reset Password</button></form>`,
+    `document.getElementById("f").addEventListener("submit", (e) => {
+       e.preventDefault();
+       fetch("/hit?what=forgot&data=" + encodeURIComponent(JSON.stringify(Object.fromEntries(new FormData(e.target)))));
+       document.body.innerHTML = "<p>We sent you a password reset link.</p>";
+     });`,
+  ),
+  [at("reset", "/newpass?t=1")]: page(
+    `<form id="f"><label>New password <input type="password" name="p1"></label><label>Confirm new password <input type="password" name="p2"></label><button type="submit">Set new password</button></form>`,
+    `document.getElementById("f").addEventListener("submit", (e) => {
+       e.preventDefault();
+       const d = Object.fromEntries(new FormData(e.target));
+       if (d.p1 === d.p2) localStorage.pw = d.p1;
+       fetch("/hit?what=newpass&data=" + encodeURIComponent(JSON.stringify(d)));
+       document.body.innerHTML = "<p>Your password has been changed.</p>";
+     });`,
+  ),
+  [at("reset", "/form")]: form("", THANKS),
+  // No Apply button: only "Sign in" in the header, which Claude names, and the sign-in behind it.
+  [at("gate")]: page(`<header><a href="/signin">Sign in</a></header><h1>Engineer</h1><p>Sign in or create an account to apply for this job.</p>`),
+  [at("gate", "/signin")]: SIGNIN,
+  [at("gate", "/form")]: form("", THANKS),
   [at("exists")]: jobPage("/signup"),
   [at("exists", "/signup")]: SIGNUP,
   [at("exists", "/signin")]: SIGNIN,
@@ -279,14 +318,16 @@ function stubServer(route, url) {
     }
     const host = body().host;
     if (what === "account") {
-      if (!accounts.has(host)) accounts.set(host, { host, email: "testy@example.com", password: PASSWORD, ready: false });
+      if (!accounts.has(host)) accounts.set(host, { host, email: "testy@example.com", password: PASSWORD, ready: host.includes("reset") || host.includes("gate") });
       return ok(route, accounts.get(host));
     }
+    if (what === "account/renew") return accounts.set(host, { ...accounts.get(host), password: RENEWED, ready: false }), ok(route, accounts.get(host));
     if (what === "account/ready") return readyAfter.push([id, at_(id).some((h) => h.what === "verified")]), accounts.set(host, { ...accounts.get(host), ready: true }), ok(route, {});
     if (what === "verification")
       return ok(route, {
         code: host.includes("code") || at_("workday").some((h) => h.what === "verified") ? "481920" : null,
-        link: host.includes("workday") ? `${WD}/activate?t=1` : host.includes("signup") ? at("signup", "/verify?t=1") : null,
+        // Only once it was asked for: an older email is never the one.
+        link: host.includes("reset") ? (at_("reset").some((h) => h.what === "forgot") ? at("reset", "/newpass?t=1") : null) : host.includes("workday") ? `${WD}/activate?t=1` : host.includes("signup") ? at("signup", "/verify?t=1") : null,
       });
   }
   if (/\/repair$/.test(url.pathname)) {
@@ -295,6 +336,8 @@ function stubServer(route, url) {
     return ok(route, { fixes: code ? [{ ref: code.ref, value: "0091" }] : [], why: "stub: four digits" });
   }
   if (/\/operate$/.test(url.pathname)) return takeovers.push(url.pathname), route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ ok: false, error: { code: "NO_KEY", message: "no key" } }) });
+  if (/^\/plans\/gate\/navigate$/.test(url.pathname))
+    return ok(route, { action: "login", ref: /^(\S+) \| \w+ \| Sign in\b/m.exec(body().outline)?.[1] ?? "", why: "stub: sign in first", cost: 0, spent: 0 });
   if (/^\/plans\/\w+\/navigate$/.test(url.pathname)) return ok(route, { action: url.pathname.includes("/upload/") ? "form" : "stuck", ref: "", why: "stub", cost: 0, spent: 0 });
   if (/^\/plans\/\w+\/page$/.test(url.pathname) && url.pathname.includes("/twice/") && body().screenshot && !route.waited) {
     route.waited = true;
@@ -388,17 +431,20 @@ try {
   check("no saved salary: held, nothing sent, Claude not asked", submits("salary") === 0 && status("salary") === "held" && /salary/i.test(why("salary")) && !takeovers.some((t) => t.includes("salary")), about("salary") + takeovers);
   check("an unverified claim in a draft: held, nothing sent", submits("unsure") === 0 && status("unsure") === "held", about("unsure"));
   check("an account you already have: one sign-in tried, then held", status("exists") === "held" && at_("exists").filter((h) => h.what === "signin").length === 1, about("exists"));
+  const newpass = at_("reset").find((h) => h.what === "newpass")?.data;
+  check("an account of yours from before: \"Forgot your password?\", the emailed link, a new password kept, signed in, sent", at_("reset").find((h) => h.what === "forgot")?.data?.email === "testy@example.com" && newpass?.p1 === RENEWED && newpass.p2 === RENEWED && at_("reset").filter((h) => h.what === "signin").map((h) => h.data?.p1).join() === [PASSWORD, RENEWED].join() && status("reset") === "submitted" && accounts.get("careers.reset.example")?.ready === true, about("reset"));
+  check("a page that only says to sign in: Claude's \"Sign in\" opened, signed in, sent", at_("gate").some((h) => h.what === "signin") && status("gate") === "submitted", about("gate"));
   check("a refused Submit isn't clicked again", submits("refused") === 1 && status("refused") === "unconfirmed", about("refused"));
   check("only the posting that says it's closed is expired; a dead link is held", JSON.stringify(expired) === '["closed"]' && status("dead") === "held", JSON.stringify(expired) + about("dead"));
   check("a job it may have sent before is never opened again", !opened.has("careers.sentbefore.example"));
   check("a job not on the list is never opened", !opened.has("careers.notasked.example"));
-  check("\"sending\" is saved before every Submit", history.filter((h) => h.status === "sending").every((h) => h.submits === 0) && history.filter((h) => h.status === "sending").length === 11, JSON.stringify(history));
-  check("marked applied only when confirmed", ended.filter((o) => o === "submitted").length === 8, JSON.stringify(ended));
+  check("\"sending\" is saved before every Submit", history.filter((h) => h.status === "sending").every((h) => h.submits === 0) && history.filter((h) => h.status === "sending").length === 13, JSON.stringify(history));
+  check("marked applied only when confirmed", ended.filter((o) => o === "submitted").length === 10, JSON.stringify(ended));
   const wd = at_("workday");
   const wdMade = wd.find((h) => h.what === "signup")?.data;
   check("Workday: Apply Manually, sign in with email, makes the account with your email and the site's password", wdMade?.email === "testy@example.com" && wdMade.p1 === PASSWORD && wdMade.p2 === PASSWORD, about("workday"));
   check("Workday: opens the emailed link, enters the emailed code", wd.some((h) => h.what === "verified") && wd.some((h) => h.what === "code-481920"), about("workday"));
-  check("Workday: the account counts as working only once confirmed", readyAfter.filter(([id]) => id === "workday").every(([, ok]) => ok) && readyAfter.length === 2, JSON.stringify(readyAfter));
+  check("Workday: the account counts as working only once confirmed", readyAfter.filter(([id]) => id === "workday").every(([, ok]) => ok) && readyAfter.filter(([id]) => id === "signup" || id === "workday").length === 2, JSON.stringify(readyAfter));
   check("Workday: fills My Information, goes on and submits once", wd.find((h) => h.what === "next")?.data?.name === "Testy" && submits("workday") === 1 && status("workday") === "submitted", about("workday"));
   check("a page Chrome never calls loaded is still filled and sent", submits("slow") === 1 && status("slow") === "submitted", about("slow"));
   check("a school the list doesn't have: Other; Enter never sends the form; an optional list it can't fill is left empty", submits("school") === 1 && at_("school")[0]?.data?.school === "Other" && status("school") === "submitted", about("school"));

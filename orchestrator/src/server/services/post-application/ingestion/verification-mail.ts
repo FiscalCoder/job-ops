@@ -107,12 +107,12 @@ const registrable = (host: string): string => {
 };
 const WORKDAY = /^myworkday(jobs|site)?\.com$/;
 
-/** The "confirm your account" link, only when it leads back to the site itself. */
+/** The "confirm your account" or "set a new password" link, only when it leads back to the site itself. */
 export function confirmLinkIn(
   email: VerificationEmail,
   site: VerificationSite,
 ): string | null {
-  if (!/verif|confirm|activat/i.test(`${email.subject} ${email.text}`))
+  if (!/verif|confirm|activat|reset|password/i.test(`${email.subject} ${email.text}`))
     return null;
   const home = registrable(site.host);
   for (const link of email.links) {
@@ -128,7 +128,7 @@ export function confirmLinkIn(
     if (
       url.protocol === "https:" &&
       same &&
-      /verif|confirm|activat/i.test(`${url.pathname}${url.search}`)
+      /verif|confirm|activat|reset|password|passwd/i.test(`${url.pathname}${url.search}`)
     )
       return link;
   }

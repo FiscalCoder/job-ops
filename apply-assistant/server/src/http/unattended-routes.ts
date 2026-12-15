@@ -66,6 +66,19 @@ export function createUnattendedRoutes(deps: {
     return sendOk(res, { host: body.data.host, ready: true });
   });
 
+  router.post("/jobs/:jobId/account/renew", (req: AuthedRequest, res: Response) => {
+    const body = accountBody.safeParse(req.body);
+    const account = body.success ? accounts.renew(body.data.host) : null;
+    if (!account) return sendError(res, 404, "NOT_FOUND", "No account for this site");
+    trace({
+      jobId: String(req.params.jobId),
+      kind: "account",
+      message: `A new password for ${account.host}, set through its "Forgot your password?"`,
+      data: { host: account.host },
+    });
+    return sendOk(res, account);
+  });
+
   router.post("/jobs/:jobId/verification", async (req: AuthedRequest, res: Response) => {
     const body = codeBody.safeParse(req.body);
     if (!body.success) return bad(res, "Which site, and since when?");

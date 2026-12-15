@@ -92,6 +92,24 @@ describe("pickVerification", () => {
       ),
     ).toBeNull();
   });
+
+  it("takes a link to set a new password, only back to the site", () => {
+    const reset =
+      "https://itron.wd5.myworkdayjobs.com/en-US/Careers/passwordreset?token=abc";
+    const text = "Click the link below to reset your password.";
+    expect(
+      pickVerification(
+        [email({ text, links: ["https://evil.example/reset", reset] })],
+        itron,
+      )?.link,
+    ).toBe(reset);
+    expect(
+      pickVerification(
+        [email({ text, links: ["https://evil.example/reset"] })],
+        itron,
+      ),
+    ).toBeNull();
+  });
 });
 
 it("a .co.in site's link isn't any other .co.in site's", () => {

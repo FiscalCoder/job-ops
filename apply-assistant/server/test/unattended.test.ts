@@ -64,6 +64,19 @@ describe("accounts on application sites", () => {
     expect(JSON.stringify((await call("GET", "/site-accounts")).data)).not.toContain(password);
   });
 
+  it("a new password replaces the one the site refused, also sealed, and the account signs in again before it counts", async () => {
+    const { call, db } = await start();
+    expect((await call("POST", "/jobs/j1/account/renew", { host: HOST })).status).toBe(404);
+    const { password: old } = (await call("POST", "/jobs/j1/account", { host: HOST })).data as unknown as { password: string };
+    await call("POST", "/jobs/j1/account/ready", { host: HOST });
+    const renewed = (await call("POST", "/jobs/j1/account/renew", { host: HOST })).data as unknown as { password: string; ready: boolean };
+    expect(renewed).toMatchObject({ host: HOST, ready: false });
+    expect(renewed.password).not.toBe(old);
+    expect((await call("POST", "/jobs/j2/account", { host: HOST })).data).toMatchObject({ password: renewed.password });
+    expect(JSON.stringify(db.prepare("select * from site_accounts").all())).not.toContain(renewed.password);
+    expect(JSON.stringify(db.prepare("select * from trace_events").all())).not.toContain(renewed.password);
+  });
+
   it("refuses job boards, and another user's job", async () => {
     const { call } = await start();
     expect((await call("POST", "/jobs/j1/account", { host: "www.linkedin.com" })).status).toBe(400);

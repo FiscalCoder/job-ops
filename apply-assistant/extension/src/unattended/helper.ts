@@ -42,6 +42,7 @@ export function unattendedHelp(client: ApplyClient, jobId: string): UnattendedHe
       const api: WallApi = {
         account: (host) => client.siteAccount(jobId, host),
         accountReady: (host) => client.siteAccountReady(jobId, host),
+        renew: (host) => client.siteAccountRenew(jobId, host),
         // Gmail failing once is like no email yet: asked again until the wait is over.
         verification: (host, since) =>
           client.verification(jobId, host, since).catch((error: unknown) => {

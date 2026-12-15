@@ -11,8 +11,10 @@ import { readWall, type Wall } from "./page-parts";
 
 /**
  * Past a site's sign-up, sign-in or emailed code on your behalf: your email, a password of the
- * site's own (kept by the server) and the code read from your Gmail. A captcha, a code sent to
- * your phone, or an account you already have there holds the application instead.
+ * site's own (kept by the server) and the code read from your Gmail. An account you already have
+ * there gets a new password through the site's "Forgot your password?". A captcha or a code sent
+ * to your phone holds the application instead. Only email that came after the site was asked
+ * to send it is ever used.
  */
 
 export interface SiteAccount {
@@ -26,6 +28,8 @@ export interface SiteAccount {
 export interface WallApi {
   readonly account: (host: string) => Promise<SiteAccount>;
   readonly accountReady: (host: string) => Promise<unknown>;
+  /** A new password for the site, kept instead of the one it refused. */
+  readonly renew: (host: string) => Promise<SiteAccount>;
   /** The code or link the site emailed since then; both null when none came yet. */
   readonly verification: (
     host: string,
@@ -160,11 +164,14 @@ async function waitForMail(
   stopped: () => boolean,
   /** Typed in before: the mailbox still has it, the site wants another. */
   used = "",
+  /** Whether the page still wants one: a code page that lingers after taking the code goes away (Oracle). */
+  asking?: () => Promise<boolean>,
 ) {
   const deadline = Date.now() + timing.mailWaitMs;
   while (!stopped()) {
     const found = await api.verification(host, since);
     if ((found.code && found.code !== used) || found.link) return found;
+    if (used && asking && !(await asking())) return "gone" as const;
     if (Date.now() > deadline) return null;
     await sleep(timing.mailPollMs);
   }
@@ -192,6 +199,10 @@ export async function passWall(
   /** When an account was made here just now: its confirmation email comes after that. */
   let madeAt = "";
   let usedCode = "";
+  /** "Forgot your password?" was clicked: the page to come back to, and when the link was asked for. */
+  let reset: { readonly back: string; readonly askedAt: string } | null = null;
+  /** The emailed link to set a new password is open. */
+  let renewing = false;
   const tried = new Map<string, number>();
   /** Times this kind of page was answered already: the same page again means it was refused. */
   const again = (kind: string) => {
@@ -200,11 +211,35 @@ export async function passWall(
     return times;
   };
   let found = await findWall(page);
+  const canReset = (wall: Wall) => wall.toReset && !tried.has("reset");
+  /** The saved password was refused, or there was none: the site's own way to set a new one. */
+  const startReset = async (frame: Frame, wall: Wall): Promise<null> => {
+    again("reset");
+    for (const step of ["email", "link", "signin"]) tried.delete(step);
+    api.note(`${hostOf(frame)} didn't take the password: asking it for a new one`);
+    reset = { back: page.url(), askedAt: "" };
+    await (await marked(frame, "to-reset"))[0]?.click();
+    touched = true;
+    found = await settled(page, wall.fingerprint, timing.settleMs);
+    return null;
+  };
   /** Answers the page that shows now; null to look again. */
   const answer = async (): Promise<WallResult | null> => {
     if (options.stopped()) return held("Stopped");
     if (!found) return touched ? { kind: "passed" } : { kind: "none" };
     const { frame, wall } = found;
+    if (reset?.askedAt && !renewing) {
+      const host = hostOf(frame);
+      if (wall.captcha) return held("The site shows a captcha");
+      api.note(`${host} is emailing a link to set a new password`);
+      const mail = await waitForMail(api, host, reset.askedAt, timing, options.stopped);
+      if (mail === "gone" || !mail?.link) return held(`The email to set a new password on ${host} didn't arrive`);
+      account = await api.renew(host);
+      renewing = true;
+      await page.goto(mail.link, { waitUntil: "domcontentloaded" }).catch(() => null);
+      found = await settled(page, "", timing.settleMs);
+      return null;
+    }
     const relevant = options.codeOnly ? wall.kind === "code" : wall.kind !== null;
     if (!relevant && !(touched && wall.verify)) {
       if (account && !account.ready) await api.accountReady(account.host);
@@ -217,7 +252,11 @@ export async function passWall(
     if (wall.kind === "code") {
       if (again("code") > 2) return held(`The site didn't accept the emailed code (${wall.message || "no reason given"})`);
       api.note(`${host} asks for the code it emailed`);
-      const mail = await waitForMail(api, host, since, timing, options.stopped, usedCode);
+      const mail = await waitForMail(api, host, since, timing, options.stopped, usedCode, async () => (await findWall(page))?.wall.kind === "code");
+      if (mail === "gone") {
+        found = await findWall(page);
+        return null;
+      }
       if (!mail?.code || mail.code === usedCode)
         return held("The code the site emailed didn't arrive");
       usedCode = mail.code;
@@ -260,7 +299,12 @@ export async function passWall(
       again("link");
       api.note(`${host} wants the new account confirmed by email`);
       const mail = await waitForMail(api, host, madeAt || since, timing, options.stopped);
-      if (!mail?.link) return held("The email to confirm the new account didn't arrive");
+      if (mail === "gone" || !mail?.link) {
+        // Setting a new password confirms the address too, by its own new email.
+        found = await findWall(page);
+        if (found && canReset(found.wall)) return startReset(found.frame, found.wall);
+        return held("The email to confirm the new account didn't arrive");
+      }
       await api.openLink(mail.link);
       signIn = true;
       tried.delete("signin");
@@ -271,7 +315,7 @@ export async function passWall(
     if (wall.kind === null) return held("The site wants the new account confirmed first");
 
     account ??= await api.account(host);
-    const creating = !account.ready && !signIn;
+    const creating = (!account.ready && !signIn) || renewing;
     if (wall.kind === "signup" && !creating) {
       if (!wall.toSignin || again("to-signin") > 2) return held(`Couldn't find the sign-in on ${host}`);
       await (await marked(frame, "to-signin"))[0]?.click();
@@ -287,6 +331,9 @@ export async function passWall(
       found = await settled(page, wall.fingerprint, timing.settleMs);
       return null;
     }
+    // Signed in and refused: the saved password isn't the site's (yours from before, or one it lost).
+    if (wall.kind === "signin" && !creating && wall.message && tried.has("signin") && canReset(wall))
+      return startReset(frame, wall);
     if (again(wall.kind) > (wall.kind === "email" ? 1 : 2))
       return held(`${host} didn't accept the ${wall.kind === "signup" ? "new account" : "sign-in"}${wall.message ? `: ${wall.message}` : ""}`);
 
@@ -303,18 +350,30 @@ export async function passWall(
     const [go] = await marked(frame, "submit");
     if (!go) return held(`No button to go on with on ${host}`);
     since = new Date().toISOString();
+    if (reset && !reset.askedAt && wall.kind === "email") reset = { ...reset, askedAt: since };
     await go.click();
     touched = true;
     api.note(
-      wall.kind === "signup" ? `Made an account on ${host}` : `Signed in on ${host}`,
+      renewing ? `Set a new password on ${host}` : wall.kind === "signup" ? `Made an account on ${host}` : `Signed in on ${host}`,
     );
     found = await settled(page, wall.fingerprint, timing.settleMs);
+    if (renewing && reset) {
+      // Back to the sign-in it came from, to sign in with the new password. Done: never asked for twice.
+      const { back } = reset;
+      renewing = false;
+      reset = null;
+      signIn = true;
+      tried.delete("signin");
+      await page.goto(back, { waitUntil: "domcontentloaded" }).catch(() => null);
+      found = await settled(page, "", timing.settleMs);
+      return null;
+    }
     if (found?.wall.kind === "signup" && EXISTS.test(found.wall.message)) {
       // Made by an earlier try that stopped before saying so, or yours from before: one sign-in tells.
       signIn = true;
       tried.delete("signup");
     } else if (wall.kind === "signup" && found?.wall.kind !== "signup") madeAt = since;
-    if (!madeAt && found?.wall.kind === "signin" && signIn && !account.ready && found.wall.message && tried.get("signin"))
+    if (!madeAt && found?.wall.kind === "signin" && signIn && !account.ready && found.wall.message && tried.get("signin") && !canReset(found.wall))
       return held(`You already have an account on ${host}, with your own password`);
     if (wall.kind === "signup" && found?.wall.kind === "signin") signIn = true;
     return null;

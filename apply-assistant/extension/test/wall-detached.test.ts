@@ -43,6 +43,18 @@ describe("a sign-in page that is replaced while it's being answered", () => {
     expect([result.kind, asked]).toEqual(["passed", 1]);
   });
 
+  it("a code's page that stays a while after taking the code: goes on once it's gone, no other code waited for", async () => {
+    const CODE = { ...SIGNIN, kind: "code", message: "", fingerprint: "code" };
+    let looks = 0;
+    const box = { click: async () => {}, evaluate: async () => false };
+    // Oracle: the code's window still shows over the form after the code was taken, then goes.
+    const main = { url: () => "https://acme.example/code", childFrames: () => [], $$: async () => [box], evaluate: async () => (looks++ < 30 ? CODE : JOB) };
+    const keyboard = { down: async () => {}, up: async () => {}, press: async () => {}, type: async () => {} };
+    const api = { verification: async () => ({ code: "481920", link: null }), accountReady: async () => {}, note: () => {} } as unknown as WallApi;
+    const result = await passWall({ mainFrame: () => main, keyboard } as never, api, { since: new Date(), stopped: () => false, timing: { settleMs: 40, mailPollMs: 1, mailWaitMs: 5_000 } });
+    expect(result.kind).toBe("passed");
+  });
+
   it("still reports any other error", async () => {
     const main = { url: () => "https://acme.example/login", childFrames: () => [], evaluate: async () => SIGNIN, $$: async () => { throw new Error("boom"); } };
     const api = { account: async () => ({ host: "acme.example", email: "a@example.com", password: "x", ready: true }) } as unknown as WallApi;

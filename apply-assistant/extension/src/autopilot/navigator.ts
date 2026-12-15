@@ -388,10 +388,12 @@ async function walk(
         if (answer.action === "form") return { kind: "form", tabId, url: info.url };
         // Only an email to start with, no password: the form's first page, and its code comes after (Oracle).
         if (answer.action === "login" && !info.login && (await asksEmailOnly(page))) return { kind: "form", tabId, url: info.url };
-        if (answer.action !== "click")
+        // Unattended: the sign-in it opens is got past like any other (passWall, next page).
+        const toSignIn = answer.action === "login" && answer.ref !== "" && deps.passWall !== undefined;
+        if (answer.action !== "click" && !toSignIn)
           return { kind: answer.action, tabId, url: info.url, reason: `Claude: ${answer.why}` };
         ref = answer.ref;
-        by = `Claude (${answer.why})`;
+        by = toSignIn ? `Claude, to sign in (${answer.why})` : `Claude (${answer.why})`;
       }
       const at = locate(frames, ref);
       const target = at ? await at.frame.evaluate(describe, at.mark).catch(() => null) : null;
