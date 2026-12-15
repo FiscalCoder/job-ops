@@ -16,7 +16,7 @@ const PASSWORD = "Xk7!mPq2@vRt9$Lw";
 const RENEWED = "Qn4#tWz8!hJm2$Rp";
 const at = (id, p = "/job") => `https://careers.${id}.example:8443${p}`;
 
-const IDS = ["code", "signup", "silent", "captcha", "salary", "unsure", "exists", "refused", "closed", "dead", "workday", "slow", "school", "late", "hung", "sentbefore", "twice", "upload", "notasked", "reset", "gate", "earlier"].filter((id) => !process.env.ONLY || process.env.ONLY.split(",").includes(id));
+const IDS = ["code", "signup", "silent", "captcha", "salary", "unsure", "exists", "refused", "closed", "dead", "workday", "slow", "school", "late", "hung", "sentbefore", "twice", "upload", "notasked", "reset", "gate", "earlier", "latecode"].filter((id) => !process.env.ONLY || process.env.ONLY.split(",").includes(id));
 const JOBS = IDS.map((jobId, i) => ({
   jobId,
   score: 99 - i,
@@ -169,6 +169,25 @@ const SITES = {
   [at("gate", "/signin")]: SIGNIN,
   [at("gate", "/form")]: form("", THANKS),
   // Its confirmation email came on an earlier try, and no new one comes: that unopened link, once.
+  // Oracle: after Next the page changes at once, and its code's boxes come a moment later.
+  [at("latecode")]: jobPage("/form"),
+  [at("latecode", "/form")]: page(
+    `<h1>Apply</h1><form id="f">${FIELDS}<button type="submit">Next</button></form>`,
+    `document.getElementById("f").addEventListener("submit", (e) => {
+       e.preventDefault();
+       ${hit("next")};
+       document.body.innerHTML = '<h1>Apply</h1><h2>Verify your email</h2><p>testy@example.com</p><div id="box"></div><button id="go">Verify</button>';
+       setTimeout(() => {
+         document.getElementById("box").innerHTML = '<p>We sent a code to your email.</p>' + [1,2,3,4,5,6].map((n) => '<input maxlength="1" aria-label="Enter verification code digit ' + n + ' of six.">').join("");
+       }, 2000);
+       document.getElementById("go").onclick = () => {
+         const code = [...document.querySelectorAll("#box input")].map((i) => i.value).join("");
+         fetch("/hit?what=code-" + code);
+         if (code === "481920") location.href = "/form2";
+       };
+     });`,
+  ),
+  [at("latecode", "/form2")]: form("", THANKS),
   [at("earlier")]: jobPage("/signin"),
   [at("earlier", "/signin")]: SIGNIN,
   [at("earlier", "/signup")]: SIGNUP,
@@ -441,12 +460,13 @@ try {
   check("an account of yours from before: \"Forgot your password?\", the emailed link, a new password kept, signed in, sent", at_("reset").find((h) => h.what === "forgot")?.data?.email === "testy@example.com" && newpass?.p1 === RENEWED && newpass.p2 === RENEWED && at_("reset").filter((h) => h.what === "signin").map((h) => h.data?.p1).join() === [PASSWORD, RENEWED].join() && status("reset") === "submitted" && accounts.get("careers.reset.example")?.ready === true, about("reset"));
   check("a page that only says to sign in: Claude's \"Sign in\" opened, signed in, sent", at_("gate").some((h) => h.what === "signin") && status("gate") === "submitted", about("gate"));
   check("no new confirmation email: the earlier one's unopened link is opened, then signed in and sent", at_("earlier").some((h) => h.what === "verified") && status("earlier") === "submitted", about("earlier"));
+  check("a code whose boxes come a moment after the page changed: entered, not taken for questions, and sent", at_("latecode").some((h) => h.what === "code-481920") && status("latecode") === "submitted", about("latecode"));
   check("a refused Submit isn't clicked again", submits("refused") === 1 && status("refused") === "unconfirmed", about("refused"));
   check("only the posting that says it's closed is expired; a dead link is held", JSON.stringify(expired) === '["closed"]' && status("dead") === "held", JSON.stringify(expired) + about("dead"));
   check("a job it may have sent before is never opened again", !opened.has("careers.sentbefore.example"));
   check("a job not on the list is never opened", !opened.has("careers.notasked.example"));
-  check("\"sending\" is saved before every Submit", history.filter((h) => h.status === "sending").every((h) => h.submits === 0) && history.filter((h) => h.status === "sending").length === 14, JSON.stringify(history));
-  check("marked applied only when confirmed", ended.filter((o) => o === "submitted").length === 11, JSON.stringify(ended));
+  check("\"sending\" is saved before every Submit", history.filter((h) => h.status === "sending").every((h) => h.submits === 0) && history.filter((h) => h.status === "sending").length === 15, JSON.stringify(history));
+  check("marked applied only when confirmed", ended.filter((o) => o === "submitted").length === 12, JSON.stringify(ended));
   const wd = at_("workday");
   const wdMade = wd.find((h) => h.what === "signup")?.data;
   check("Workday: Apply Manually, sign in with email, makes the account with your email and the site's password", wdMade?.email === "testy@example.com" && wdMade.p1 === PASSWORD && wdMade.p2 === PASSWORD, about("workday"));

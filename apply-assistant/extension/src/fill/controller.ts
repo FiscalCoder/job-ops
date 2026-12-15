@@ -1008,6 +1008,17 @@ export class RunController {
       if (kind === "submit" && waited < CONFIRM_FIRST_MS) continue;
       const moved = await this.movedTo();
       if (moved) {
+        // The page changed, and what it asks may still be drawing (Oracle's code boxes come a
+        // moment later): a code or sign-in is passed first, never taken for questions.
+        await sleep(PAGE_SETTLE_MS);
+        if (stopped()) return;
+        const late = await help.pass(this.page, this.trace, { since, stopped, codeOnly: kind === "submit" });
+        if (stopped()) return;
+        if (late.kind === "held") return this.hold(late.reason);
+        if (late.kind === "passed") {
+          clicked = Date.now();
+          continue;
+        }
         this.samePage = 0;
         this.settledSteps.clear();
         return this.nextPage(moved);
