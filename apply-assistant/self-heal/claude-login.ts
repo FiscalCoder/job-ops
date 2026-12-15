@@ -15,7 +15,8 @@ process.stdout.write(
   `HEAL${JSON.stringify({
     token: env.CLAUDE_CODE_OAUTH_TOKEN,
     go: pace.go,
-    reason: pace.reason,
+    // Both limits, so a round that waits says which one stopped it.
+    reason: `${pace.reason}; the 5-hour window is ${usage.fiveHour.usedPercent}% used (the first 3 rounds a day go below 60% and a week below 90%)`,
     // Something that stops every application is worth the window, short of its last tenth.
     urgentGo: usage.fiveHour.usedPercent < 90 && usage.weekly.usedPercent < 98,
     // Applying stops at 90% of the window and 98% of the week: this leaves it its part of both.
