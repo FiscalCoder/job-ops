@@ -292,6 +292,35 @@ export function readOnward(closedToo = false): Onward | null {
     if (hidden.length !== 1 || !hidden[0]) return null;
     return { kind: "next", text: words(hidden[0]), disabled: false, hidden: true };
   }
+  // An open dialog over the page (a sign-in or an upload over the job's own Apply): a button behind
+  // it takes no click, so it's never the one sent and the page is held. A cookie banner is cleared
+  // before the click, so it doesn't count.
+  const modal = (d: Element) => {
+    try {
+      return d.matches(":modal");
+    } catch {
+      return false;
+    }
+  };
+  const behind = [
+    ...document.querySelectorAll<HTMLElement>("[aria-modal='true'], [role='dialog'], [role='alertdialog'], dialog[open]"),
+  ].some(
+    (d) =>
+      shown(d) &&
+      !d.contains(button) &&
+      !/\bcookies?\b/i.test(d.textContent ?? "") &&
+      (d.getAttribute("aria-modal") === "true" || modal(d) || button.closest("[aria-hidden='true'], [inert]") !== null),
+  );
+  // A small popup open beside it (a phone field's country list) leaves it clickable: what a click at
+  // its middle reaches decides, when the page can tell.
+  const reached = () => {
+    if (typeof document.elementFromPoint !== "function") return false;
+    button.scrollIntoView?.({ block: "center", inline: "center" });
+    const box = button.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return hit !== null && button.contains(hit);
+  };
+  if (behind && !reached()) return null;
   button.setAttribute("data-ac-send", "1");
   return {
     kind: useNext ? "next" : "submit",

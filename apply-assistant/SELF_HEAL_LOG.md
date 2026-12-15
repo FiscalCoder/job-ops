@@ -20,3 +20,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The required-and-empty check in `trusted.ts` `problems()` scans the whole page, so the footer's newsletter email box ("Enter your email") was reported as a problem on every step of both jobs, although the application form was fully filled. Claude's one repair per page refilled the right email and th
 - Fix: problems()` now skips a required empty field when its `<form>` has nothing filled in it, doesn't hold the button that sends the page, and fields outside it are filled. Every other required-field check works as before.
 - Files: `apply-assistant/extension/src/fill/trusted.ts`, `apply-assistant/extension/test/required-other-form.test.ts`
+
+## 2026-12-15
+- Problem: unconfirmed: No confirmation after Submit
+- Cause: When an open dialog (a sign-in pop-up, or a resume upload still running) covers the page, `readOnward` still picks a Submit/Apply button on the page behind it, so the click lands on the overlay, nothing is sent, and the run waits 60 s and reports "No confirmation"; in two of the three jobs the dialo
+- Fix: When the chosen button sits outside a shown dialog that is `aria-modal`, a native modal dialog, or a dialog whose page behind is marked `aria-hidden`/`inert` (dialogs about cookies don't count, since those are cleared just before the click), and a hit-test at the button's centre doesn't reach it, no
+- Files: `apply-assistant/extension/src/unattended/page-parts.ts`, `apply-assistant/extension/test/onward-behind-dialog.test.ts`
