@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   codeIn,
+  linkMark,
   linksIn,
   pickVerification,
   type VerificationEmail,
@@ -91,6 +92,16 @@ describe("pickVerification", () => {
         itron,
       ),
     ).toBeNull();
+  });
+
+  it("looking back: a confirmation link not opened before, never a code", () => {
+    const first = "https://itron.wd5.myworkdayjobs.com/en-US/Careers/activate/one";
+    const second = "https://itron.wd5.myworkdayjobs.com/en-US/Careers/activate/two";
+    const text = "Please verify your account. Your code is 481920";
+    const mails = [email({ text, links: [second] }), email({ text, links: [first] })];
+    expect(pickVerification(mails, itron, { older: true })).toEqual({ code: null, link: second });
+    expect(pickVerification(mails, itron, { older: true, opened: [linkMark(second)] })?.link).toBe(first);
+    expect(pickVerification(mails, itron, { older: true, opened: [linkMark(second), linkMark(first)] })).toBeNull();
   });
 
   it("takes a link to set a new password, only back to the site", () => {

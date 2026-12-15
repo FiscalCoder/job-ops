@@ -34,6 +34,8 @@ export interface WallApi {
   readonly verification: (
     host: string,
     since: string,
+    /** No new email came: an older one's confirmation link that was never opened. Never a code. */
+    older?: boolean,
   ) => Promise<{ readonly code: string | null; readonly link: string | null }>;
   /** Opens a confirmation link, away from the application's own tab. */
   readonly openLink: (url: string) => Promise<void>;
@@ -298,8 +300,10 @@ export async function passWall(
     if (touched && (wall.verify || refusedNew) && !tried.has("link")) {
       again("link");
       api.note(`${host} wants the new account confirmed by email`);
-      const mail = await waitForMail(api, host, madeAt || since, timing, options.stopped);
-      if (mail === "gone" || !mail?.link) {
+      const fresh = await waitForMail(api, host, madeAt || since, timing, options.stopped);
+      // Sent before (an account made on an earlier try): its link still works if it was never opened.
+      const mail = fresh !== "gone" && fresh?.link ? fresh : await api.verification(host, madeAt || since, true);
+      if (!mail?.link) {
         // Setting a new password confirms the address too, by its own new email.
         found = await findWall(page);
         if (found && canReset(found.wall)) return startReset(found.frame, found.wall);

@@ -140,7 +140,7 @@ export interface JobOpsApi {
   /** The code or confirmation link a site just emailed you, from your Gmail (absent in fakes). */
   findVerification?(
     token: string,
-    ask: { host: string; employer: string; since: string },
+    ask: { host: string; employer: string; since: string; older?: boolean; opened?: readonly string[] },
   ): Promise<SiteVerification>;
 }
 
@@ -438,7 +438,7 @@ export class JobOpsClient implements JobOpsApi {
 
   async findVerification(
     token: string,
-    ask: { host: string; employer: string; since: string },
+    ask: { host: string; employer: string; since: string; older?: boolean; opened?: readonly string[] },
   ): Promise<SiteVerification> {
     return this.request("/api/verification-mail", siteVerification, {
       method: "POST",

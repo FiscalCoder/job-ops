@@ -4,6 +4,7 @@
  * read-only login; nothing found here is stored or logged.
  */
 
+import { createHash } from "node:crypto";
 import {
   extractBodyText,
   type GmailFullMessage,
@@ -14,6 +15,7 @@ import {
 } from "./gmail-api";
 
 const MAX_EMAILS = 10;
+const OLDER_EMAILS = 25;
 /** Gmail's `after:` and a site's clock can disagree by a few seconds. */
 const CLOCK_SLACK_SECONDS = 30;
 
@@ -135,15 +137,28 @@ export function confirmLinkIn(
   return null;
 }
 
+/** What the apply-assistant keeps of a link it opened: never the link itself. */
+export const linkMark = (link: string): string =>
+  createHash("sha256").update(link).digest("hex").slice(0, 32);
+
+export interface LookBack {
+  /** An older email's confirmation link, not one opened before (`opened`); never a code. */
+  readonly older?: boolean;
+  readonly opened?: readonly string[];
+}
+
 /** The newest matching email's code or link (`emails` newest first, as Gmail lists them). */
 export function pickVerification(
   emails: readonly VerificationEmail[],
   site: VerificationSite,
+  lookBack: LookBack = {},
 ): Verification | null {
   for (const email of emails) {
     if (!isFromSite(email, site)) continue;
-    const code = codeIn(email);
+    // An older code is never the one: a site takes only its newest.
+    const code = lookBack.older ? null : codeIn(email);
     const link = confirmLinkIn(email, site);
+    if (link && lookBack.opened?.includes(linkMark(link))) continue;
     if (code || link) return { code, link };
   }
   return null;
@@ -179,12 +194,16 @@ export async function findVerification(
   token: string,
   site: VerificationSite,
   since: Date,
+  lookBack: LookBack = {},
 ): Promise<Verification | null> {
   const after = Math.floor(since.getTime() / 1000) - CLOCK_SLACK_SECONDS;
-  const q = encodeURIComponent(`in:anywhere -from:me after:${after}`);
+  // Over days only confirmation emails, or a week of other mail would crowd them out.
+  const q = encodeURIComponent(
+    `in:anywhere -from:me after:${after}${lookBack.older ? " (verify OR verification OR confirm OR confirmation OR activate OR activation)" : ""}`,
+  );
   const page = await gmailApi<{ messages?: Array<{ id?: string }> }>(
     token,
-    `https://gmail.googleapis.com/gmail/v1/users/me/messages?q=${q}&maxResults=${MAX_EMAILS}&includeSpamTrash=true`,
+    `https://gmail.googleapis.com/gmail/v1/users/me/messages?q=${q}&maxResults=${lookBack.older ? OLDER_EMAILS : MAX_EMAILS}&includeSpamTrash=true`,
   );
   const ids = (page.messages ?? []).flatMap(({ id }) => (id ? [id] : []));
   const emails = await Promise.all(
@@ -201,5 +220,5 @@ export async function findVerification(
       };
     }),
   );
-  return pickVerification(emails, site);
+  return pickVerification(emails, site, lookBack);
 }

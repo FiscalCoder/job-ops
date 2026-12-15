@@ -402,6 +402,9 @@ export const MIGRATIONS: readonly string[] = [
      updated_at text not null default (datetime('now')),
      primary key (user_id, job_id)
    );`,
+  // Confirmation links already opened (a hash of each, never the link): an older email's link is
+  // used only when it wasn't.
+  `alter table site_accounts add column opened_links text not null default '[]';`,
 ];
 
 export function openStore(target: string | DatabaseSync): DatabaseSync {

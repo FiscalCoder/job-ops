@@ -16,7 +16,7 @@ const PASSWORD = "Xk7!mPq2@vRt9$Lw";
 const RENEWED = "Qn4#tWz8!hJm2$Rp";
 const at = (id, p = "/job") => `https://careers.${id}.example:8443${p}`;
 
-const IDS = ["code", "signup", "silent", "captcha", "salary", "unsure", "exists", "refused", "closed", "dead", "workday", "slow", "school", "late", "hung", "sentbefore", "twice", "upload", "notasked", "reset", "gate"].filter((id) => !process.env.ONLY || process.env.ONLY.split(",").includes(id));
+const IDS = ["code", "signup", "silent", "captcha", "salary", "unsure", "exists", "refused", "closed", "dead", "workday", "slow", "school", "late", "hung", "sentbefore", "twice", "upload", "notasked", "reset", "gate", "earlier"].filter((id) => !process.env.ONLY || process.env.ONLY.split(",").includes(id));
 const JOBS = IDS.map((jobId, i) => ({
   jobId,
   score: 99 - i,
@@ -168,6 +168,12 @@ const SITES = {
   [at("gate")]: page(`<header><a href="/signin">Sign in</a></header><h1>Engineer</h1><p>Sign in or create an account to apply for this job.</p>`),
   [at("gate", "/signin")]: SIGNIN,
   [at("gate", "/form")]: form("", THANKS),
+  // Its confirmation email came on an earlier try, and no new one comes: that unopened link, once.
+  [at("earlier")]: jobPage("/signin"),
+  [at("earlier", "/signin")]: SIGNIN,
+  [at("earlier", "/signup")]: SIGNUP,
+  [at("earlier", "/verify?t=1")]: page("<h1>Verified</h1>", hit("verified")),
+  [at("earlier", "/form")]: form("", THANKS),
   [at("exists")]: jobPage("/signup"),
   [at("exists", "/signup")]: SIGNUP,
   [at("exists", "/signin")]: SIGNIN,
@@ -327,7 +333,7 @@ function stubServer(route, url) {
       return ok(route, {
         code: host.includes("code") || at_("workday").some((h) => h.what === "verified") ? "481920" : null,
         // Only once it was asked for: an older email is never the one.
-        link: host.includes("reset") ? (at_("reset").some((h) => h.what === "forgot") ? at("reset", "/newpass?t=1") : null) : host.includes("workday") ? `${WD}/activate?t=1` : host.includes("signup") ? at("signup", "/verify?t=1") : null,
+        link: host.includes("earlier") ? (body().older ? at("earlier", "/verify?t=1") : null) : host.includes("reset") ? (at_("reset").some((h) => h.what === "forgot") ? at("reset", "/newpass?t=1") : null) : host.includes("workday") ? `${WD}/activate?t=1` : host.includes("signup") ? at("signup", "/verify?t=1") : null,
       });
   }
   if (/\/repair$/.test(url.pathname)) {
@@ -434,12 +440,13 @@ try {
   const newpass = at_("reset").find((h) => h.what === "newpass")?.data;
   check("an account of yours from before: \"Forgot your password?\", the emailed link, a new password kept, signed in, sent", at_("reset").find((h) => h.what === "forgot")?.data?.email === "testy@example.com" && newpass?.p1 === RENEWED && newpass.p2 === RENEWED && at_("reset").filter((h) => h.what === "signin").map((h) => h.data?.p1).join() === [PASSWORD, RENEWED].join() && status("reset") === "submitted" && accounts.get("careers.reset.example")?.ready === true, about("reset"));
   check("a page that only says to sign in: Claude's \"Sign in\" opened, signed in, sent", at_("gate").some((h) => h.what === "signin") && status("gate") === "submitted", about("gate"));
+  check("no new confirmation email: the earlier one's unopened link is opened, then signed in and sent", at_("earlier").some((h) => h.what === "verified") && status("earlier") === "submitted", about("earlier"));
   check("a refused Submit isn't clicked again", submits("refused") === 1 && status("refused") === "unconfirmed", about("refused"));
   check("only the posting that says it's closed is expired; a dead link is held", JSON.stringify(expired) === '["closed"]' && status("dead") === "held", JSON.stringify(expired) + about("dead"));
   check("a job it may have sent before is never opened again", !opened.has("careers.sentbefore.example"));
   check("a job not on the list is never opened", !opened.has("careers.notasked.example"));
-  check("\"sending\" is saved before every Submit", history.filter((h) => h.status === "sending").every((h) => h.submits === 0) && history.filter((h) => h.status === "sending").length === 13, JSON.stringify(history));
-  check("marked applied only when confirmed", ended.filter((o) => o === "submitted").length === 10, JSON.stringify(ended));
+  check("\"sending\" is saved before every Submit", history.filter((h) => h.status === "sending").every((h) => h.submits === 0) && history.filter((h) => h.status === "sending").length === 14, JSON.stringify(history));
+  check("marked applied only when confirmed", ended.filter((o) => o === "submitted").length === 11, JSON.stringify(ended));
   const wd = at_("workday");
   const wdMade = wd.find((h) => h.what === "signup")?.data;
   check("Workday: Apply Manually, sign in with email, makes the account with your email and the site's password", wdMade?.email === "testy@example.com" && wdMade.p1 === PASSWORD && wdMade.p2 === PASSWORD, about("workday"));

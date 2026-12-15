@@ -15,6 +15,8 @@ import { createScopeRateLimiter, toRetryAfterSeconds } from "./llm-auth-guards";
 export const verificationMailRouter = Router();
 
 const MAX_AGE_MS = 15 * 60_000;
+/** An unopened "confirm your account" link from before still works. */
+const OLDER_LINK_MS = 7 * 24 * 60 * 60_000;
 const limiter = createScopeRateLimiter({ limit: 30, windowMs: 60_000 });
 
 const bodySchema = z.object({
@@ -22,6 +24,8 @@ const bodySchema = z.object({
   employer: z.string().trim().max(200),
   since: z.string().datetime(),
   accountKey: z.string().trim().min(1).max(200).default("default"),
+  older: z.boolean().default(false),
+  opened: z.array(z.string().regex(/^[0-9a-f]{32}$/)).max(100).default([]),
 });
 
 verificationMailRouter.post(
@@ -38,13 +42,18 @@ verificationMailRouter.post(
       fail(res, tooManyRequests("Too many mail checks; slow down."));
       return;
     }
-    const { host, employer, since, accountKey } = parsed.data;
+    const { host, employer, since, accountKey, older, opened } = parsed.data;
     const from = new Date(
-      Math.max(new Date(since).getTime(), Date.now() - MAX_AGE_MS),
+      older
+        ? Date.now() - OLDER_LINK_MS
+        : Math.max(new Date(since).getTime(), Date.now() - MAX_AGE_MS),
     );
     try {
       const token = await gmailAccessToken(accountKey);
-      const found = await findVerification(token, { host, employer }, from);
+      const found = await findVerification(token, { host, employer }, from, {
+        older,
+        opened,
+      });
       // The code itself is never logged.
       logger.info("Verification mail checked", { host, found: found !== null });
       ok(res, found ?? { code: null, link: null });

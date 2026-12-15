@@ -44,8 +44,8 @@ export function unattendedHelp(client: ApplyClient, jobId: string): UnattendedHe
         accountReady: (host) => client.siteAccountReady(jobId, host),
         renew: (host) => client.siteAccountRenew(jobId, host),
         // Gmail failing once is like no email yet: asked again until the wait is over.
-        verification: (host, since) =>
-          client.verification(jobId, host, since).catch((error: unknown) => {
+        verification: (host, since, older) =>
+          client.verification(jobId, host, since, older).catch((error: unknown) => {
             note(`Couldn't check your email: ${errorText(error)}`);
             return { code: null, link: null };
           }),

@@ -22,7 +22,8 @@ const host = z
   // Never an account of yours elsewhere: job boards and mail aren't application sites.
   .refine((h) => !/(^|\.)(linkedin|indeed|naukri|glassdoor|google|microsoftonline|live|facebook)\.(com|co\.in|in)$/.test(h));
 const accountBody = z.object({ host });
-const codeBody = z.object({ host, since: z.string().datetime() });
+/** older: no new email came; an older one's confirmation link, if it was never opened. */
+const codeBody = z.object({ host, since: z.string().datetime(), older: z.boolean().default(false) });
 const attemptBody = z.object({
   runId: z.string().min(1).max(100),
   status: z.enum(ATTEMPT_STATUSES),
@@ -87,7 +88,10 @@ export function createUnattendedRoutes(deps: {
     const jobId = String(req.params.jobId);
     try {
       const { employer } = await jobOps.getJob(tokenOf(req), jobId);
-      const found = await jobOps.findVerification(tokenOf(req), { ...body.data, employer });
+      const opened = accounts.openedLinks(body.data.host);
+      const found = await jobOps.findVerification(tokenOf(req), { ...body.data, employer, opened });
+      // Given out once: it's opened now, and never taken from an older email again.
+      if (found.link) accounts.linkOpened(body.data.host, found.link);
       if (found.code || found.link)
         trace({
           jobId,

@@ -553,10 +553,13 @@ export class ApplyClient implements TraceApi {
     jobId: string,
     host: string,
     since: string,
+    /** An older email's confirmation link, never opened before. */
+    older = false,
   ): Promise<{ code: string | null; link: string | null }> {
     return this.request(`/jobs/${encodeURIComponent(jobId)}/verification`, {
       host,
       since,
+      older,
     });
   }
 

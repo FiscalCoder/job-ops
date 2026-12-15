@@ -10,6 +10,7 @@ import { openStore } from "../src/store/db.js";
 import { runAsUser } from "../src/store/owner.js";
 import {
   createSiteAccountsRepo,
+  linkMark,
   loadAccountKey,
   newPassword,
 } from "../src/store/site-accounts-repo.js";
@@ -30,7 +31,7 @@ async function start() {
     listJobs: async () => ({ jobs: [], total: 0, revision: "r" }),
     findVerification: async (_token: string, ask: unknown) => {
       asked.push(ask);
-      return { code: "481920", link: null };
+      return (ask as { older?: boolean }).older ? { code: null, link: `https://${HOST}/en-US/Careers/activate/old` } : { code: "481920", link: null };
     },
   } as unknown as JobOpsApi;
   const db = openStore(":memory:");
@@ -107,8 +108,17 @@ it("passes the emailed code on without writing it down", async () => {
   const { call, db, asked } = await start();
   const since = new Date().toISOString();
   expect((await call("POST", "/jobs/j1/verification", { host: HOST, since })).data).toEqual({ code: "481920", link: null });
-  expect(asked).toEqual([{ host: HOST, since, employer: "Itron" }]);
+  expect(asked).toEqual([{ host: HOST, since, older: false, employer: "Itron", opened: [] }]);
   expect(JSON.stringify(db.prepare("select * from trace_events").all())).not.toContain("481920");
+});
+
+it("an older email's confirmation link once, then it's known as opened", async () => {
+  const { call, asked } = await start();
+  await call("POST", "/jobs/j1/account", { host: HOST });
+  const since = new Date().toISOString();
+  expect((await call("POST", "/jobs/j1/verification", { host: HOST, since, older: true })).data).toMatchObject({ link: `https://${HOST}/en-US/Careers/activate/old` });
+  await call("POST", "/jobs/j1/verification", { host: HOST, since, older: true });
+  expect((asked[1] as { opened: string[] }).opened).toEqual([linkMark(`https://${HOST}/en-US/Careers/activate/old`)]);
 });
 
 describe("attempts", () => {

@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes, randomInt } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomInt } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { currentUser } from "./owner.js";
@@ -57,6 +57,10 @@ function open(sealed: string, key: Buffer, context: string): string {
   ]).toString("utf8");
 }
 
+/** What is kept of a confirmation link once opened (the same in Job Ops' verification-mail.ts). */
+export const linkMark = (link: string): string => createHash("sha256").update(link).digest("hex").slice(0, 32);
+const OPENED_KEPT = 50;
+
 const KINDS = ["ABCDEFGHJKLMNPQRSTUVWXYZ", "abcdefghijkmnpqrstuvwxyz", "23456789", "!@#$%"];
 const PASSWORD_LENGTH = 16;
 
@@ -86,6 +90,8 @@ export function createSiteAccountsRepo(db: DatabaseSync, key: Buffer) {
   const renewStmt = db.prepare(
     "update site_accounts set sealed = ?, ready = 0, updated_at = datetime('now') where user_id = ? and host = ?",
   );
+  const openedStmt = db.prepare("select opened_links from site_accounts where user_id = ? and host = ?");
+  const openStmt = db.prepare("update site_accounts set opened_links = ? where user_id = ? and host = ?");
   const listStmt = db.prepare(
     "select host, email, ready, created_at as createdAt from site_accounts where user_id = ? order by host",
   );
@@ -114,6 +120,15 @@ export function createSiteAccountsRepo(db: DatabaseSync, key: Buffer) {
     renew(host: string): SiteAccount | null {
       renewStmt.run(seal(newPassword(), key, context(host)), currentUser(), host);
       return get(host);
+    },
+    /** The confirmation links opened for this site, as marks. */
+    openedLinks(host: string): string[] {
+      const row = openedStmt.get(currentUser(), host) as { opened_links: string } | undefined;
+      return row ? (JSON.parse(row.opened_links) as string[]) : [];
+    },
+    linkOpened(host: string, link: string): void {
+      const marks = [...new Set([linkMark(link), ...this.openedLinks(host)])].slice(0, OPENED_KEPT);
+      openStmt.run(JSON.stringify(marks), currentUser(), host);
     },
     markReady(host: string): boolean {
       return Number(readyStmt.run(currentUser(), host).changes) > 0;
