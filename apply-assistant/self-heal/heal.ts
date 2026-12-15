@@ -6,7 +6,7 @@ import { parseDiff, PROTECTED_FILES, refusals } from "./guard.ts";
 import { claudeArgs } from "./helpers.ts";
 import { labTool, MAX_MINUTES, serveLab } from "./lab.ts";
 import { byCost, decisionEnd, decisionStart, type Issue, issuesPage, mergeIssues, noticedIn, recentRounds, withoutOldest } from "./notebook.ts";
-import { type HealState, pickProblem, type Room } from "./pick.ts";
+import { type Follow, FOLLOW_ROUNDS, type HealState, pickProblem, type Room } from "./pick.ts";
 
 /**
  * The steps of one self-heal, each in its own throwaway container (heal.sh):
@@ -43,6 +43,11 @@ const TIME_ZONE = process.env.HEAL_TZ ?? "UTC";
 /** Only on the server: /opt/self-heal/io/private. */
 const ISSUES = path.join(IO, "private", "issues.json");
 const savedState = () => readOr<HealState>(STATE, { problems: {} });
+/** The jobs of the last live fix, followed until one is sent or FOLLOW_ROUNDS rounds worked on them. */
+const FOLLOW = path.join(IO, "private", "follow.json");
+/** auto-apply's log, read only (heal.sh). */
+const APPLIED_LOG = process.env.HEAL_AUTO_LOG ?? "/auto/log.jsonl";
+const FOLLOW_DAYS = 3;
 
 function saveIssues(issues: readonly Issue[]): void {
   writeFileSync(ISSUES, JSON.stringify(issues, null, 1));
@@ -70,7 +75,10 @@ function pick(): number {
   };
   const room = read<Room>(path.join(IO, "private", "room.json"));
   const state = savedState();
-  const choice = pickProblem(report, state, room, new Date());
+  const follow = readOr<Follow | null>(FOLLOW, null);
+  // Older than the report, or followed as far as it goes: the ordinary rounds take it from here.
+  if (follow && (follow.rounds >= FOLLOW_ROUNDS || Date.parse(follow.since) < Date.now() - FOLLOW_DAYS * 86_400_000)) rmSync(FOLLOW);
+  const choice = pickProblem(report, state, room, new Date(), existsSync(FOLLOW) ? follow : null);
   console.log(choice.why);
   writeDecision(decisionStart(choice, report, state, new Date(), TIME_ZONE));
   if (!choice.problem) return 10;
@@ -253,15 +261,56 @@ function ended(outcome = "?"): number {
   return 0;
 }
 
-/** The jobs the fixed problem held, for release-holds. Claude's step could write problem.json: ids only. */
-function jobs(): number {
+/** The ids of the jobs the fixed problem held. Claude's step could write problem.json: ids only. */
+const jobIds = (): string[] => {
   const { problem } = read<{ problem: { jobs?: unknown } }>(out("problem.json"));
-  const ids = Array.isArray(problem.jobs) ? problem.jobs.filter((id) => typeof id === "string" && /^[\w-]{1,64}$/.test(id)) : [];
-  console.log(ids.join(","));
+  return Array.isArray(problem.jobs) ? problem.jobs.filter((id): id is string => typeof id === "string" && /^[\w-]{1,64}$/.test(id)) : [];
+};
+
+/** For release-holds. */
+function jobs(): number {
+  console.log(jobIds().join(","));
   return 0;
 }
 
-const steps: Record<string, () => number> = { pick, jobs, days, agent, guard, check, note, state: () => remember(process.argv[3]), ended: () => ended(process.argv[3]) };
+/** The fix is live: its jobs are followed, and printed one per line for auto-apply to try first. */
+function followJobs(): number {
+  const { problem, follow } = read<{ problem: { key: string }; follow?: boolean }>(out("problem.json"));
+  const before = readOr<Follow | null>(FOLLOW, null);
+  const ids = follow && before ? [...new Set([...before.jobs, ...jobIds()])] : jobIds();
+  if (!ids.length) return 0;
+  const next: Follow = { jobs: ids, key: problem.key, since: new Date().toISOString(), rounds: (follow && before ? before.rounds : 0) + 1 };
+  writeFileSync(FOLLOW, JSON.stringify(next));
+  console.log(ids.join("\n"));
+  return 0;
+}
+
+interface Applied {
+  readonly at: string;
+  readonly jobId: string;
+  readonly employer: string;
+  readonly outcome: string;
+  readonly reason: string;
+}
+const RETRIED = { sent: 0, waiting: 10, heldAgain: 20 } as const;
+
+/** How the job retried after the fix went: 0 done with it, 10 not tried yet, 20 held again (worked on next). */
+function retried(): number {
+  const follow = readOr<Follow | null>(FOLLOW, null);
+  if (!follow) return RETRIED.sent;
+  const log = existsSync(APPLIED_LOG) ? readFileSync(APPLIED_LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Applied) : [];
+  const tried = log.find((t) => follow.jobs.includes(t.jobId) && Date.parse(t.at) > Date.parse(follow.since) && t.outcome !== "offline" && t.outcome !== "nothing");
+  if (!tried) return RETRIED.waiting;
+  const at = new Intl.DateTimeFormat("en-GB", { timeZone: TIME_ZONE, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(tried.at));
+  const how = tried.outcome === "submitted" ? "sent" : `${tried.outcome}: ${tried.reason.slice(0, 300)}`;
+  writeDecision(`\n## ${at}: the job retried after the fix (${tried.employer})\n- Ended: ${how}\n`);
+  console.log(how);
+  if (tried.outcome === "held" && follow.rounds < FOLLOW_ROUNDS) return RETRIED.heldAgain;
+  rmSync(FOLLOW);
+  return RETRIED.sent;
+}
+
+const steps: Record<string, () => number> = { pick, jobs, follow: followJobs, retried, days, agent, guard, check, note, state: () => remember(process.argv[3]), ended: () => ended(process.argv[3]) };
 // These two stay up until they're stopped.
 const services: Record<string, () => void> = { lab: () => void serveLab(WORK, TOOLS), "lab-tool": labTool };
 const service = services[process.argv[2] ?? ""];

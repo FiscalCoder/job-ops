@@ -4,6 +4,8 @@
 set -euo pipefail
 
 DIR=${HEAL_HOME:-/opt/self-heal}
+# auto-apply's folder: its log, and "first", the jobs it tries before the others.
+AUTO=${AUTO_HOME:-/opt/auto-apply}
 # HEAL_USER, HEAL_TENANT, HEAL_TZ, REPO, BRANCH, MODE (suggest|live), PUSH_URL, PUSH_KEY
 # shellcheck disable=SC1091
 . "$DIR/config"
@@ -47,6 +49,31 @@ unpack() {
 check() {
   mkdir -p "$DIR/tests"; rm -rf "${DIR:?}/tests/"*; cp "$DIR/checked.patch" "$DIR/tests/fix.patch"; chown -R 1000:1000 "$DIR/tests"
   step --network heal-sealed --shm-size 1g -v "$DIR/tests:/io/out" -v "$DIR/plain:/base:ro" -- check
+}
+
+# The job the fix was about is tried first. Within applying hours that's now, and when something
+# else holds it, the next round starts at once and works on that (pick.ts: FOLLOW_ROUNDS).
+follow_up() {
+  local first hour code
+  first=$(step --network none -v "$DIR/io:/io" -- follow)
+  [ -n "$first" ] || return 0
+  printf '%s\n' "$first" > "$AUTO/state/first.new" && chmod 644 "$AUTO/state/first.new" && mv "$AUTO/state/first.new" "$AUTO/state/first"
+  hour=$(TZ="$HEAL_TZ" date +%-H)
+  if [ "$hour" -lt 9 ] || [ "$hour" -ge 21 ]; then say "the fixed job goes first when applying starts"; return 0; fi
+  systemctl start --no-block auto-apply.service 2>/dev/null || true
+  for _ in $(seq "${FOLLOW_MINUTES:-60}"); do
+    sleep "${FOLLOW_POLL:-60}"
+    install -o 1000 -m 600 "$AUTO/state/log.jsonl" "$DIR/io/private/applied.jsonl" 2>/dev/null || continue
+    code=0
+    step --network none -e HEAL_TZ="$HEAL_TZ" -e HEAL_AUTO_LOG=/io/private/applied.jsonl -v "$DIR/io:/io" -- retried || code=$?
+    case $code in
+      0) return 0 ;;
+      20) say "the retried job was held again: the next round works on it now"; exec 9>&-; exec bash "$0" ;;
+      10) ;;
+      *) return 0 ;;
+    esac
+  done
+  say "the fixed job wasn't tried within the hour; the next rounds look again"
 }
 
 # How the round ended, in DECISIONS.md and ISSUES.md (io/private).
@@ -176,7 +203,8 @@ main() {
     local jobs back=0
     jobs=$(step --network none -v "$io:/io" -- jobs)
     [ -z "$jobs" ] || back=$(release --jobs "$jobs" --why "what held it is fixed")
-    say "live: $subject ($back put back)"; ended "Live. Jobs put back to apply again: $back"; tell "Self-heal fixed something" "$subject. Jobs put back to apply again: $back."
+    say "live: $subject ($back put back)"; ended "Live. Jobs put back to apply again: $back"; tell "Self-heal fixed something" "$subject. Jobs put back to apply again: $back." || say "couldn't tell the phone"
+    follow_up
   else
     if take_back "$fix"; then
       say "taken back: $subject"; ended "Taken back: the server wasn't healthy after it"; tell "Self-heal took a fix back" "The server wasn't healthy after it: $subject"

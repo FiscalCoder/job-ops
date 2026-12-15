@@ -73,11 +73,23 @@ describe("which job the server applies to", () => {
     expect(pick({ attempts: many("submitted", "2026-12-20 18:00:00") }).job).not.toBeNull();
   });
 
-  it("one per company, also after one you sent by hand, for 30 days", () => {
-    const applied = (appliedAt: string) => [{ employer: "ACME Technologies Pvt. Ltd.", appliedAt }];
-    expect(pick({ applied: applied("2026-12-01T00:00:00Z") }).job).toBeNull();
-    expect(pick({ applied: applied("2026-10-01T00:00:00Z") }).job).not.toBeNull();
-    expect(pick({ tried: [tried("other", "submitted", { employer: "Acme" })] }).job).toBeNull();
+  it("a job self-heal just fixed goes first, by every other rule", () => {
+    const queue = [job("best", { score: 95 }), job("fixed", { score: 75 }), job("low", { score: 60 })];
+    expect(pick({ queue }).job?.jobId).toBe("best");
+    expect(pick({ queue, first: ["fixed"] }).job?.jobId).toBe("fixed");
+    expect(pick({ queue, first: ["low"] }).job?.jobId).toBe("best");
+    expect(pick({ queue, first: ["fixed"], attempts: [attempt("fixed", "held")] }).job?.jobId).toBe("best");
+  });
+
+  it("one a month at a big employer, also after one you sent by hand; any number elsewhere", () => {
+    const queue = [job("goog", { employer: "Google LLC" })];
+    const applied = (appliedAt: string) => [{ employer: "Alphabet Inc.", appliedAt }];
+    expect(pick({ queue, applied: applied("2026-12-01T00:00:00Z") }).job).toBeNull();
+    expect(pick({ queue, applied: applied("2026-10-01T00:00:00Z") }).job).not.toBeNull();
+    expect(pick({ queue, tried: [tried("other", "submitted", { employer: "Google" })] }).job).toBeNull();
+    expect(pick({ applied: [{ employer: "ACME Technologies Pvt. Ltd.", appliedAt: "2026-12-20T00:00:00Z" }] }).job).not.toBeNull();
+    expect(pick({ tried: [tried("other", "submitted", { employer: "Acme" })] }).job).not.toBeNull();
+    expect(pick({ queue: [job("ap", { employer: "Applied Materials" })], applied: [{ employer: "Apple", appliedAt: "2026-12-20T00:00:00Z" }] }).job).not.toBeNull();
     expect(companyOf("Global Payments")).not.toBe(companyOf("Global Logic"));
     expect(companyOf("Technologies Group")).toBe("technologies group");
   });

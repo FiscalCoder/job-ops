@@ -24,6 +24,17 @@ export interface Room {
   readonly reason: string;
 }
 
+/** After a fix went live: the jobs it was about, retried first, and what held them then. */
+export interface Follow {
+  readonly jobs: readonly string[];
+  readonly key: string;
+  readonly since: string;
+  /** Rounds that worked on these jobs, one after the other. */
+  readonly rounds: number;
+}
+/** Fix rounds on one job, one problem after the other, before it waits for the ordinary rounds. */
+export const FOLLOW_ROUNDS = 3;
+
 export const MAX_TRIES = 2;
 /** Rounds in 24 hours that work on something: the first three need only a fair share left, the others Claude to spare. */
 export const ROUNDS_A_DAY = 6;
@@ -50,14 +61,27 @@ export function standingOf(problem: Problem, state: HealState): Standing {
 }
 
 export type Pick =
-  | { readonly problem: Problem; readonly urgent: boolean; readonly why: string }
+  | { readonly problem: Problem; readonly urgent: boolean; readonly why: string; readonly follow?: boolean }
   | { readonly problem: null; readonly why: string };
 
 export const roundsToday = (state: HealState, now: Date): string[] =>
   (state.rounds ?? []).filter((at) => Date.parse(at) > now.getTime() - DAY_MS);
 
-/** `report.problems` come with the one that cost most applications first. */
-export function pickProblem(report: HealReport, state: HealState, room: Room, now: Date): Pick {
+/** Something else holding a job retried after its fix, seen since then. */
+export const nextOnJob = (report: HealReport, state: HealState, follow: Follow | null): Problem | undefined =>
+  follow && follow.rounds < FOLLOW_ROUNDS
+    ? report.problems.find((p) => p.key !== follow.key && standingOf(p, state) === "open" && Date.parse(p.last) > Date.parse(follow.since) && p.jobs.some((j) => follow.jobs.includes(j)))
+    : undefined;
+
+/** `report.problems` come with the one that cost most applications first; a job retried after its fix and held again comes before them. */
+export function pickProblem(report: HealReport, state: HealState, room: Room, now: Date, follow: Follow | null = null): Pick {
+  const onJob = nextOnJob(report, state, follow);
+  if (onJob) {
+    const done = roundsToday(state, now).length;
+    if (done >= ROUNDS_A_DAY) return { problem: null, why: `The job retried after the last fix is held again, but ${done} rounds ran in the last 24 hours already` };
+    if (!room.go && !room.fair) return { problem: null, why: `The job retried after the last fix is held again; kept the Claude limit free for applying: ${room.reason}` };
+    return { problem: onJob, urgent: false, follow: true, why: "Retried after the last fix, the job was held again, for this" };
+  }
   const problem = report.problems.find((p) => standingOf(p, state) === "open");
   if (!problem) return { problem: null, why: report.problems.length ? "No open issue that code can fix" : "No problems found" };
   const urgent = report.blocked && problem.kind === "failure";

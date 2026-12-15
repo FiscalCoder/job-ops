@@ -144,6 +144,41 @@ describe("which problem it works on", () => {
     expect(slow(["a", "b"])).toBeUndefined();
     expect(slow(["a", "b", "c"])).toBe("s");
   });
+
+  it("a job retried after its fix and held again for something else: that next, first, until it's been worked on three times", () => {
+    const follow = { jobs: ["j1"], key: "a", since: "2026-12-15T10:00:00Z", rounds: 1 };
+    const r = report([problem("big", { jobs: ["x", "y", "z"] }), problem("a", { jobs: ["j1"] }), problem("b", { jobs: ["j1"], last: "2026-12-15T11:00:00Z" })]);
+    expect(pickProblem(r, { problems: {} }, { ...ROOM, go: false }, NOW, follow)).toMatchObject({ follow: true, problem: { key: "b" } });
+    expect(pickProblem(r, { problems: {} }, ROOM, NOW, { ...follow, rounds: 3 }).problem?.key).toBe("big");
+    expect(pickProblem(r, { problems: {} }, ROOM, NOW, { ...follow, since: "2026-12-15T12:00:00Z" }).problem?.key).toBe("big");
+    expect(pickProblem(r, { problems: { b: { tries: 2 } } }, ROOM, NOW, follow).problem?.key).toBe("big");
+    expect(pickProblem(r, { problems: {} }, { ...ROOM, go: false, fair: false }, NOW, follow).problem).toBeNull();
+  });
+});
+
+describe("following a fixed job", () => {
+  it("the fixed job goes first; held again: worked on next; sent: done with it. Run the way the server runs it", () => {
+    const io = mkdtempSync(path.join(tmpdir(), "heal-io-"));
+    for (const dir of ["private", "out"]) mkdirSync(path.join(io, dir));
+    const put = (file: string, data: unknown) => writeFileSync(path.join(io, file), typeof data === "string" ? data : JSON.stringify(data));
+    const log = path.join(io, "private", "applied.jsonl");
+    const step = (name: string) => spawnSync(process.execPath, ["--no-warnings", "self-heal/heal.ts", name], { encoding: "utf8", env: { ...process.env, HEAL_IO: io, HEAL_AUTO_LOG: log } });
+    const tried = (jobId: string, outcome: string, reason = "") => JSON.stringify({ at: new Date(Date.now() + 60_000).toISOString(), jobId, employer: "Acme", title: "Engineer", system: "greenhouse", outcome, reason });
+    put("private/input.json", { report: report([problem("a", { jobs: ["j1", "j2"] })]), pages: {}, secrets: [] });
+    put("private/room.json", ROOM);
+    expect(step("pick").status).toBe(0);
+    expect(step("follow").stdout.trim().split("\n")).toEqual(["j1", "j2"]);
+    expect(step("retried").status).toBe(10);
+    put("private/applied.jsonl", `${tried("other", "held", "x")}\n${tried("j2", "offline")}\n`);
+    expect(step("retried").status).toBe(10);
+    put("private/applied.jsonl", `${tried("j2", "held", "No Next or Submit button found")}\n`);
+    expect(step("retried").status).toBe(20);
+    expect(readFileSync(path.join(io, "private", "DECISIONS.md"), "utf8")).toMatch(/retried after the fix \(Acme\)\n- Ended: held: No Next or Submit button found/);
+    put("private/applied.jsonl", `${tried("j1", "submitted")}\n`);
+    expect(step("retried").status).toBe(0);
+    expect(readdirSync(path.join(io, "private"))).not.toContain("follow.json");
+    rmSync(io, { recursive: true, force: true });
+  });
 });
 
 describe("what it writes down", () => {

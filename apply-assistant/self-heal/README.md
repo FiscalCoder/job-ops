@@ -11,6 +11,7 @@ when code can help, has Claude fix one problem.
 | A fault the server's watch found in the code (`keeper/diagnose.py`) | before the others |
 | A field that's only slow | once 3 applications have it |
 | The same problem | at most 2 tries |
+| The job a fix was about | tried first; from 9:00 to 21:00 at once, and when something else holds it, the next round starts then and works on that, up to 3 rounds one after the other (`follow_up`, `pick.ts`) |
 
 What it writes down, on the server only (this repository is public), in `/opt/self-heal/io/private`:
 

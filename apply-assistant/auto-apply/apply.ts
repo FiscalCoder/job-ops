@@ -24,6 +24,7 @@ const STATE = process.env.STATE_DIR ?? "/state";
 const EXTENSION = process.env.EXTENSION_DIR ?? "/app/extension";
 const TIME_ZONE = process.env.TZ ?? "Asia/Kolkata";
 const LOG = path.join(STATE, "log.jsonl");
+const FIRST = path.join(STATE, "first");
 const SUMMARY = path.join(STATE, "summary-day");
 /** The extension gives a job up after 25 minutes. */
 const JOB_MS = Number(process.env.JOB_MINUTES ?? 30) * 60_000;
@@ -86,7 +87,9 @@ async function everything(now: Date) {
     call<Attempt[]>(SERVER, "/attempts"),
     call<{ jobs: Applied[] }>(JOB_OPS, "/api/jobs?status=applied,in_progress&view=list"),
   ]);
-  return { now, timeZone: TIME_ZONE, queue, attempts, applied: sent.jobs, tried: history() };
+  // Written by self-heal after a fix: the jobs it was about, one per line.
+  const first = existsSync(FIRST) ? readFileSync(FIRST, "utf8").split("\n").filter(Boolean) : [];
+  return { now, timeZone: TIME_ZONE, queue, attempts, applied: sent.jobs, tried: history(), first };
 }
 
 async function openBrowser(): Promise<Browser> {

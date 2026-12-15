@@ -62,6 +62,10 @@ export const companyOf = (name: string): string => {
   return (main.length ? main : words).join(" ");
 };
 
+/** Big employers whose recruiters see all your applications (and some cap them): one there a month. Everywhere else, any number. */
+const BIG: Record<string, string> = { google: "google", alphabet: "google", deepmind: "google", meta: "meta", facebook: "meta", amazon: "amazon", aws: "amazon", apple: "apple", netflix: "netflix", microsoft: "microsoft", linkedin: "microsoft", nvidia: "nvidia" };
+export const bigCompany = (name: string): string | null => BIG[companyOf(name).split(" ")[0] ?? ""] ?? null;
+
 /**
  * The application system: Greenhouse, Lever…, or the site's own domain (all of Workday is one).
  * `ats` alone only says where a board was looked for. Behind a freehire link can be any system.
@@ -91,6 +95,8 @@ export interface PickInput {
   readonly tried: readonly Tried[];
   /** A run started by hand: so many more than the day's 15, at any hour. */
   readonly extra?: number;
+  /** Jobs self-heal just fixed what held: tried before the others, by every other rule. */
+  readonly first?: readonly string[];
 }
 export type Pick = { readonly job: QueuedJob; readonly why: string } | { readonly job: null; readonly why: string };
 
@@ -135,10 +141,11 @@ const walled = ({ now, tried }: PickInput): Set<string> => {
 export function openJobs(input: PickInput): QueuedJob[] {
   const { now, queue, attempts, applied, tried } = input;
   const since = now.getTime() - LIMITS.companyDays * DAY_MS;
-  const companies = new Set([
-    ...applied.filter((a) => a.appliedAt && utc(a.appliedAt).getTime() > since).map((a) => companyOf(a.employer)),
-    ...tried.filter((t) => (t.outcome === "submitted" || t.outcome === "unconfirmed") && Date.parse(t.at) > since).map((t) => companyOf(t.employer)),
+  const bigOnes = new Set([
+    ...applied.filter((a) => a.appliedAt && utc(a.appliedAt).getTime() > since).map((a) => bigCompany(a.employer)),
+    ...tried.filter((t) => (t.outcome === "submitted" || t.outcome === "unconfirmed") && Date.parse(t.at) > since).map((t) => bigCompany(t.employer)),
   ]);
+  bigOnes.delete(null);
   const handled = new Set(attempts.map((a) => a.jobId));
   // The same job is often there twice, from two places: one that was tried (and maybe finished by you) counts for both.
   const sameJob = (j: QueuedJob): string => `${companyOf(j.employer)} | ${j.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()}`;
@@ -157,7 +164,7 @@ export function openJobs(input: PickInput): QueuedJob[] {
         j.target.status !== "possible" &&
         !handled.has(j.jobId) &&
         !triedJobs.has(sameJob(j)) &&
-        !companies.has(companyOf(j.employer)) &&
+        !bigOnes.has(bigCompany(j.employer)) &&
         !resting.has(systemOf(j)) &&
         tried.filter((t) => t.jobId === j.jobId && (t.outcome === "offline" || t.outcome === "nothing")).length < LIMITS.restarts &&
         // Nothing to open: only on LinkedIn or a job board.
@@ -187,7 +194,7 @@ export function pickJob(input: PickInput): Pick {
     return none(`The last ${LIMITS.inARow} got no confirmation: nothing more today`);
 
   const open = openJobs(input);
-  const job = trialJob(input, open) ?? open[0];
+  const job = open.find((j) => input.first?.includes(j.jobId)) ?? trialJob(input, open) ?? open[0];
   const resting = [...restingToday(input)];
   if (!job) return none(`No job left to apply to (${input.queue.length} in the queue${resting.length ? `; resting today: ${resting.join(", ")}` : ""})`);
   return { job, why: `${sent} sent today, ${open.length} to go` };

@@ -23,6 +23,9 @@ case "$*" in
 esac
 case "$*" in
   *"heal.ts jobs") echo j1 ;;
+  *"heal.ts pick") [ ! -e "$T/picked" ] || exit 10; touch "$T/picked" ;;
+  *"heal.ts follow") [ ! -e "$T/follows" ] || echo j1 ;;
+  *"heal.ts retried") echo x >> "$T/retries"; [ "$(wc -l < "$T/retries")" != 1 ] || exit 20 ;;
   *"heal.ts days") echo 3 ;;
   *"heal.ts guard") cp "$T/fix.patch" "$HEAL_HOME/io/out/fix.patch" ;;
   *"heal.ts note") mkdir -p "$HEAL_HOME/io/out/note"; echo "a fix" > "$HEAL_HOME/io/out/note/subject.txt"; echo log > "$HEAL_HOME/io/out/note/log.md"; echo kept > "$HEAL_HOME/io/out/note/kept.md" ;;
@@ -30,19 +33,23 @@ case "$*" in
 esac
 D
 printf '#!/bin/sh\nexit 0\n' > "$t/bin/chown"; cp "$t/bin/chown" "$t/bin/curl"; cp "$t/bin/chown" "$t/bin/sleep"; cp "$t/bin/chown" "$t/bin/flock"
+printf '#!/bin/sh\necho "systemctl $*" >> "$T/calls"\n' > "$t/bin/systemctl"
+printf '#!/bin/sh\nfor a; do f=$t; t=$a; done; cp "$f" "$t"\n' > "$t/bin/install"
+# Within applying hours, whatever the time the test runs.
+printf '#!/bin/sh\n[ "$*" = "+%%-H" ] && { echo 12; exit; }\nexec /usr/bin/date "$@"\n' > "$t/bin/date"
 chmod +x "$t/bin/"*
 
 # Someone else publishes: <name of the script> <file> <its new text>
 publishes() { printf '#!/bin/sh\ncd "%s/other" && git pull -q && printf "%%b" "%s" > "%s" && git add -A && git commit -qm other && git push -q\n' "$t" "$3" "$2" > "$t/$1"; chmod +x "$t/$1"; }
 
 reset() {
-  rm -rf "$t/home" "$t/origin" "$t/other" "$t"/checks "$t"/during* "$t"/check-fails* "$t/calls"; mkdir -p "$t/home/self-heal"
+  rm -rf "$t/home" "$t/origin" "$t/other" "$t"/checks "$t"/during* "$t"/check-fails* "$t/calls" "$t/picked" "$t/follows" "$t/retries" "$t/auto"; mkdir -p "$t/home/self-heal" "$t/auto/state"; touch "$t/auto/state/log.jsonl"
   git init -q --bare "$t/origin"; git clone -q "$t/origin" "$t/other" 2>/dev/null
   ( cd "$t/other" && mkdir -p apply-assistant/self-heal && touch apply-assistant/self-heal/{claude-login.ts,Dockerfile} apply-assistant/{SELF_HEAL_LOG,KEPT_FIXES}.md && printf 'one\n' > code.txt && git add -A && git commit -qm first && git push -q origin HEAD:main )
   ( cd "$t/other" && printf 'two\n' > code.txt && git diff --unified=0 > "$t/fix.patch"; git checkout -q code.txt )
   printf 'HEAL_USER=u\nHEAL_TENANT=t\nHEAL_TZ=UTC\nREPO=%s\nBRANCH=main\nMODE=live\nPUSH_URL=%s\nPUSH_KEY=k\nTOPIC=\n' "$t/origin" "$t/origin" > "$t/home/self-heal/config"
 }
-run() { T="$t" HEAL_HOME="$t/home/self-heal" PATH="$t/bin:$PATH" bash "$here/heal.sh" > "$t/out" 2>&1; }
+run() { T="$t" HEAL_HOME="$t/home/self-heal" AUTO_HOME="$t/auto" PATH="$t/bin:$PATH" bash "$here/heal.sh" > "$t/out" 2>&1; }
 live() { git -C "$t/origin" show main:code.txt; }
 ended() { grep -E "heal.ts ended" "$t/calls" | tail -1; }
 
@@ -59,5 +66,8 @@ is "the same lines changed meanwhile: theirs stay, the fix is kept and noted" '[
 reset; publishes during-check-1 other.txt 'theirs\n'; touch "$t/check-fails-2"; run
 is "it doesn't pass together with theirs: never published" '[ "$(live)" = one ] && [[ "$(ended)" == *"pass together"* ]]'
 
-[ $failed = 0 ] || { echo "--- last output"; tail -20 "$t/out"; }
+reset; touch "$t/follows"; run
+is "after a live fix its job goes first and is tried now; held again: the next round starts at once" '[ "$(cat "$t/auto/state/first")" = j1 ] && grep -q "systemctl start --no-block auto-apply" "$t/calls" && [ "$(grep -c "heal.ts pick" "$t/calls")" = 2 ] && [ "$(wc -l < "$t/retries")" = 1 ]'
+
+[ $failed = 0 ] || { echo "--- last output"; cat "$t/out"; grep -oE "heal.ts [a-z]+.*|systemctl.*" "$t/calls"; cat "$t/auto/state/first"; cat "$t/retries"; }
 exit $failed
