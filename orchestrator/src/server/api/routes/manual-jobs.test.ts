@@ -189,20 +189,46 @@ describe.sequential("Manual jobs API routes", () => {
     );
   });
 
-  it("rejects manual imports without a job URL", async () => {
-    const res = await fetch(`${baseUrl}/api/manual-jobs/import`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        job: {
-          title: "Backend Engineer",
-          employer: "Acme",
-          jobDescription: "Great role",
-        },
-      }),
+  it("a job from text alone (no link) is tailored, then Applied, and has no web address to open", async () => {
+    const { processJob } = await import("@server/pipeline/index");
+    const { scoreJobSuitability } = await import("@server/services/scorer");
+    vi.mocked(processJob).mockClear();
+    vi.mocked(scoreJobSuitability).mockResolvedValue({
+      score: 75,
+      reason: "Fit",
+      jobBrief: null,
     });
+    const add = (jobUrl?: string) =>
+      fetch(`${baseUrl}/api/manual-jobs/import`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          // Even with tailoring switched off, a text-only job is added to tailor for.
+          skipTailoring: true,
+          job: {
+            title: "Backend Engineer",
+            employer: "Acme",
+            jobUrl,
+            jobDescription: "Great role, apply by email",
+          },
+        }),
+      }).then((res) => res.json());
 
-    expect(res.status).toBe(400);
+    const first = await add();
+    const second = await add("");
+    expect(first.ok && second.ok).toBe(true);
+    expect(first.data.jobUrl).toMatch(/^urn:jobops:text:/);
+    expect(second.data.jobUrl).not.toBe(first.data.jobUrl);
+    expect(vi.mocked(processJob)).toHaveBeenCalledWith(first.data.id, {
+      analyticsOrigin: "manual_job_create",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const after = await (
+      await fetch(`${baseUrl}/api/jobs/${first.data.id}`)
+    ).json();
+    expect(after.data.status).toBe("applied");
+    expect(after.data.appliedAt).toBeTruthy();
+    expect(after.data.suitabilityScore).toBe(75);
   });
 
   it("preserves the application URL path in validation errors", async () => {

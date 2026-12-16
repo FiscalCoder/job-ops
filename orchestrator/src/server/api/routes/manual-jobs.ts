@@ -8,6 +8,10 @@ import { inferManualJobDetails } from "@server/services/manualJob";
 import { fetchManualJobPage } from "@server/services/manualJobPage";
 import { getProfile } from "@server/services/profile";
 import { scoreJobSuitability } from "@server/services/scorer";
+import {
+  markTextOnlyApplied,
+  textOnlyJobUrl,
+} from "@server/services/text-only-job";
 import { settingsRegistry } from "@shared/settings-registry";
 import { type Request, type Response, Router } from "express";
 import { JSDOM, VirtualConsole } from "jsdom";
@@ -36,7 +40,11 @@ const manualJobImportSchema = z.object({
     sourceJobId: z.string().trim().max(500).optional(),
     title: z.string().trim().min(1).max(500),
     employer: z.string().trim().min(1).max(500),
-    jobUrl: z.string().trim().url().max(2000),
+    // Left out for a job you only have as text (an email): applied by email, see text-only-job.ts.
+    jobUrl: z.preprocess(
+      (value) => (value === "" ? undefined : value),
+      z.string().trim().url().max(2000).optional(),
+    ),
     applicationLink: z.string().trim().url().max(2000).optional(),
     location: z.string().trim().max(200).optional(),
     salary: z.string().trim().max(200).optional(),
@@ -242,6 +250,7 @@ manualJobsRouter.post("/import", async (req: Request, res: Response) => {
     const job = input.job;
     const source = cleanOptional(job.source) ?? "manual";
     const sourceJobId = cleanOptional(job.sourceJobId);
+    const textOnly = !job.jobUrl;
 
     if (sourceJobId) {
       const existingJob = await jobsRepo.getJobBySourceJobId(
@@ -258,7 +267,7 @@ manualJobsRouter.post("/import", async (req: Request, res: Response) => {
       sourceJobId: sourceJobId ?? undefined,
       title: job.title.trim(),
       employer: job.employer.trim(),
-      jobUrl: job.jobUrl.trim(),
+      jobUrl: job.jobUrl?.trim() || textOnlyJobUrl(),
       applicationLink: cleanOptional(job.applicationLink) ?? undefined,
       location: cleanOptional(job.location) ?? undefined,
       salary: cleanOptional(job.salary) ?? undefined,
@@ -272,7 +281,9 @@ manualJobsRouter.post("/import", async (req: Request, res: Response) => {
       starting: cleanOptional(job.starting) ?? undefined,
     });
 
-    const skipTailoring = await resolveSkipTailoring(input.skipTailoring);
+    // Text-only jobs are added to tailor a resume for them.
+    const skipTailoring =
+      !textOnly && (await resolveSkipTailoring(input.skipTailoring));
     if (skipTailoring) {
       ok(res, createdJob);
       return;
@@ -345,6 +356,7 @@ manualJobsRouter.post("/import", async (req: Request, res: Response) => {
         });
         await jobsRepo.updateJob(processedJob.id, { status: "ready" });
       }
+      if (textOnly) await markTextOnlyApplied(processedJob.id);
     })().catch((error) => {
       logger.warn("Manual job scoring task failed to start", {
         jobId: processedJob.id,

@@ -152,10 +152,10 @@ const REQUIRED_REVIEW_FIELDS: ReviewFieldConfig[] = [
   {
     id: "draft-jobUrl",
     key: "jobUrl",
-    label: "Job URL",
+    label: "Job URL (leave empty if you apply by email)",
+    // A job you only have as text (an email, a message): Applied once its resume is tailored.
     placeholder: "https://...",
     icon: Link2,
-    required: true,
   },
 ];
 
@@ -472,7 +472,6 @@ export const ManualImportFlow: React.FC<ManualImportFlowProps> = ({
     return (
       draft.title.trim().length > 0 &&
       draft.employer.trim().length > 0 &&
-      draft.jobUrl.trim().length > 0 &&
       draft.jobDescription.trim().length > 0
     );
   }, [draft, step]);
@@ -623,9 +622,11 @@ export const ManualImportFlow: React.FC<ManualImportFlowProps> = ({
         skipTailoring,
       });
       toast.success("Job imported", {
-        description: skipTailoring
-          ? "Saved to Discovered without tailoring. You can tailor it anytime from the job detail view."
-          : "The job was tailored and moved to the ready column.",
+        description: !payload.jobUrl
+          ? "No link: the resume was tailored and the job is marked Applied. Replies in Gmail are tracked as usual."
+          : skipTailoring
+            ? "Saved to Discovered without tailoring. You can tailor it anytime from the job detail view."
+            : "The job was tailored and moved to the ready column.",
       });
       await onImported({
         jobId: created.id,

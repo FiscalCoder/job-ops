@@ -81,6 +81,7 @@ import {
 import type { FilterTab } from "./constants";
 import { MarkExpiredMenuItem } from "./ExpireJobsControls";
 import type { SelectedJobLoadState } from "./useOrchestratorData";
+import { webLink } from "@/client/lib/web-link";
 
 interface JobDetailPanelProps {
   activeTab: FilterTab;
@@ -317,7 +318,7 @@ export const JobDetailPanel: React.FC<JobDetailPanelProps> = ({
   const filenameLanguage = resolveFilenameLanguage({ settings, profile });
 
   const jobLink = selectedJob
-    ? selectedJob.applicationLink || selectedJob.jobUrl
+    ? (webLink(selectedJob.applicationLink || selectedJob.jobUrl) ?? "#")
     : "#";
   const selectedPdfFilename = selectedJob
     ? `${safeFilenamePart(personName || "Unknown", {
@@ -566,8 +567,9 @@ export const JobDetailPanel: React.FC<JobDetailPanelProps> = ({
   if (!selectedJob) {
     if (selectedJobListItem) {
       const isLoadingDetails = selectedJobLoadState !== "error";
-      const listingUrl =
-        selectedJobListItem.applicationLink || selectedJobListItem.jobUrl;
+      const listingUrl = webLink(
+        selectedJobListItem.applicationLink || selectedJobListItem.jobUrl,
+      );
       const summaryPdfMessage = isPdfRegenerating(selectedJobListItem)
         ? PDF_REGENERATING_MESSAGE
         : isPdfStale(selectedJobListItem)

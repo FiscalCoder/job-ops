@@ -88,6 +88,7 @@ import {
 } from "./job-page/JobPageLeftSidebar";
 import { JobPageRightSidebar } from "./job-page/JobPageRightSidebar";
 import { OverviewGhostwriterComposer } from "./job-page/OverviewGhostwriterComposer";
+import { webLink } from "@/client/lib/web-link";
 
 const normalizeMemoryView = (view: string | undefined): JobMemoryView => {
   if (view === "notes" || view === "note") return "note";
@@ -522,7 +523,7 @@ export const JobPage: React.FC = () => {
   const isInProgress = job?.status === "in_progress";
   const isApplied = job?.status === "applied";
   const canLogEvents = (isInProgress || isApplied) && !isClosedStage;
-  const jobLink = job ? job.applicationLink || job.jobUrl : null;
+  const jobLink = job ? webLink(job.applicationLink || job.jobUrl) : null;
   const isBusy = activeAction !== null;
   const isRegeneratingPdf = isPdfRegenerating(job);
   const isStalePdf = isPdfStale(job);
@@ -830,7 +831,7 @@ export const JobPage: React.FC = () => {
                 <div id="job-description-panel">
                   <JobDescriptionPanel
                     description={job.jobDescription}
-                    jobUrl={job.jobUrl}
+                    jobUrl={webLink(job.jobUrl)}
                     onSave={handleSaveJobDescription}
                   />
                 </div>

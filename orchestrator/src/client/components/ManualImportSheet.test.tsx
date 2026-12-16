@@ -305,12 +305,7 @@ describe("ManualImportSheet", () => {
       target: { value: "Acme Labs" },
     });
 
-    expect(importButton).toBeDisabled();
-
-    fireEvent.change(screen.getAllByPlaceholderText("https://...")[0], {
-      target: { value: "https://example.com/jobs/qa-engineer" },
-    });
-
+    // No link needed: a job you only have as text is applied to by email.
     await waitFor(() => expect(importButton).toBeEnabled());
   });
 
