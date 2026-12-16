@@ -42,7 +42,7 @@ import { answerDialogs } from "../unattended/dialogs";
 import type { UnattendedHelp } from "../unattended/helper";
 import { type Onward, readOnward } from "../unattended/page-parts";
 import { captchaShowing, unsolvedCaptcha } from "../unattended/wall";
-import { challengeAfterSubmit } from "./challenge";
+import { challengeAfterSubmit, imageCaptchaShowing } from "./challenge";
 import { recipeHost, unlearn } from "./site-help";
 import { refuseCookies } from "./cookie-banner";
 import { takeoverSkipped } from "./takeover-policy";
@@ -934,6 +934,9 @@ export class RunController {
         return await this.hold(`Still not done after ${MAX_PAGES_SENT} pages`);
       const { page, frame } = (this.driver as TrustedDriver).where();
       if (await captchaShowing(page)) return await this.hold("The form shows a captcha");
+      // A captcha drawn as a picture of text has no frame to see it by: held, never sent to be refused.
+      if (await imageCaptchaShowing(page))
+        return await this.hold("The form shows a captcha: a picture of text to type");
       let button: Onward | null = await frame.evaluate(readOnward);
       // Greyed out or hidden until the page has loaded or taken the upload (Workday's Review, Avature).
       for (let i = 0; (!button || button.disabled) && i < ENABLE_TRIES; i++) {

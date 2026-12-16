@@ -26,3 +26,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: When an open dialog (a sign-in pop-up, or a resume upload still running) covers the page, `readOnward` still picks a Submit/Apply button on the page behind it, so the click lands on the overlay, nothing is sent, and the run waits 60 s and reports "No confirmation"; in two of the three jobs the dialo
 - Fix: When the chosen button sits outside a shown dialog that is `aria-modal`, a native modal dialog, or a dialog whose page behind is marked `aria-hidden`/`inert` (dialogs about cookies don't count, since those are cleared just before the click), and a hit-test at the button's centre doesn't reach it, no
 - Files: `apply-assistant/extension/src/unattended/page-parts.ts`, `apply-assistant/extension/test/onward-behind-dialog.test.ts`
+
+## 2026-12-16
+- Problem: unconfirmed: No confirmation after Submit
+- Cause: The page had an image captcha whose box has no `required`, name or linked label, only a placeholder next to `<img alt="CAPTCHA">`, and nothing in the run checks for that kind. `captchaShowing` only knows captcha iframes, and `problems()` misses the box, so Submit was clicked. The site then showed "c
+- Fix: When the existing captcha check finds nothing, the run now looks in every frame for a shown, empty text box that is worded as a captcha ("captcha", "image text", "characters in the image") or sits alone within four levels of an image whose alt, src, id or class says captcha. If it finds one, it hold
+- Files: `apply-assistant/extension/src/fill/challenge.ts`, `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/test/image-captcha.test.ts`
