@@ -3,6 +3,7 @@ import {
   parseGreenhouseUrl,
   resolveGreenhouseSource,
 } from "@career-boards/greenhouse";
+import { notOurs } from "../../../server/src/links";
 import { classifyApplyUrl } from "../../../server/src/resolver/greenhouse-url";
 import { ashby } from "./boards/ashby";
 import { greenhouse } from "./boards/greenhouse";
@@ -255,7 +256,8 @@ async function resolveEmbedded(
   }
 }
 
-async function followShortLink(deps: LookupDeps, jobId: string, url: string) {
+async function followShortLink(deps: LookupDeps, p: PendingLookup, url: string) {
+  const { jobId } = p;
   let landed: string;
   try {
     await deps.pause();
@@ -285,6 +287,13 @@ async function followShortLink(deps: LookupDeps, jobId: string, url: string) {
       link.postingId,
       link.region,
     );
+  // A job board stands between it and the employer (Himalayas' bot check, a board's own sign-up):
+  // the same job is looked for on the employer's own board instead.
+  if (notOurs(landed)) {
+    const found = await findBoard(deps, p.employer);
+    if (found)
+      return boardLookup(deps, p, found, `${found.method}, past ${new URL(landed).hostname}`);
+  }
   return "short link doesn't lead to a Greenhouse, Ashby or Lever posting";
 }
 
@@ -349,7 +358,7 @@ export async function runTask(
     case "resolve-embedded":
       return resolveEmbedded(deps, p.jobId, task.pageUrl, task.postingId);
     case "follow-short-link":
-      return followShortLink(deps, p.jobId, task.url);
+      return followShortLink(deps, p, task.url);
     case "list-board":
       return boardLookup(deps, p, task, "cached");
     case "find-board": {

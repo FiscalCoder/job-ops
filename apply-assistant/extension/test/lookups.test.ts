@@ -509,6 +509,42 @@ describe("runTask", () => {
     expect(submitted).toHaveLength(2);
   });
 
+  it("follow-short-link: landed on a job board (Himalayas), it looks for the same job on the employer's own board", async () => {
+    const himalayas =
+      "https://himalayas.app/companies/acme/jobs/senior-backend-engineer?utm_source=freehire.me";
+    const web = fakeWeb(
+      { ...board, [himalayas]: () => new Response("Just a moment...", { status: 403 }) },
+      {
+        "https://freehire.me/api/v1/go/hm?src=web": himalayas,
+        "https://freehire.me/api/v1/go/nobody?src=web": himalayas,
+      },
+    );
+    const { deps: d, submitted } = deps(web.fetchImpl, () => ({
+      status: "matched",
+      postingUrl: "https://job-boards.greenhouse.io/acme/jobs/11",
+    }));
+    expect(
+      await runTask(
+        d,
+        pending({ type: "follow-short-link", url: "https://freehire.me/api/v1/go/hm?src=web" }),
+      ),
+    ).toBe("greenhouse board acme: matched https://job-boards.greenhouse.io/acme/jobs/11");
+    expect(submitted[0]).toMatchObject({
+      type: "board",
+      token: "acme",
+      method: "name-slug, past himalayas.app",
+      jobs: [{ id: "11", title: "Senior Backend Engineer" }, { id: "12" }],
+    });
+    // No board of its own found: nothing is reported, and it says so as before.
+    expect(
+      await runTask(
+        d,
+        pending({ type: "follow-short-link", url: "https://freehire.me/api/v1/go/nobody?src=web" }, "Nobody"),
+      ),
+    ).toMatch(/doesn't lead/);
+    expect(submitted).toHaveLength(1);
+  });
+
   it("resolve-embedded: finds the board behind a company careers page", async () => {
     const web = fakeWeb({
       ...board,
