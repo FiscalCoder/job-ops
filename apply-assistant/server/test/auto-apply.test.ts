@@ -126,7 +126,9 @@ describe("which job the server applies to", () => {
 
   it("knows a job board, also where a link led", () => {
     expect(["https://in.indeed.com/viewjob?jk=1", "https://www.linkedin.com/jobs"].every(notOurs)).toBe(true);
-    expect(["https://careers.example.com/indeed", "about:blank", ""].some(notOurs)).toBe(false);
+    // Where freehire's links land: a bot check or the board's own sign-up, never the employer's form.
+    expect(["https://himalayas.app/companies/acme/jobs/x?utm_source=freehire.me", "https://startup.jobs/x-1", "https://www.hirist.tech/j/x", "https://in.whatjobs.com/x"].every(notOurs)).toBe(true);
+    expect(["https://careers.example.com/indeed", "https://jobs.lever.co/himalayas/1", "https://startup.example/jobs", "about:blank", ""].some(notOurs)).toBe(false);
   });
 
   it("three without a confirmation in a row: nothing more today", () => {

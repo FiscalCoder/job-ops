@@ -5,9 +5,13 @@ export interface Linked {
   readonly target: { readonly ats?: string; readonly status?: string; readonly postingUrl?: string | null };
 }
 
-/** Hosts autopilot never opens a job on: their apply flows aren't automated. */
+/**
+ * Hosts autopilot never opens a job on: their apply flows aren't automated. The second half are
+ * boards a click-through link (freehire) lands on: a bot check or their own sign-up stands before
+ * the employer's link, every time (15 Dec log).
+ */
 const NOT_OURS =
-  /(^|\.)(linkedin|indeed|naukri|glassdoor|monster|foundit|shine|instahyre)\.(com|co\.in|in)$/i;
+  /(^|\.)((linkedin|indeed|naukri|glassdoor|monster|foundit|shine|instahyre)\.(com|co\.in|in)|himalayas\.app|startup\.jobs|jobgether\.com|hirist\.(com|tech)|cutshort\.io|jobmesh\.in|naukrigulf\.com|unstop\.com|whatjobs\.com|cake\.me)$/i;
 
 function allowed(url: string | null | undefined): url is string {
   return Boolean(url && URL.canParse(url) && new URL(url).protocol === "https:" && !notOurs(url));
