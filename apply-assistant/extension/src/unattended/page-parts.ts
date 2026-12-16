@@ -283,7 +283,28 @@ export function readOnward(closedToo = false): Onward | null {
   const next = last(NEXT);
   const submit = last(SUBMIT);
   const useNext = next.button && (!submit.button || (next.inForm && submit.inForm));
-  const button = useNext ? next.button : submit.button;
+  // No Next or Submit: a form's own button worded like a job page's Apply (an embedded careers form's
+  // "Apply for this position"). The first one past a field already filled here, never a job page's Apply
+  // before its form; it's sent as a Submit, with every check a Submit gets.
+  const OWN_APPLY = /^apply (for|to) (this|the) (job|position|role|opening|vacancy)$/i;
+  const ownApply = () => {
+    const filled = [
+      ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+        "input:not([type='hidden']):not([type='submit']):not([type='button']):not([type='search']), textarea",
+      ),
+    ].filter((i) => {
+      if (i.closest("header, nav")) return false;
+      if (i instanceof HTMLInputElement && (i.type === "checkbox" || i.type === "radio")) return i.checked;
+      if (i instanceof HTMLInputElement && i.type === "file") return (i.files?.length ?? 0) > 0;
+      return i.value.trim() !== "";
+    });
+    return all.find(
+      (b) =>
+        OWN_APPLY.test(words(b)) &&
+        filled.some((f) => (f.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0),
+    );
+  };
+  const button = (useNext ? next.button : submit.button) ?? ownApply();
   if (!button) {
     // Next in a part of the form that stayed closed though its field is filled (Avature's upload):
     // never a Submit, which may belong to a later step.

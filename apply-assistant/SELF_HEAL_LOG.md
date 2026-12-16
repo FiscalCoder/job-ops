@@ -32,3 +32,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The page had an image captcha whose box has no `required`, name or linked label, only a placeholder next to `<img alt="CAPTCHA">`, and nothing in the run checks for that kind. `captchaShowing` only knows captcha iframes, and `problems()` misses the box, so Submit was clicked. The site then showed "c
 - Fix: When the existing captcha check finds nothing, the run now looks in every frame for a shown, empty text box that is worded as a captcha ("captcha", "image text", "characters in the image") or sits alone within four levels of an image whose alt, src, id or class says captcha. If it finds one, it hold
 - Files: `apply-assistant/extension/src/fill/challenge.ts`, `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/test/image-captcha.test.ts`
+
+## 2026-12-16
+- Problem: held: No Next or Submit button found
+- Cause: The button finder only knows Submit/Next/Continue/Apply/Apply now wordings, so a filled form whose own send button reads "Apply for this position" (an …ded … form; the run saw it under that name in the form's frame on the way in) returned no button and was held after 10 tries; the other three holds 
+- Fix: When no Next or Submit is found, `readOnward` now takes the first shown button worded "Apply for/to this (or the) job/position/role/opening/vacancy" that comes after a field already filled on the page. It's sent as a Submit, so the problem check, the saved "sending" state, the click-once rule and th
+- Files: `apply-assistant/extension/src/unattended/page-parts.ts`, `apply-assistant/extension/test/onward-apply-wording.test.ts`
