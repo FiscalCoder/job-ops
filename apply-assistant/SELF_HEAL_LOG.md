@@ -38,3 +38,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The button finder only knows Submit/Next/Continue/Apply/Apply now wordings, so a filled form whose own send button reads "Apply for this position" (an …ded … form; the run saw it under that name in the form's frame on the way in) returned no button and was held after 10 tries; the other three holds 
 - Fix: When no Next or Submit is found, `readOnward` now takes the first shown button worded "Apply for/to this (or the) job/position/role/opening/vacancy" that comes after a field already filled on the page. It's sent as a Submit, so the problem check, the saved "sending" state, the click-once rule and th
 - Files: `apply-assistant/extension/src/unattended/page-parts.ts`, `apply-assistant/extension/test/onward-apply-wording.test.ts`
+
+## 2026-12-17
+- Problem: held: Claude: The page says "…" and suggests the <employer> main page, so the posting has been removed.
+- Cause: The posting had been taken down, and its hosted … page said "Position Not found..." with a link to the company's main page. The code's closed wording doesn't include "position not found", so Claude was asked, and a Claude "closed" verdict is held for a person instead of expired.
+- Fix: When the existing closed wording finds nothing, the reader now also looks for "position/posting/opening/vacancy/requisition not found" (or "could not be found") in the title, headings or start of the page. Such a page then expires on its own words, with no Claude call and no hold.
+- Files: `apply-assistant/extension/src/autopilot/nav-page.ts`, `apply-assistant/extension/test/nav-position-not-found.test.ts`
