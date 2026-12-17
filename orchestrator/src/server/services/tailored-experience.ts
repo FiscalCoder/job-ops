@@ -157,7 +157,7 @@ export function guardExperience(
     }
     const enough = Math.min(3, role.bullets.length);
     if (kept.length >= enough)
-      experience[role.id] = kept.slice(0, role.bullets.length + 1);
+      experience[role.id] = kept.slice(0, role.bullets.length);
   }
   return { experience, dropped };
 }
@@ -185,7 +185,7 @@ Rules:
 - A fact belongs to the employer it was done at: a note named after a company is about that company only. Never move a project or number to another employer.
 - Copy numbers exactly as the sources give them.
 - Return every id below. Do not change companies, titles or dates.
-- For each id write between 3 and (its current bullet count + 1) bullets, the ones most relevant to the posting first. Prefer work that matches the posting's skills and responsibilities; use the posting's wording for a skill only when the sources show that skill was used.
+- For each id write between 3 bullets and as many as it has now (never more, so the resume keeps its length), the ones most relevant to the posting first. Prefer work that matches the posting's skills and responsibilities; use the posting's wording for a skill only when the sources show that skill was used.
 - Each bullet is one sentence, starts with a past-tense action verb, has at most 40 words, and ends with a result when the sources give one.
 - Plain text only: no markdown, no bullet characters, no first person.
 
