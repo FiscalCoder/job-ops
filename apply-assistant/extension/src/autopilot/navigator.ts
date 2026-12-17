@@ -116,8 +116,8 @@ async function readAll(page: Page): Promise<{ info: NavPage; frames: readonly Fr
   }
 }
 
-async function readFrames(
-  page: Page,
+export async function readFrames(
+  page: Pick<Page, "mainFrame">,
 ): Promise<{ info: NavPage; frames: readonly Frame[] } | null> {
   const frames = [page.mainFrame(), ...page.mainFrame().childFrames()].slice(0, 6);
   const read = await Promise.all(
@@ -127,14 +127,17 @@ async function readFrames(
   if (!main) return null;
   const prefix = (i: number, line: string) => `${i}:${line}`;
   const parts = read.flatMap((r, i) => (r ? [{ r, i }] : []));
+  const apply = parts.flatMap(({ r, i }) => r.apply.map((a) => ({ ...a, ref: prefix(i, a.ref) })));
   return {
     frames,
     info: {
       ...main,
       form: parts.some(({ r }) => r.form),
       login: parts.some(({ r }) => r.login),
-      closed: main.closed,
-      apply: parts.flatMap(({ r, i }) => r.apply.map((a) => ({ ...a, ref: prefix(i, a.ref) }))),
+      // The company's page says nothing and nothing anywhere looks like Apply: the posting's
+      // own frame (a hosted careers widget embedded in the company's page) may say it's gone.
+      closed: main.closed ?? (apply.length ? null : (parts.find(({ r }) => r.closed)?.r.closed ?? null)),
+      apply,
       outline: parts
         .flatMap(({ r, i }) =>
           r.outline

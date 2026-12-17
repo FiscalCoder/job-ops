@@ -44,3 +44,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The posting had been taken down, and its hosted … page said "Position Not found..." with a link to the company's main page. The code's closed wording doesn't include "position not found", so Claude was asked, and a Claude "closed" verdict is held for a person instead of expired.
 - Fix: When the existing closed wording finds nothing, the reader now also looks for "position/posting/opening/vacancy/requisition not found" (or "could not be found") in the title, headings or start of the page. Such a page then expires on its own words, with no Claude call and no hold.
 - Files: `apply-assistant/extension/src/autopilot/nav-page.ts`, `apply-assistant/extension/test/nav-position-not-found.test.ts`
+
+## 2026-12-17
+- Problem: held: Claude: Page says "…" and suggests the <employer> main page; the posting has been removed.
+- Cause: The page reader takes "the posting is closed" only from the main page, but here the company's page …s the hosted … widget in a frame, and only that frame said "Position Not found...". So the code saw nothing, Claude was asked, and Claude's "closed" verdict is held rather than expired; the previous f
+- Fix: When the main page has no closed wording and nothing in any frame looks like Apply, the first frame that says the posting is closed now gives the page's closed reason ("The page says …"). The job then expires on the page's own words, with no Claude call and no hold.
+- Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-closed-in-frame.test.ts`
