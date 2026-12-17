@@ -41,6 +41,7 @@ import {
 } from "./rxresume/document";
 import { applyPdfPaperSizeToResumeData } from "./rxresume/paper-size";
 import { parseV5ResumeData } from "./rxresume/schema/v5";
+import { readTailoredExperience } from "./tailored-experience";
 import { getWritingStyle } from "./writing-style";
 
 export interface PdfResult {
@@ -376,7 +377,10 @@ export async function generatePdf(
     try {
       preparedResume = await prepareTailoredResumeForPdf({
         resumeData: baseResume.data,
-        tailoredContent,
+        tailoredContent: {
+          ...tailoredContent,
+          experience: readTailoredExperience(jobId),
+        },
         jobDescription,
         selectedProjectIds,
         jobId,

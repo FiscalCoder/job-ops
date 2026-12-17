@@ -3,6 +3,10 @@ import { getSetting } from "@server/repositories/settings";
 import { getOriginalEnvValue } from "@server/services/envSettings";
 import { resolveResumeProjectsSettings } from "@server/services/resumeProjects";
 import {
+  applyTailoredExperience,
+  type TailoredExperience,
+} from "@server/services/tailored-experience";
+import {
   resolveTracerPublicBaseUrl,
   rewriteResumeLinksWithTracer,
 } from "@server/services/tracer-links";
@@ -375,6 +379,7 @@ export async function prepareTailoredResumeForPdf(args: {
     summary?: string | null;
     headline?: string | null;
     skills?: TailoredSkillsInput;
+    experience?: TailoredExperience | null;
   };
   jobDescription: string;
   selectedProjectIds?: string | null;
@@ -396,6 +401,7 @@ export async function prepareTailoredResumeForPdf(args: {
     resumeData: workingCopy,
     tailoredContent: args.tailoredContent,
   });
+  applyTailoredExperience(workingCopy, args.tailoredContent.experience);
 
   const { catalog } = extractProjectsFromResumeV5(workingCopy);
   const { resumeProjects } = resolveResumeProjectsSettings({

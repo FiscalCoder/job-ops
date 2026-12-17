@@ -45,6 +45,7 @@ import {
 } from "../services/resumeProjects";
 import { LlmNotConfiguredError } from "../services/scorer";
 // Fork (tailoring-guard.ts): generateTailoring with the resume-evidence gate.
+import { tailorExperienceForJob } from "../services/tailored-experience";
 import { generateTailoring } from "../services/tailoring-guard";
 import {
   type PendingChallenge,
@@ -934,6 +935,15 @@ export async function summarizeJob(
           };
         }
       }
+
+      // Fork: per-job experience bullets from your work notes (off unless WORK_NOTES_TAILORING=1).
+      if (shouldUpdateAllTailoring)
+        await tailorExperienceForJob(
+          job.id,
+          job.jobDescription || "",
+          profile,
+          options?.force,
+        );
 
       // 2. Suggest Projects
       let selectedProjectIds = job.selectedProjectIds;
