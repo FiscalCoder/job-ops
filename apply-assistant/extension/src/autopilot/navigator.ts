@@ -63,6 +63,8 @@ interface Deps {
   readonly stopped: () => boolean;
   /** Only check the page (closed? broken?), never click: a known system's posting. */
   readonly checkOnly?: boolean;
+  /** With checkOnly: the run fills the page as it is (Greenhouse), so a form not on show is opened by its Apply first. */
+  readonly openApply?: boolean;
   /** The job's link as opened: a page elsewhere means it redirected (a removed posting). */
   readonly link?: string;
   /** Unattended: gets past a sign-up, sign-in or emailed code for you. */
@@ -332,7 +334,7 @@ async function walk(
       if (info.closed)
         return { kind: "closed", tabId, url: info.url, reason: `${PAGE_SAYS} "${info.closed}"` };
       // A known system's posting, open: its run finds the form itself.
-      if (deps.checkOnly) return { kind: "form", tabId, url: info.url };
+      if (deps.checkOnly && !applyBeforeRun(info, deps, hop)) return { kind: "form", tabId, url: info.url };
       // With an Apply button not tried yet, an email box is the header's sign-in or job alerts (Cisco), not in the way.
       const applyFirst =
         !info.login && info.apply.length > 0 && (nothingHappened || info.apply.some((a) => !triedTexts.has(a.text.toLowerCase())));
@@ -452,6 +454,30 @@ async function walk(
     url: (await chrome.tabs.get(tabId).catch(() => null))?.url ?? "",
     reason: `No form after ${MAX_HOPS} clicks: ${history.slice(-2).join("; ")}`,
   };
+}
+
+/**
+ * A known system's posting on the company's own page, its form not on show (in a closed
+ * "Application" tab, or a frame its Apply loads): a run that fills the page as it is would find
+ * no field and no Submit there. So its Apply is clicked once first, only on the posting's page as
+ * linked (never a page it redirected to, whose Apply may be another job's), and never past a sign-in.
+ */
+export function applyBeforeRun(
+  info: NavPage,
+  deps: Pick<Deps, "checkOnly" | "openApply" | "link">,
+  hop: number,
+): boolean {
+  return (
+    deps.checkOnly === true &&
+    deps.openApply === true &&
+    hop === 0 &&
+    !info.form &&
+    !info.closed &&
+    !info.login &&
+    info.apply.length > 0 &&
+    deps.link !== undefined &&
+    pathOf(deps.link) === pathOf(info.url)
+  );
 }
 
 function summary(info: NavPage): string {

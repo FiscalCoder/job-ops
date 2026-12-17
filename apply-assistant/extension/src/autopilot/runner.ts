@@ -287,6 +287,8 @@ export class Autopilot {
         trace,
         stopped,
         checkOnly: ats,
+        // Greenhouse's run fills the page as it is (below): a form behind its Apply is opened first.
+        openApply: ats && item.target.ats === "greenhouse",
         link,
         ...(help
           ? {

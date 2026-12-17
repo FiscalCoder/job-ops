@@ -50,3 +50,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The page reader takes "the posting is closed" only from the main page, but here the company's page …s the hosted … widget in a frame, and only that frame said "Position Not found...". So the code saw nothing, Claude was asked, and Claude's "closed" verdict is held rather than expired; the previous f
 - Fix: When the main page has no closed wording and nothing in any frame looks like Apply, the first frame that says the posting is closed now gives the page's closed reason ("The page says …"). The job then expires on the page's own words, with no Claude call and no hold.
 - Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-closed-in-frame.test.ts`
+
+## 2026-12-17
+- Problem: held: No Next or Submit button found
+- Cause: For Greenhouse jobs the navigator only checks that the posting is open and never …s, so a company page that keeps its …ded form in a closed "Application" tab (or loads it with its Apply button) went to the run with the form hidden: only the resume was planned, no Submit was on show, and it held (job
+- Fix: When a Greenhouse posting's page, as linked (not a page it redirected to, not a sign-in, not closed), shows no form but has an Apply button, the navigator …s that Apply once before handing over to the run; in every other case it hands over as before.
+- Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/src/autopilot/runner.ts`, `apply-assistant/extension/test/nav-apply-before-run.test.ts`
