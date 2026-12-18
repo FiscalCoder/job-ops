@@ -15,6 +15,11 @@ Every ten minutes from 9:00 to 22:00 in India, one round (`auto-apply.sh`, `appl
 3. A fresh browser opens the job, fills it and submits it once. What can't be settled is held, with why.
 4. The outcome goes into `state/log.jsonl`; after 22:00 your phone gets the day's list.
 
+Before picking, a Workday email "A Task Awaits You: Complete Questionnaire" that Job Ops matched to a
+job is done (`tasks.ts`): it signs in to that company's Candidate Home with the account the
+application made, answers each To Do task as forms are answered, and submits it. A required question
+without an answer leaves that task to you; your phone hears either way. Two tries per email at most.
+
 | Limit | |
 |---|---|
 | Sent in a day | 15; held or closed ones don't count, the next job starts at once |

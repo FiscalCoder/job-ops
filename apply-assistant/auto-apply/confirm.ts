@@ -13,6 +13,8 @@ export interface InboxMessage {
   readonly snippet: string;
   readonly receivedAt: number;
   readonly messageType: string;
+  /** The job Job Ops matched it to, if any. */
+  readonly matchedJobId?: string | null;
 }
 
 export interface Confirmation {

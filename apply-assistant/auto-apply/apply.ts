@@ -4,6 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { type Applied, applyingNow, type Attempt, claudeSpentToday, DAILY_CLAUDE, localDay, localHour, LIMITS, openJobs, type Outcome, pickJob, type QueuedJob, summary, systemOf, type Tried } from "./pick.ts";
 import { confirmations, type InboxMessage } from "./confirm.ts";
+import { type Account, candidateHome, doTasks, type TaskEntry, workdayTasks } from "./tasks.ts";
 
 /**
  * One round (auto-apply.sh, every ten minutes): picks one job and applies to it with the extension,
@@ -27,6 +28,8 @@ const TIME_ZONE = process.env.TZ ?? "Asia/Kolkata";
 const LOG = path.join(STATE, "log.jsonl");
 const FIRST = path.join(STATE, "first");
 const SUMMARY = path.join(STATE, "summary-day");
+/** Workday task emails: one line per try (tasks.ts); two tries at most. */
+const TASK_TRIES = path.join(STATE, "task-tries");
 /** The extension gives a job up after 25 minutes. */
 const JOB_MS = Number(process.env.JOB_MINUTES ?? 30) * 60_000;
 const LOOK_MS = 5_000;
@@ -93,7 +96,7 @@ async function everything(now: Date) {
   return { now, timeZone: TIME_ZONE, queue, attempts, applied: sent.jobs, tried: history(), first };
 }
 
-async function openBrowser(): Promise<Browser> {
+async function openBrowser(withExtension = true): Promise<Browser> {
   const profile = path.join(STATE, "profile");
   mkdirSync(profile, { recursive: true });
   // Left by a browser that was cut off; its container is gone.
@@ -110,8 +113,7 @@ async function openBrowser(): Promise<Browser> {
     args: [
       "--remote-debugging-pipe",
       `--user-data-dir=${profile}`,
-      `--disable-extensions-except=${EXTENSION}`,
-      `--load-extension=${EXTENSION}`,
+      ...(withExtension ? [`--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`] : []),
       "--no-first-run",
       "--no-default-browser-check",
       "--password-store=basic",
@@ -206,6 +208,7 @@ async function round(): Promise<void> {
   const full = await claudeFull();
   if (full) return say(`Waiting: ${full}`);
   if (claudeSpentToday(history(), now)) return say("Waiting: the day's Claude tokens are used; they start again at midnight UTC");
+  await workdayQuestionnaires(now).catch((error: unknown) => say(`Workday tasks failed: ${String(error).slice(0, 200)}`));
   const { job, why } = pickJob({ ...(await everything(now)), extra });
   say(why);
   if (!job) return;
@@ -241,6 +244,42 @@ async function confirmByEmail(now: Date): Promise<void> {
     await call(JOB_OPS, `/api/jobs/${jobId}/apply`, { method: "POST", body: {} });
     await call(JOB_OPS, `/api/post-application/inbox/${messageId}/approve`, { method: "POST", body: { jobId, decidedBy: "auto-apply" } });
     say(`confirmed by email: ${jobId}`);
+  }
+}
+
+/** "A Task Awaits You: Complete Questionnaire": done in the company's Candidate Home (tasks.ts). */
+async function workdayQuestionnaires(now: Date): Promise<void> {
+  const tries = existsSync(TASK_TRIES) ? readFileSync(TASK_TRIES, "utf8").split("\n").filter(Boolean) : [];
+  const done = new Set(tries.filter((id, i) => tries.indexOf(id) !== i));
+  const { items } = await call<{ items: { message: InboxMessage }[] }>(JOB_OPS, "/api/post-application/inbox?limit=200");
+  const homes = await Promise.all(
+    workdayTasks(items.map((i) => i.message), done, now).map(async (task) => ({
+      ...task,
+      home: candidateHome((await call<{ events: { message: string }[] }>(SERVER, `/trace/jobs/${task.jobId}`)).events.map((e) => e.message)),
+    })),
+  );
+  const first = homes[0];
+  if (!first) return;
+  // One sign-in shows every task of that account.
+  const same = homes.filter((t) => t.home === first.home);
+  appendFileSync(TASK_TRIES, same.map((t) => `${t.messageId}\n`).join(""));
+  if (!first.home) return say(`Workday task for ${first.jobId}: its run never reached a Workday site`);
+  const host = new URL(first.home).host;
+  const account = await call<Account & { ready: boolean }>(SERVER, `/jobs/${first.jobId}/account`, { method: "POST", body: { host } });
+  if (!account.ready) return tell("Workday task", `${host}: no working account there, so its questionnaire is yours to do`);
+  const browser = await openBrowser(false);
+  try {
+    // shortcut: every task is answered with the first email's job, fine while questions are the employer's own.
+    const answer = async (fields: unknown[]) =>
+      (await call<{ entries: TaskEntry[] }>(SERVER, `/plans/${first.jobId}/page`, { method: "POST", body: { system: "workday", step: "Questionnaire", fields } })).entries;
+    const { done: finished, left } = await doTasks(await browser.newPage(), first.home, account, answer);
+    // Tried once more only when it broke; a finished or answered-as-far-as-possible task isn't.
+    appendFileSync(TASK_TRIES, same.map((t) => `${t.messageId}\n`).join(""));
+    say(`Workday tasks at ${host}: ${finished} done${left.length ? `, left: ${left.join("; ")}` : ""}`);
+    tell("Workday task", `${host}: ${finished} questionnaire(s) submitted${left.length ? `; still to do: ${left.join("; ")}` : ""}`);
+  } finally {
+    await Promise.race([browser.close().catch(() => {}), sleep(15_000)]);
+    browser.process()?.kill("SIGKILL");
   }
 }
 

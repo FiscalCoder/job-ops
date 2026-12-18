@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { confirmations, type InboxMessage } from "../../auto-apply/confirm.js";
 import { claudeSpentToday, type Attempt, companyOf, LIMITS, type PickInput, pickJob, type QueuedJob, summary, systemOf, type Tried } from "../../auto-apply/pick.js";
+import { candidateHome, workdayTasks } from "../../auto-apply/tasks.js";
 import { endedOnHomePage, notOurs } from "../src/links.js";
 
 const NOON = new Date("2026-12-21T06:30:00Z"); // 12:00 in India
@@ -230,5 +231,26 @@ describe("confirmations", () => {
     const early = mail("m1", { receivedAt: Date.parse("2026-12-21T04:58:00Z") });
     expect(confirmations([t("a", "Acme Labs")], [early], now)).toHaveLength(1);
     expect(confirmations([t("a", "Acme Labs", "The site refused the page: Required and still empty: Phone")], [mail("m1", {})], now)).toHaveLength(1);
+  });
+});
+
+describe("Workday questionnaire tasks", () => {
+  const now = new Date("2026-12-19T06:00:00Z");
+  const mail = (id: string, over: Partial<InboxMessage> = {}): InboxMessage => ({
+    id, fromDomain: "myworkday.com", senderName: "Acme Human Resources", subject: "A Task Awaits You: Complete Questionnaire - Review Candidate for Job Application", snippet: "Please log into the Workday system to complete this action.",
+    receivedAt: now.getTime() - 2 * 3600_000, messageType: "update", matchedJobId: `job-${id}`, ...over,
+  });
+  it("takes a matched task email, not one done, unmatched, old, or about something else", () => {
+    const items = [mail("a"), mail("done"), mail("free", { matchedJobId: null }), mail("old", { receivedAt: now.getTime() - 20 * 86_400_000 }), mail("other", { subject: "A Task Awaits You: Review Offer" }), mail("fake", { fromDomain: "example.com" })];
+    expect(workdayTasks(items, new Set(["done"]), now)).toEqual([{ messageId: "a", jobId: "job-a" }]);
+  });
+  it("finds the Candidate Home from the run's trail, the last Workday site it was on", () => {
+    expect(candidateHome([
+      "Autopilot opened https://jobs.acme.com/job/pune/1",
+      'Clicked "Apply" → opened a new tab (https://acme.wd5.myworkdayjobs.com/2/job/Pune/Engineer_1/apply)',
+      "On https://acme.wd5.myworkdayjobs.com/en-US/2/job/Pune/Engineer_1/apply/applyManually: the form is here",
+    ])).toBe("https://acme.wd5.myworkdayjobs.com/2/userHome");
+    expect(candidateHome(["On https://acme.wd3.myworkdayjobs.com/en-GB/External_Careers/login: signing in"])).toBe("https://acme.wd3.myworkdayjobs.com/External_Careers/userHome");
+    expect(candidateHome(["On https://boards.greenhouse.io/acme/jobs/1: the form is here"])).toBeNull();
   });
 });
