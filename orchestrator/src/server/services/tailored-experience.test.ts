@@ -66,6 +66,7 @@ describe("tailored experience", () => {
           "Built a GenAI coding check in Python with an LLM fallback, reaching 95% accuracy.",
           "Migrated 12 services to Kubernetes, cutting deployment failures by 30%.",
           "Wrote runbooks for the on-call team rotation and new engineers.",
+          "Shipped an LLM-based coding check in Python reaching 95% accuracy.",
           "Led a Storybook design system used by 40 engineers across teams.", // Beta's work
           "Cut cloud costs by 60% with autoscaling tuned for traffic peaks.", // invented
         ],
@@ -77,7 +78,8 @@ describe("tailored experience", () => {
       roles,
       notes,
     );
-    expect(experience["exp-a"]).toHaveLength(3);
+    expect(experience["exp-a"]).toHaveLength(3); // capped at the base count of 3
+    expect(dropped.join("\n")).not.toMatch(/LLM-based/);
     expect(experience["exp-a"]?.join(" ")).not.toMatch(/Storybook|60%/);
     // Beta is left with one backed bullet, too few: it keeps its base bullets.
     expect(experience["exp-b"]).toBeUndefined();

@@ -125,7 +125,12 @@ export function bulletProblem(
 ): string | null {
   const words = bullet.split(/\s+/).filter(Boolean).length;
   if (words < 6 || words > MAX_WORDS) return `${words} words`;
-  const unbacked = unverifiedFacts(bullet, factSources([sourcesText]));
+  // "LLM-based", "GenAI-powered": the name is what needs backing, not the suffix.
+  const named = bullet.replace(
+    /-(based|powered|driven|first|native)\b/gi,
+    " $1",
+  );
+  const unbacked = unverifiedFacts(named, factSources([sourcesText]));
   const lower = sourcesText.toLowerCase().replace(/\s+/g, "");
   for (const unit of bullet.match(UNIT_NUMBER) ?? [])
     if (!lower.includes(unit.toLowerCase().replace(/\s+/g, "")))
