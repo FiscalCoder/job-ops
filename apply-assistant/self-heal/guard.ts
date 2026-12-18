@@ -57,6 +57,12 @@ export function parseDiff(diff: string): FileChange[] {
     });
 }
 
+/** The line with every private text in it hidden, the longest first so none is left in part. */
+const hide = (line: string, secrets: readonly string[]): string =>
+  [...secrets]
+    .sort((x, y) => y.length - x.length)
+    .reduce((text, s) => text.replace(new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), "⟪private⟫"), line);
+
 /** Why this fix is refused; empty when it may go on to the tests. */
 export function refusals(changes: readonly FileChange[], secrets: readonly string[]): string[] {
   const out: string[] = [];
@@ -75,10 +81,13 @@ export function refusals(changes: readonly FileChange[], secrets: readonly strin
     const risky = added.find((l) => NO_NEW.test(l));
     if (risky) out.push(`${path}: not allowed in a fix: ${risky.trim().slice(0, 120)}`);
     if (added.some((l) => SECRET.test(l))) out.push(`${path}: looks like it holds a key or an email address`);
-    const text = added.join("\n").toLowerCase();
-    // The private text itself isn't repeated: this reason goes back to Claude.
-    if (secrets.some((s) => text.includes(s.toLowerCase())))
-      out.push(`${path}: holds a company's name or one of the candidate's own answers; use made-up ones`);
+    // The private text itself isn't repeated: this reason goes back to Claude. Its line is, with
+    // the text hidden, so the second try knows what to replace.
+    const leaky = added.filter((l) => hide(l, secrets) !== l).slice(0, 3);
+    if (leaky.length)
+      out.push(
+        `${path}: holds a company's name or one of the candidate's own answers (hidden as ⟪private⟫ below); use made-up ones:\n${leaky.map((l) => `    ${hide(l.trim(), secrets).slice(0, 160)}`).join("\n")}`,
+      );
   }
   if (!source.length) out.push("Only tests were changed");
   if (source.length > LIMITS.sourceFiles) out.push(`${source.length} source files changed (at most ${LIMITS.sourceFiles})`);

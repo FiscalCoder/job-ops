@@ -128,6 +128,12 @@ describe("what a self-heal fix may change", () => {
     expect(said).toContain("company's name");
     expect(said).not.toMatch(/initech/i);
   });
+
+  it("shows which line holds it, with the private text hidden", () => {
+    const said = why(diff(SRC, ["  ok();", '  if (board === "Initech Careers") late();']) + TEST, ["initech"]);
+    expect(said).toContain('if (board === "⟪private⟫ Careers") late();');
+    expect(said).not.toContain("ok();");
+  });
 });
 
 const problem = (key: string, more: Partial<Problem> = {}): Problem => ({ key, kind: "failure", count: 1, systems: ["workday"], jobs: ["j"], last: "2026-12-14T00:00:00Z", fixable: true, ...more });
