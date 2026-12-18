@@ -118,6 +118,10 @@ function notesFor(
 /** "5X", "50ms", "13–15s": numbers fact-guard skips because a unit is glued on. */
 const UNIT_NUMBER = /\d+(?:\.\d+)?\s*(?:x|ms|s|min|hrs?|h)\b/gi;
 
+/** Openings that undersell a senior engineer's work. */
+const WEAK_OPENING =
+  /^(helped|worked on|assisted|participated|was responsible|responsible for|utilized|made|did)\b/i;
+
 /** Why a bullet can't be used, or null when its employer's sources back it. */
 export function bulletProblem(
   bullet: string,
@@ -125,6 +129,8 @@ export function bulletProblem(
 ): string | null {
   const words = bullet.split(/\s+/).filter(Boolean).length;
   if (words < 6 || words > MAX_WORDS) return `${words} words`;
+  const weak = bullet.match(WEAK_OPENING)?.[0];
+  if (weak) return `weak opening verb: ${weak}`;
   // "LLM-based", "GenAI-powered": the name is what needs backing, not the suffix.
   const named = bullet.replace(
     /-(based|powered|driven|first|native)\b/gi,
@@ -189,12 +195,14 @@ Rules:
 - Use only facts from BASE RESUME and WORK NOTES. Never invent a tool, number, team size, client, award or result.
 - A fact belongs to the employer it was done at: a note named after a company is about that company only. Never move a project or number to another employer.
 - When you use a number, copy it exactly as the sources give it.
-- Every reader must see how good each point is: an HR screener with no technical background, a tech manager and a developer. Build each bullet as: the result first, in plain words (what changed for the business, users or team); then briefly how; tool names last, in brackets.
+- Every reader must see how good each point is: an HR screener with no technical background, a tech manager and a developer. Put the result early, in plain words (what changed for the business, users or team), then how. Name each tool inside the sentence where it did the work ("by moving Kubernetes to Karpenter autoscaling"), never as a bracketed list.
 - Prefer numbers in units anyone understands: money, minutes, days, revenue, people, before and after. Leave out evaluation statistics, sample counts, percentiles, model and prompt internals and step-by-step method; the notes are detailed interview prep, not resume text.
 - One headline result per bullet, at most two numbers.
 - Return every id below. Do not change companies, titles or dates.
 - For each id write between 3 bullets and as many as it has now (never more, so the resume keeps its length), the ones most relevant to the posting first. Prefer work that matches the posting's skills and responsibilities; use the posting's wording for a skill only when the sources show that skill was used.
-- Each bullet is one sentence, starts with a past-tense action verb (Cut, Grew, Led, Made, Built) and has at most 40 words.
+- Each bullet is one sentence of about 30 words (never over 40). Put the two strongest bullets for the posting first in each role.
+- Start each bullet with a strong past-tense verb that fits a senior software engineer: Led, Architected, Designed, Built, Engineered, Re-engineered, Migrated, Automated, Optimized, Scaled, Reduced, Cut, Doubled, Shipped, Launched, Diagnosed, Mentored. Never start with weak verbs such as Helped, Worked on, Assisted, Participated, Was responsible for, Utilized or Made. Vary them so no two bullets in a role start alike.
+- The verb must match what the sources show: use Led, Architected or Owned only where the sources say you led, designed or owned it.
 - Plain text only: no markdown, no bullet characters, no first person.
 
 # JOB POSTING

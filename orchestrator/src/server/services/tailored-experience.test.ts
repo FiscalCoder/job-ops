@@ -69,6 +69,7 @@ describe("tailored experience", () => {
           "Shipped an LLM-based coding check in Python reaching 95% accuracy.",
           "Led a Storybook design system used by 40 engineers across teams.", // Beta's work
           "Cut cloud costs by 60% with autoscaling tuned for traffic peaks.", // invented
+          "Helped migrate 12 services to Kubernetes, cutting deployment failures by 30%.", // weak verb
         ],
         "exp-b": [
           "Cut build time by 10X with Webpack caching changes everywhere.", // wrong number
@@ -85,6 +86,7 @@ describe("tailored experience", () => {
     expect(experience["exp-b"]).toBeUndefined();
     expect(dropped.join("\n")).toMatch(/Storybook/);
     expect(dropped.join("\n")).toMatch(/10X/);
+    expect(dropped.join("\n")).toMatch(/weak opening verb: Helped/);
   });
 
   it("writes the bullets into the matching entry only", () => {
