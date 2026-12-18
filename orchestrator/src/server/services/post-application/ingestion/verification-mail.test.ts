@@ -170,3 +170,51 @@ it("linksIn reads a link only written out as text (Workday's activation link)", 
     ),
   ).toEqual({ code: null, link });
 });
+
+describe("JOIN's link to finish an application", () => {
+  const join = { host: "join.com", employer: "CONROO GmbH" };
+  const text =
+    "Complete your application Your application is almost complete but it will not be submitted until you finalize it by clicking on the button and filling out the form. Complete application";
+  const decoys = [
+    "https://join.com/imprint",
+    "https://join.com/terms/",
+    "https://et.join.com/track/click/31117411/join.com?p=abc",
+  ];
+
+  it("takes the sign-in link of the first email and of a reminder", () => {
+    for (const link of [
+      "https://join.com/auth/candidates/123456789/0a1b2c3d4e5f60718293a4b5c6d7e8f9?applicationId=56598341",
+      "https://join.com/auth/candidates/complete-application/c3a6dfe4c0280c969c0a2bab3fd64be2?applicationId=56598341",
+    ]) {
+      const mail = email({
+        from: "noreply@join.com",
+        subject: "Reminder: Complete your application to CONROO GmbH",
+        text,
+        links: [...decoys.slice(0, 1), link, ...decoys.slice(1)],
+      });
+      expect(pickVerification([mail], join)).toEqual({ code: null, link });
+    }
+  });
+
+  it("takes no link of an email that asks nothing of you", () => {
+    const mail = email({
+      from: "noreply@join.com",
+      subject: "New jobs for you",
+      text: "Jobs you may like",
+      links: ["https://join.com/auth/candidates/123/abc", ...decoys],
+    });
+    expect(pickVerification([mail], join)).toBeNull();
+  });
+
+  it("still takes a plain confirmation link, as before", () => {
+    const link =
+      "https://join.com/auth/candidates/verify-account?loginToken=abc&applicationId=1";
+    const mail = email({
+      from: "noreply@join.com",
+      subject: "Verify your account to finalise your application to hurra.com",
+      text: "Please confirm your email address to finalise your application",
+      links: [link, ...decoys],
+    });
+    expect(pickVerification([mail], join)?.link).toBe(link);
+  });
+});

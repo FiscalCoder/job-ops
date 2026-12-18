@@ -14,13 +14,17 @@ const extensionDir = fileURLToPath(new URL("../.output/chrome-mv3", import.meta.
 const SERVER_HOST = "apply.hueint.com";
 const PASSWORD = "Xk7!mPq2@vRt9$Lw";
 const RENEWED = "Qn4#tWz8!hJm2$Rp";
+// arbeitnow's own form only starts the application at JOIN, which emails a link to its last steps.
+const ARBEITNOW = "https://www.arbeitnow.com:8443";
+const JOIN = "https://join.com:8443";
+const JOIN_LINK = `${JOIN}/auth/candidates/complete-application/tok?applicationId=1`;
 const at = (id, p = "/job") => `https://careers.${id}.example:8443${p}`;
 
-const IDS = ["code", "signup", "silent", "captcha", "salary", "unsure", "exists", "refused", "closed", "dead", "workday", "slow", "school", "late", "hung", "sentbefore", "twice", "upload", "notasked", "reset", "gate", "earlier", "latecode"].filter((id) => !process.env.ONLY || process.env.ONLY.split(",").includes(id));
+const IDS = ["code", "signup", "silent", "captcha", "salary", "unsure", "exists", "refused", "closed", "dead", "workday", "slow", "school", "late", "hung", "sentbefore", "twice", "upload", "notasked", "reset", "gate", "earlier", "latecode", "join"].filter((id) => !process.env.ONLY || process.env.ONLY.split(",").includes(id));
 const JOBS = IDS.map((jobId, i) => ({
   jobId,
   score: 99 - i,
-  jobUrl: jobId === "dead" ? "https://careers.dead.invalid/job" : jobId === "workday" ? "https://acme.workday.myworkdayjobs.com:8443/en-US/careers/job/Engineer_R1" : jobId === "late" ? "https://late.late.myworkdayjobs.com:8443/en-US/careers/job/Engineer_R2/apply/applyManually" : at(jobId),
+  jobUrl: jobId === "dead" ? "https://careers.dead.invalid/job" : jobId === "join" ? `${ARBEITNOW}/jobs/acme` : jobId === "workday" ? "https://acme.workday.myworkdayjobs.com:8443/en-US/careers/job/Engineer_R1" : jobId === "late" ? "https://late.late.myworkdayjobs.com:8443/en-US/careers/job/Engineer_R2/apply/applyManually" : at(jobId),
   title: `Engineer ${jobId}`,
   employer: jobId,
   applicationLink: null,
@@ -188,6 +192,16 @@ const SITES = {
      });`,
   ),
   [at("latecode", "/form2")]: form("", THANKS),
+  [`${ARBEITNOW}/jobs/acme`]: page(
+    `<h1>Engineer</h1><form id="f">${FIELDS}<button type="submit">Submit application</button></form>`,
+    `document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); ${hit("quick")}; document.body.innerHTML = "<h1>Engineer</h1><p>Applied today</p><p>Your job application has been sent successfully.</p>"; });`,
+  ),
+  [JOIN_LINK]: page(`<h1>Confirm your CV</h1><p>Resume.pdf</p><button id="go">Continue</button>`, `document.getElementById("go").onclick = () => { ${hit("cv")}; location.href = "/apply/2/phone"; };`),
+  [`${JOIN}/apply/2/phone`]: page(
+    `<h1>How can we reach you?</h1><form id="f"><p><label for="phone">Phone</label><input id="phone" name="phone"></p><button type="submit">Continue</button></form>`,
+    `document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); fetch("/hit?what=next&data=" + encodeURIComponent(JSON.stringify(Object.fromEntries(new FormData(e.target))))).then(() => { location.href = "/apply/2/send"; }); });`,
+  ),
+  [`${JOIN}/apply/2/send`]: page(`<h1>Review</h1><p>All set.</p><button id="go">Submit application</button>`, `document.getElementById("go").onclick = () => { ${hit("submit")}; ${THANKS} };`),
   [at("earlier")]: jobPage("/signin"),
   [at("earlier", "/signin")]: SIGNIN,
   [at("earlier", "/signup")]: SIGNUP,
@@ -352,7 +366,7 @@ function stubServer(route, url) {
       return ok(route, {
         code: host.includes("code") || at_("workday").some((h) => h.what === "verified") ? "481920" : null,
         // Only once it was asked for: an older email is never the one.
-        link: host.includes("earlier") ? (body().older ? at("earlier", "/verify?t=1") : null) : host.includes("reset") ? (at_("reset").some((h) => h.what === "forgot") ? at("reset", "/newpass?t=1") : null) : host.includes("workday") ? `${WD}/activate?t=1` : host.includes("signup") ? at("signup", "/verify?t=1") : null,
+        link: host === "join.com" ? (hits.some((h) => h.what === "quick") ? JOIN_LINK : null) : host.includes("earlier") ? (body().older ? at("earlier", "/verify?t=1") : null) : host.includes("reset") ? (at_("reset").some((h) => h.what === "forgot") ? at("reset", "/newpass?t=1") : null) : host.includes("workday") ? `${WD}/activate?t=1` : host.includes("signup") ? at("signup", "/verify?t=1") : null,
       });
   }
   if (/\/repair$/.test(url.pathname)) {
@@ -420,7 +434,7 @@ const context = await chromium.launchPersistentContext(profile, {
   headless: true,
   viewport: { width: 1280, height: 900 },
   ignoreHTTPSErrors: true,
-  args: [`--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`, "--host-resolver-rules=MAP *.example 127.0.0.1, MAP *.myworkdayjobs.com 127.0.0.1", "--ignore-certificate-errors"],
+  args: [`--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`, "--host-resolver-rules=MAP *.example 127.0.0.1, MAP *.myworkdayjobs.com 127.0.0.1, MAP www.arbeitnow.com 127.0.0.1, MAP join.com 127.0.0.1", "--ignore-certificate-errors"],
 });
 // Playwright closes pop-ups by itself unless somebody listens: here the extension has to.
 context.on("page", (p) => p.on("dialog", () => {}));
@@ -461,12 +475,18 @@ try {
   check("a page that only says to sign in: Claude's \"Sign in\" opened, signed in, sent", at_("gate").some((h) => h.what === "signin") && status("gate") === "submitted", about("gate"));
   check("no new confirmation email: the earlier one's unopened link is opened, then signed in and sent", at_("earlier").some((h) => h.what === "verified") && status("earlier") === "submitted", about("earlier"));
   check("a code whose boxes come a moment after the page changed: entered, not taken for questions, and sent", at_("latecode").some((h) => h.what === "code-481920") && status("latecode") === "submitted", about("latecode"));
+  const on = (host, what) => hits.filter((h) => h.host.startsWith(host) && h.what === what).length;
+  check(
+    "arbeitnow's form isn't taken as sent: JOIN's emailed link is opened, its steps filled, and its Submit sends once",
+    on("www.arbeitnow.com", "quick") === 1 && on("join.com", "cv") === 1 && hits.find((h) => h.host.startsWith("join.com") && h.what === "next")?.data?.phone === "9876543210" && on("join.com", "submit") === 1 && status("join") === "submitted",
+    about("join") + JSON.stringify(hits.filter((h) => /arbeitnow|join\.com/.test(h.host))),
+  );
   check("a refused Submit isn't clicked again", submits("refused") === 1 && status("refused") === "unconfirmed", about("refused"));
   check("only the posting that says it's closed is expired; a dead link is held", JSON.stringify(expired) === '["closed"]' && status("dead") === "held", JSON.stringify(expired) + about("dead"));
   check("a job it may have sent before is never opened again", !opened.has("careers.sentbefore.example"));
   check("a job not on the list is never opened", !opened.has("careers.notasked.example"));
-  check("\"sending\" is saved before every Submit", history.filter((h) => h.status === "sending").every((h) => h.submits === 0) && history.filter((h) => h.status === "sending").length === 15, JSON.stringify(history));
-  check("marked applied only when confirmed", ended.filter((o) => o === "submitted").length === 12, JSON.stringify(ended));
+  check("\"sending\" is saved before every Submit", history.filter((h) => h.status === "sending").every((h) => h.submits === 0) && history.filter((h) => h.status === "sending").length === 17, JSON.stringify(history));
+  check("marked applied only when confirmed", ended.filter((o) => o === "submitted").length === 13, JSON.stringify(ended));
   const wd = at_("workday");
   const wdMade = wd.find((h) => h.what === "signup")?.data;
   check("Workday: Apply Manually, sign in with email, makes the account with your email and the site's password", wdMade?.email === "testy@example.com" && wdMade.p1 === PASSWORD && wdMade.p2 === PASSWORD, about("workday"));

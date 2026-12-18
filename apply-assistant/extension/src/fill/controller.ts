@@ -137,6 +137,8 @@ const NEXT_WAIT_MS = 30_000;
 const SUBMIT_WAIT_MS = 60_000;
 /** A thank-you page can look like a moved form before its words are drawn. */
 const CONFIRM_FIRST_MS = 8_000;
+/** arbeitnow's own apply form (arbeitnow.com, .co.uk, ...): JOIN's quick apply, finished by email link. */
+const JOIN_QUICK_APPLY = /(^|\.)arbeitnow\.[a-z.]+$/;
 const ERRORS_SHOW_MS = 4_000;
 const ONWARD_POLL_MS = 1_500;
 /** Next clicked this often on one page without it moving: something on it is refused. */
@@ -989,6 +991,8 @@ export class RunController {
       await sleep(ONWARD_POLL_MS);
       if (stopped()) return;
       if (await this.driver.submitted()) {
+        if (kind === "submit" && JOIN_QUICK_APPLY.test(new URL(this.page.url()).hostname))
+          return this.finishOnJoin(help, since);
         await help.attempt(this.runId, "submitted").catch((error: unknown) =>
           this.trace.event("error", `Couldn't save that it was sent: ${errorText(error)}`),
         );
@@ -1039,6 +1043,34 @@ export class RunController {
     return this.hold(
       `${kind === "submit" ? "No confirmation after Submit" : "Next didn't move the page on"}${(await unsolvedCaptcha(this.page)) ? ": a captcha on the page isn't solved" : ""}`,
     );
+  }
+
+  /**
+   * arbeitnow's form only starts the application at JOIN: "Applied today" shows, yet nothing is
+   * sent until JOIN's last steps are done. JOIN emails a one-time sign-in link to them (seconds
+   * later, good for an hour), opened here in the same tab once; its steps are filled as the
+   * run's next pages, and its own Submit is the one that sends.
+   */
+  private async finishOnJoin(help: UnattendedHelp, since: Date): Promise<void> {
+    const stopped = () => this.closed || this.holding;
+    // arbeitnow's form wasn't the sending: JOIN's Submit is saved as "sending" in its turn.
+    this.sent = false;
+    this.trace.event("account", "arbeitnow passed the application to JOIN: waiting for JOIN's emailed link");
+    const link = await help.emailedLink("join.com", since, stopped);
+    if (stopped()) return;
+    if (!link) return this.hold("JOIN's emailed link to finish the application didn't arrive");
+    await this.page.goto(link, { waitUntil: "domcontentloaded" }).catch(() => null);
+    await sleep(PAGE_SETTLE_MS);
+    if (stopped()) return;
+    if (!/(^|\.)join\.com$/.test(new URL(this.page.url()).hostname) || /invalid-login-token/.test(this.page.url()))
+      return this.hold("JOIN's link to finish the application didn't open its steps");
+    // As after a hand-over to Workday: JOIN's pages are this run's site from here.
+    this.startHost = new URL(this.page.url()).host;
+    this.samePage = 0;
+    this.settledSteps.clear();
+    const wizard = this.wizard;
+    if (wizard instanceof GenericDriver) await wizard.findFormFrame();
+    return this.nextPage((await wizard?.step()) || "JOIN");
   }
 
   /** Paused or waiting on a step: you may have submitted the form yourself meanwhile. */

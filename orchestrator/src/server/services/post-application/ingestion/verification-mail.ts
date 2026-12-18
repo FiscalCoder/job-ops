@@ -109,12 +109,18 @@ const registrable = (host: string): string => {
 };
 const WORKDAY = /^myworkday(jobs|site)?\.com$/;
 
+/** "Your application ... will not be submitted until you finalize it" (JOIN's sign-in link to its last steps). */
+const FINISH_APPLICATION = /complete your application|finali[sz]e (it|your application)/i;
+const FINISH_LINK = /complete-application|\/auth\//i;
+
 /** The "confirm your account" or "set a new password" link, only when it leads back to the site itself. */
 export function confirmLinkIn(
   email: VerificationEmail,
   site: VerificationSite,
 ): string | null {
-  if (!/verif|confirm|activat|reset|password/i.test(`${email.subject} ${email.text}`))
+  const said = `${email.subject} ${email.text}`;
+  const finishing = FINISH_APPLICATION.test(said);
+  if (!finishing && !/verif|confirm|activat|reset|password/i.test(said))
     return null;
   const home = registrable(site.host);
   for (const link of email.links) {
@@ -127,10 +133,12 @@ export function confirmLinkIn(
     const domain = registrable(url.hostname);
     const same =
       domain === home || (WORKDAY.test(domain) && WORKDAY.test(home));
+    const path = `${url.pathname}${url.search}`;
     if (
       url.protocol === "https:" &&
       same &&
-      /verif|confirm|activat|reset|password|passwd/i.test(`${url.pathname}${url.search}`)
+      (/verif|confirm|activat|reset|password|passwd/i.test(path) ||
+        (finishing && FINISH_LINK.test(url.pathname)))
     )
       return link;
   }

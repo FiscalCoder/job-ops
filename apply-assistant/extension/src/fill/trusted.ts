@@ -104,7 +104,7 @@ export async function within<T>(read: () => Promise<T>, ms: number): Promise<T> 
 const SUBMITTED_CHECK_MS = 3_000;
 
 const CONFIRMATION =
-  /thank you for (applying|your application)|thanks for applying|application (has been |was )?(successfully )?(submitted|received)|\bapplied today\b|\b(successfully|already) applied (for|to)\b/i;
+  /thank you for (applying|your application)|thanks for applying|application (has been |was )?(successfully )?(submitted|received|sent)|\bapplied today\b|\b(successfully|already) applied (for|to)\b|vielen dank für (ihre|deine) bewerbung|bewerbung (wurde |ist )?(erfolgreich )?(eingegangen|gesendet|versendet|übermittelt|abgeschickt)/i;
 
 export abstract class TrustedDriver implements FormDriver {
   protected constructor(

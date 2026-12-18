@@ -29,7 +29,7 @@ const NOT_SENT = /captcha/i;
 /** The try is logged when the run ends, minutes after Submit: an email can come before that. */
 const BEFORE_LOG_MS = 60 * 60 * 1000;
 const THANKS =
-  /thank(s| you) for (applying|your application|your interest)|application (was |has been )?(received|submitted)|(we('ve| have)|we) received your application|received your application|application confirmation/i;
+  /thank(s| you) for (applying|your application|your interest)|application (was |has been )?(received|submitted)|(we('ve| have)|we) received your application|received your application|application confirmation|(vielen )?dank für (ihre|deine) bewerbung|(ihre|deine) bewerbung .{0,60}erhalten/i;
 
 /** The company's own words, as a sender or subject would carry them ("acme labs" → acme, labs). */
 const wordsOf = (employer: string): string[] => companyOf(employer).split(" ").filter((w) => w.length >= 4);

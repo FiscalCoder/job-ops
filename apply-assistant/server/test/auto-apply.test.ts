@@ -213,6 +213,19 @@ describe("confirmations", () => {
     expect(confirmations([t("a", "Acme Labs", "The site refused the page: CAPTCHA on the page: solve it there")], [mail("m1", {})], now)).toEqual([]);
   });
 
+  it("JOIN's thank-you, sent under the company's name, also in German", () => {
+    const join = (subject: string): Partial<InboxMessage> => ({ fromDomain: "msg.join.com", senderName: "Rockstardevelopers GmbH Recruiting Team", subject });
+    for (const subject of [
+      "Wir haben deine Bewerbung für die Position bei Rockstardevelopers GmbH erhalten",
+      "Vielen Dank für Ihre Bewerbung bei Rockstardevelopers GmbH",
+      "We received your application for a position at Rockstardevelopers GmbH",
+    ])
+      expect(confirmations([t("a", "Rockstardevelopers GmbH")], [mail("m1", join(subject))], now)).toHaveLength(1);
+    // JOIN's own "Complete your application" isn't a thank-you.
+    const pending = { fromDomain: "join.com", senderName: null, subject: "Complete your application to Rockstardevelopers GmbH" };
+    expect(confirmations([t("a", "Rockstardevelopers GmbH")], [mail("m1", pending)], now)).toEqual([]);
+  });
+
   it("an email a little before the try was logged (it's logged when the run ends), and a refused form the site took after all", () => {
     const early = mail("m1", { receivedAt: Date.parse("2026-12-21T04:58:00Z") });
     expect(confirmations([t("a", "Acme Labs")], [early], now)).toHaveLength(1);

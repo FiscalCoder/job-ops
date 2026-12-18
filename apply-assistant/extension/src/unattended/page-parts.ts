@@ -235,9 +235,9 @@ export interface Onward {
 /** The button that takes this page on, marked data-ac-send; Next wins over Submit beside it. */
 export function readOnward(closedToo = false): Onward | null {
   const SUBMIT =
-    /^(submit( (my |your |the |this )?(job )?(application|profile|form))?|send (my |your )?application|apply( now)?|finish|complete (my |your )?application|(review|agree) (and|&) submit)$/i;
+    /^(submit( (my |your |the |this )?(job )?(application|profile|form))?|send (my |your )?application|apply( now)?|finish|complete (my |your )?application|(review|agree) (and|&) submit|(bewerbung )?(absenden|abschicken)|bewerbung senden|jetzt bewerben)$/i;
   const NEXT =
-    /^(next( step| page)?|continue|save (and|&) (continue|next)|proceed|review( (my |your )?application)?)$/i;
+    /^(next( step| page)?|continue|save (and|&) (continue|next)|proceed|review( (my |your )?application)?|weiter|fortfahren)$/i;
   const NEVER = /linkedin|indeed|google|facebook|seek/i;
   for (const old of document.querySelectorAll("[data-ac-send]"))
     old.removeAttribute("data-ac-send");

@@ -13,9 +13,13 @@ export interface UnattendedHelp {
     trace: TraceRecorder,
     options: { since: Date; stopped: () => boolean; codeOnly?: boolean },
   ): Promise<WallResult>;
+  /** The link `host` emailed since then (JOIN's to finish an application), or null after a while. */
+  emailedLink(host: string, since: Date, stopped: () => boolean): Promise<string | null>;
 }
 
 const LINK_SETTLE_MS = 3_000;
+const LINK_POLL_MS = 5_000;
+const LINK_WAIT_MS = 120_000;
 
 /** The emailed link in a tab of its own; the application's tab stays in front. */
 async function openLink(url: string): Promise<void> {
@@ -57,6 +61,18 @@ export function unattendedHelp(client: ApplyClient, jobId: string): UnattendedHe
       } catch (error) {
         return { kind: "held", reason: `Couldn't get past the sign-in: ${errorText(error)}` };
       }
+    },
+    async emailedLink(host, since, stopped) {
+      const deadline = Date.now() + LINK_WAIT_MS;
+      while (!stopped() && Date.now() < deadline) {
+        // Gmail failing once is like no email yet.
+        const found = await client
+          .verification(jobId, host, since.toISOString())
+          .catch(() => ({ link: null }));
+        if (found.link) return found.link;
+        await new Promise((r) => setTimeout(r, LINK_POLL_MS));
+      }
+      return null;
     },
   };
 }
