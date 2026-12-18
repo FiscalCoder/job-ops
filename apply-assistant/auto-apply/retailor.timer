@@ -1,0 +1,9 @@
+[Unit]
+Description=Each morning before applying: the best Ready jobs get per-job resume bullets
+
+[Timer]
+OnCalendar=*-*-* 07:30:00 Asia/Kolkata
+Persistent=true
+
+[Install]
+WantedBy=timers.target

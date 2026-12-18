@@ -1,0 +1,10 @@
+[Unit]
+Description=Re-tailors the best Ready jobs (per-job experience bullets) before applying starts
+After=docker.service
+
+[Service]
+Type=oneshot
+# APPLY_USER and APPLY_TENANT; 20 jobs is about 0.5M Claude tokens.
+EnvironmentFile=/opt/auto-apply/config
+ExecStart=/usr/bin/docker exec -w /app/orchestrator job-ops npx tsx src/server/services/tailored-experience.daily.ts ${APPLY_USER} ${APPLY_TENANT} 20
+TimeoutStartSec=90min

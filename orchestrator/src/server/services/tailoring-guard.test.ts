@@ -165,3 +165,32 @@ describe("generateTailoring (log-only)", () => {
     });
   });
 });
+
+describe("guardTailoring with work notes", () => {
+  it("lets the notes back a skill or sentence the resume alone doesn't", () => {
+    const data = {
+      headline: "Engineer",
+      summary: "Ran Kubernetes clusters at scale.",
+      skills: [{ name: "Backend", keywords: ["Node.js", "Kubernetes", "Go"] }],
+    };
+    const bare = guardTailoring(data, profile).report;
+    expect(bare.droppedSkills).toEqual(["Kubernetes", "Go"]);
+    const withNotes = guardTailoring(data, profile, {}, [
+      "At Globex I ran our Kubernetes clusters.",
+    ]).report;
+    expect(withNotes.droppedSkills).toEqual(["Go"]);
+    expect(withNotes.droppedSentences).toEqual([]);
+  });
+
+  it("reads other names for what the sources show as backed", () => {
+    const summary =
+      "Shipped Generative AI features with an LLM and Kubernetes-deployed services. Built a Claude-API assistant.";
+    const report = guardTailoring(
+      { headline: "Engineer", summary, skills: [] },
+      profile,
+      {},
+      ["Built an LLM feature on Kubernetes using the Claude API."],
+    ).report;
+    expect(report.droppedSentences).toEqual([]);
+  });
+});

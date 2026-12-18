@@ -283,6 +283,30 @@ export async function tailorExperienceForJob(
   }
 }
 
+/** Whether a job already has its own bullets. */
+export const hasTailoredExperience = (jobId: string): boolean =>
+  existsSync(storedPath(jobId));
+
+/** Sites auto-apply never opens (mirrors NOT_OURS in apply-assistant/server/src/links.ts). */
+const JOB_BOARD =
+  /(^|\.)((linkedin|indeed|naukri|glassdoor|monster|foundit|shine|instahyre)\.(com|co\.in|in)|himalayas\.app|startup\.jobs|jobgether\.com|hirist\.(com|tech)|cutshort\.io|jobmesh\.in|naukrigulf\.com|unstop\.com|whatjobs\.com|cake\.me)$/i;
+
+/** Could auto-apply open this job: a web link that isn't a job board. */
+export function openable(job: {
+  applicationLink?: string | null;
+  jobUrl?: string | null;
+}): boolean {
+  try {
+    const url = job.applicationLink || job.jobUrl;
+    const parsed = new URL(url ?? "");
+    return (
+      /^https?:$/.test(parsed.protocol) && !JOB_BOARD.test(parsed.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** A job's stored bullets, while the feature is on. */
 export function readTailoredExperience(
   jobId: string,

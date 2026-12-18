@@ -7,6 +7,7 @@ import {
   baseRoles,
   bulletsOf,
   guardExperience,
+  openable,
 } from "./tailored-experience";
 import { loadWorkNotes } from "./work-notes";
 
@@ -117,5 +118,24 @@ describe("work notes", () => {
     expect(loadWorkNotes("owner")).toEqual([{ name: "acme", text: "notes" }]);
     expect(loadWorkNotes("someone-else")).toEqual([]);
     expect(loadWorkNotes(undefined)).toEqual([]);
+  });
+});
+
+describe("openable", () => {
+  it("is a web link auto-apply would open, never a job board or a text-only job", () => {
+    expect(openable({ applicationLink: "https://jobs.lever.co/acme/1" })).toBe(
+      true,
+    );
+    expect(openable({ jobUrl: "https://www.linkedin.com/jobs/view/1" })).toBe(
+      false,
+    );
+    expect(
+      openable({
+        applicationLink: "https://himalayas.app/x",
+        jobUrl: "https://acme.com/j",
+      }),
+    ).toBe(false);
+    expect(openable({ jobUrl: "urn:jobops:text:1" })).toBe(false);
+    expect(openable({})).toBe(false);
   });
 });

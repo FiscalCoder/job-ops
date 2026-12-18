@@ -6,6 +6,7 @@ import {
   type TailoredData,
   type TailoringResult,
 } from "./summary";
+import { loadWorkNotes } from "./work-notes";
 
 /**
  * Fork: tailoring may only claim what your base resume backs (freehire's evidence gate, cut
@@ -93,7 +94,7 @@ const SKILL_ALIASES: Record<string, readonly string[]> = {
  */
 const VARIANTS: ReadonlyArray<[RegExp, string]> = [
   [
-    /\b([\w.+#/]+)-(based|powered|driven|backed|assisted|native|enabled|first|style|integrated|managed|audited|facing|generated|aligned|centric|heavy|grade|ready|focused)\b/gi,
+    /\b([\w.+#/]+)-(based|powered|driven|backed|assisted|native|enabled|first|style|integrated|managed|audited|facing|generated|aligned|centric|heavy|grade|ready|focused|deployed|hosted|scale)\b/gi,
     "$1",
   ],
   [/\brestful\b/gi, "REST"],
@@ -101,6 +102,8 @@ const VARIANTS: ReadonlyArray<[RegExp, string]> = [
   [/\bwebsockets\b/gi, "WebSocket"],
   [/\boauth\s?2(\.0)?\b/gi, "OAuth"],
   [/\bci-cd\b/gi, "CI/CD"],
+  // "Claude-API": two names joined, each checked on its own.
+  [/\b(\p{Lu}[\w.+#]*)-(\p{Lu}[\w.+#]*)\b/gu, "$1 $2"],
 ];
 const plain = (text: string) =>
   VARIANTS.reduce((out, [pattern, to]) => out.replace(pattern, to), text);
@@ -139,8 +142,10 @@ export function guardTailoring(
   data: TailoredData,
   profile: ResumeProfile,
   job: TailoringJob = {},
+  notes: readonly string[] = [],
 ): { data: TailoredData; report: GuardReport } {
-  const resume = resumeText(profile).join("\n");
+  // Fork: your work notes back a claim as well as the resume does.
+  const resume = [...resumeText(profile), ...notes].join("\n");
   const phrases = resumePhrases(resume);
   // Whole phrases only: "Scala" must not pass on "scalable".
   const named = (skill: string) =>
@@ -179,12 +184,19 @@ export function guardTailoring(
   });
 
   const noSql = /mongodb|redis|dynamodb|cassandra/i.test(resume) ? "NoSQL" : "";
+  // Fork: other names for what the resume shows ("Generative AI" for GenAI, "IaC" for Terraform).
+  const sameThing = [
+    /\bgenai\b|\bllm/i.test(resume) ? "Generative" : "",
+    /terraform/i.test(resume) ? "IaC" : "",
+    /\boas\b/i.test(resume) ? "OpenAPI Swagger" : "",
+  ].join(" ");
   const sources = factSources([
     plain(resume),
     job.employer ?? "",
     job.title ?? "",
     VOCABULARY,
     noSql,
+    sameThing,
   ]);
   const sentences = data.summary.split(/(?<=[.!?])\s+/).filter(Boolean);
   const droppedSentences = sentences.filter(
@@ -235,17 +247,18 @@ export async function generateTailoring(
   const result = await generateUnguarded(jobDescription, profile);
   if (!result.success || !result.data) return result;
   try {
-    const guarded = guardTailoring(result.data, profile, job);
+    const notes = loadWorkNotes().map((note) => note.text);
+    // Fork: enforced for whoever has work notes (their owner), log-only for everyone else.
+    const enforced = TAILORING_GUARD_ENFORCED || notes.length > 0;
+    const guarded = guardTailoring(result.data, profile, job, notes);
     if (hasFindings(guarded.report))
       logger.info(
-        TAILORING_GUARD_ENFORCED
+        enforced
           ? "Tailoring guard removed unbacked claims"
           : "Tailoring guard (log only): would remove unbacked claims",
         { jobId: job?.id, ...guarded.report },
       );
-    return TAILORING_GUARD_ENFORCED
-      ? { ...result, data: guarded.data }
-      : result;
+    return enforced ? { ...result, data: guarded.data } : result;
   } catch (error) {
     // The guard must never cost you the tailoring itself.
     logger.warn("Tailoring guard failed; kept the tailoring as generated", {
