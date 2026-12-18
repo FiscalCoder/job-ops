@@ -18,6 +18,8 @@ export interface MailRow {
 }
 
 export interface FinishMail {
+  /** Job Ops' id of the email: auto-apply's look run opens its link (self-heal/finish-link.ts). */
+  readonly id: string;
   readonly subject: string;
   readonly snippet: string;
   readonly sender: string;
@@ -83,7 +85,7 @@ export function finishProblems(rows: readonly MailRow[], done: ReadonlySet<strin
       fixable: true,
       mails: all.slice(-SAMPLES).map((mails) => {
         const first = mails[0] as MailRow;
-        return { subject: mask(first.subject), snippet: mask(first.snippet ?? ""), sender: mask(first.sender ?? ""), at: new Date(first.at).toISOString(), reminders: mails.length - 1 };
+        return { id: first.id, subject: mask(first.subject), snippet: mask(first.snippet ?? ""), sender: mask(first.sender ?? ""), at: new Date(first.at).toISOString(), reminders: mails.length - 1 };
       }),
     }))
     .sort((a, b) => b.count - a.count);

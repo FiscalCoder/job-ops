@@ -1,4 +1,5 @@
 import { Autopilot, type RunEnd } from "../../src/autopilot/runner";
+import { hideInTrace, secretsOf } from "../../src/trace/recorder";
 import { RunController, type RunView } from "../../src/fill/controller";
 import { ALL_SITES, activeTab } from "../../src/kit/page-fill";
 import {
@@ -21,6 +22,7 @@ import { isSupportedPosting, pagedFill } from "../../src/track/job-match";
 import { resolveTab, trackTab } from "../../src/track/tabs";
 import {
   type UnattendedHelp,
+  lookingHelp,
   unattendedHelp,
 } from "../../src/unattended/helper";
 import { keepAlive } from "../../src/unattended/keep-alive";
@@ -277,17 +279,34 @@ let autopilot: Autopilot | null = null;
 const RUN_ON_SCREEN_POLL_MS = 1_000;
 
 /** `only`: without you, just these jobs (never one it may already have sent, or held). */
-async function startAutopilot(only?: ReadonlySet<string>) {
+/**
+ * sidepanel.html?look=<job id>: self-heal's look run (auto-apply/apply.ts). The emailed link of an
+ * application already sent, kept in storage ("lookRun"), is filled step by step and recorded; the
+ * final Submit is never clicked and nothing is saved as the job's outcome.
+ */
+async function startLook(jobId: string) {
+  const { lookRun } = (await chrome.storage.local.get("lookRun")) as { lookRun?: { jobId: string; link: string } };
+  await chrome.storage.local.remove("lookRun");
+  if (lookRun?.jobId !== jobId) return;
+  hideInTrace(secretsOf(lookRun.link));
+  const item: QueueItem = { jobId, title: "Finishing an application", employer: "", score: null, jobUrl: lookRun.link, applicationLink: lookRun.link, target: { status: "none" }, plan: null };
+  await startAutopilot(new Set([jobId]), item);
+}
+
+async function startAutopilot(only?: ReadonlySet<string>, look?: QueueItem) {
   if (!client || autopilot?.running || activeRun) return;
   const statusBox = $("autopilot-status");
   const askBox = $("autopilot-ask");
   askBox.replaceChildren();
   const api = client;
   // Not read: nothing starts (without it, a job could be sent twice).
-  const handled = only
+  const handled = only && !look
     ? new Set((await api.attempts()).map((a) => a.jobId))
     : new Set<string>();
-  const alive = only
+  let looked = false;
+  const alive = look
+    ? { start: async (_jobId: string) => 1, done: () => {} }
+    : only
     ? await keepAlive(
         [...only].join(","),
         new URLSearchParams(location.search).has("again"),
@@ -296,6 +315,8 @@ async function startAutopilot(only?: ReadonlySet<string>) {
   const pilot: Autopilot = new Autopilot({
     client,
     queue: async () => {
+      // A look run has its one job, once.
+      if (look) return looked ? [] : ((looked = true), [look]);
       await loadQueue();
       // Never a job a rescore pushed under the 70 your search tailors at.
       return queueItems.filter(
@@ -316,7 +337,7 @@ async function startAutopilot(only?: ReadonlySet<string>) {
       return new Promise<RunEnd>((resolve) => {
         void startFill(item, tabId, paged ?? null, {
           onEnd: resolve,
-          ...(only ? { unattended: unattendedHelp(api, item.jobId) } : {}),
+          ...(only ? { unattended: look ? lookingHelp(unattendedHelp(api, item.jobId)) : unattendedHelp(api, item.jobId) } : {}),
         });
       });
     },
@@ -349,11 +370,11 @@ async function startAutopilot(only?: ReadonlySet<string>) {
           auto,
         ),
       ),
-    autoExpire: autoExpireSetting,
+    autoExpire: look ? async () => false : autoExpireSetting,
     ...(alive
       ? {
           unattended: {
-            help: (jobId: string) => unattendedHelp(api, jobId),
+            help: (jobId: string) => (look ? lookingHelp(unattendedHelp(api, jobId)) : unattendedHelp(api, jobId)),
             countStart: (jobId: string) => alive.start(jobId),
             abandon: () => {
               activeRun?.abandon();
@@ -521,6 +542,8 @@ async function start() {
   // Only this browser can open the page with it (extension pages aren't reachable from sites).
   const only = new URLSearchParams(location.search).get("unattended");
   if (only) await startAutopilot(new Set(only.split(",").filter(Boolean)));
+  const look = new URLSearchParams(location.search).get("look");
+  if (look) await startLook(look);
 }
 
 function showLogin(note?: string) {

@@ -119,6 +119,9 @@ function agent(): number {
     `<evidence>\n<problem>${JSON.stringify(problem)}</problem>\n<outcomes>${JSON.stringify(counts)}</outcomes>\n</evidence>`,
     `This problem's own page as saved when it stopped is /evidence/${BRIEF}/page.html, and its applications (their steps and events) are /evidence/${BRIEF}/applications.json: search them, they're large.`,
     earlier ? `What was found earlier about this problem (check it yourself):\n<earlier>\n${earlier}\n</earlier>` : "",
+    existsSync(out("looked.txt"))
+      ? `Auto-apply's browser opened the latest of these emails' links just now (a look run, job ${readFileSync(out("looked.txt"), "utf8").trim()}): it filled and went through every step and stopped before the final Submit. Its events (ending "Look run: stopped before …") and saved pages are in /evidence with that job's.`
+      : "",
     refused,
   ].join("\n\n"));
 }
@@ -341,7 +344,15 @@ function retried(): number {
   return RETRIED.sent;
 }
 
-const steps: Record<string, () => number> = { pick, brief, jobs, follow: followJobs, retried, days, agent, guard, check, note, state: () => remember(process.argv[3]), ended: () => ended(process.argv[3]) };
+/** A site's emails ask to finish applications: the latest one, for auto-apply's look run (heal.sh). */
+function lookmail(): number {
+  const { problem } = read<{ problem: { kind?: string; mails?: { id?: string }[] } | null }>(out("problem.json"));
+  const id = problem?.kind === "finish" ? problem.mails?.at(-1)?.id : undefined;
+  if (id) console.log(id);
+  return 0;
+}
+
+const steps: Record<string, () => number> = { pick, brief, lookmail, jobs, follow: followJobs, retried, days, agent, guard, check, note, state: () => remember(process.argv[3]), ended: () => ended(process.argv[3]) };
 // These two stay up until they're stopped.
 const services: Record<string, () => void> = { lab: () => void serveLab(WORK, TOOLS), "lab-tool": labTool };
 const service = services[process.argv[2] ?? ""];

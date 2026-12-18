@@ -27,6 +27,11 @@ What it writes down, on the server only (this repository is public), in `/opt/se
    one issue per site, after what stops applications and before what's only slow. Finishing them is
    auto-apply's job (`auto-apply/tasks.ts`, the controller's `finishOnJoin`); self-heal adds a site to
    that when 3 or more applications wait there, or with fewer when the fix is small and sure.
+   Before Claude looks at such an issue, auto-apply's browser opens the latest of those emails' link
+   (`finish-link.ts` finds it in Gmail; `auto-apply.sh` with `LOOK_JOB`/`LOOK_LINK`, through the home
+   connection, never this server's address): a look run fills and goes through every step and stops
+   before the final Submit, never changing the job. What it saw is in the recordings; the link itself
+   is never written to a file or the log, and its tokens are cut out of the trace.
 2. **Recordings** (`server/src/tools/heal-evidence.ts`): every event, field time, saved page, screenshot,
    Claude call and server log line of those days, for all applications, masked (screenshots can't be;
    only Claude sees them), and the code's last changes. Deleted after the round.

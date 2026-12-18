@@ -128,27 +128,32 @@ async function openBrowser(withExtension = true): Promise<Browser> {
 }
 
 const panels = async (browser: Browser, jobId: string): Promise<Page[]> =>
-  (await browser.pages()).filter((p) => p.url().startsWith("chrome-extension://") && p.url().includes(`unattended=${encodeURIComponent(jobId)}`));
+  (await browser.pages()).filter((p) => p.url().startsWith("chrome-extension://") && new RegExp(`(unattended|look)=${encodeURIComponent(jobId)}\\b`).test(p.url()));
 
-/** Runs the full-auto link for one job; true when it got to its end. */
-async function apply(jobId: string): Promise<boolean> {
+/**
+ * Runs the full-auto link for one job; true when it got to its end. With `link`, self-heal's look
+ * run instead: that emailed link of an application already sent, every step filled and recorded,
+ * the final Submit never clicked (the extension's ?look=).
+ */
+async function apply(jobId: string, link?: string): Promise<boolean> {
   const browser = await openBrowser();
   try {
     const target = await browser.waitForTarget((t) => t.type() === "service_worker" && t.url().startsWith("chrome-extension://"), { timeout: 60_000 });
     const worker = await target.worker();
     if (!worker) throw new Error("The extension didn't start");
     await worker.evaluate(
-      async (token, serverUrl) => {
+      async (token, serverUrl, lookRun) => {
         const { storage } = (globalThis as unknown as { chrome: { storage: { local: { remove(k: string): Promise<void>; set(v: object): Promise<void> } } } }).chrome;
         // A run that was cut off isn't picked up again by the extension: this picks the jobs.
         await storage.local.remove("unattendedRun");
-        await storage.local.set({ token, serverUrl, username: "auto-apply" });
+        await storage.local.set({ token, serverUrl, username: "auto-apply", ...(lookRun ? { lookRun } : {}) });
       },
       TOKEN,
       SERVER,
+      link ? { jobId, link } : null,
     );
     const page = await browser.newPage();
-    await page.goto(`chrome-extension://${new URL(target.url()).host}/sidepanel.html?unattended=${encodeURIComponent(jobId)}`);
+    await page.goto(`chrome-extension://${new URL(target.url()).host}/sidepanel.html?${link ? "look" : "unattended"}=${encodeURIComponent(jobId)}`);
     const until = Date.now() + JOB_MS;
     while (Date.now() < until && browser.connected) {
       await sleep(LOOK_MS);
@@ -239,6 +244,15 @@ async function round(): Promise<void> {
     await call(SERVER, `/jobs/${job.jobId}/attempt`, { method: "POST", body: { runId: "auto-apply", status: "held", reason: `${ended.reason}, ${starts} times` } });
 }
 
+/** Self-heal's look run (heal.sh → auto-apply.sh with LOOK_JOB and LOOK_LINK): never sends anything. */
+async function lookRound(jobId: string, link: string): Promise<void> {
+  mkdirSync(STATE, { recursive: true });
+  const { autoApply } = await call<Status>(JOB_OPS, "/api/automation");
+  if (!autoApply?.enabled) return say("look: switched off in Job Ops (Settings, Automatic runs)");
+  if (!(await exitIp())) return say("look: no way out but this server's own address: not opened");
+  say(`look: ${jobId} ${(await apply(jobId, link)) ? "recorded" : "didn't end in time"}`);
+}
+
 /** Unconfirmed applications the employer has since emailed about are marked Applied (confirm.ts). */
 async function confirmByEmail(now: Date): Promise<void> {
   const { items } = await call<{ items: { message: InboxMessage }[] }>(JOB_OPS, "/api/post-application/inbox?limit=200");
@@ -297,7 +311,9 @@ async function dailySummary(now: Date): Promise<void> {
   writeFileSync(SUMMARY, day);
 }
 
-await round().catch((error: unknown) => {
+const LOOK_JOB = process.env.LOOK_JOB ?? "";
+const LOOK_LINK = process.env.LOOK_LINK ?? "";
+await (LOOK_JOB && LOOK_LINK ? lookRound(LOOK_JOB, LOOK_LINK) : round()).catch((error: unknown) => {
   say(`round failed: ${String(error).slice(0, 400)}`);
   process.exitCode = 1;
 });

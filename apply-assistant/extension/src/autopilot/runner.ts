@@ -275,10 +275,10 @@ export class Autopilot {
     const tab = await openForm(link);
     if (tab.id === undefined) return;
     const trace = new TraceRecorder(this.deps.client, item.jobId);
+    const help = this.deps.unattended?.help(item.jobId);
     trace.event("autopilot", `Autopilot opened ${link}`, { data: { link, score: item.score } });
     const stopped = () =>
       this.stopped || this.skipping || this.givenUp.has(item.jobId);
-    const help = this.deps.unattended?.help(item.jobId);
     // Anything going wrong while looking is put to you, never skipped silently.
     const look = (tabId: number): Promise<NavOutcome> =>
       findForm(tabId, {
@@ -287,6 +287,8 @@ export class Autopilot {
         trace,
         stopped,
         checkOnly: ats,
+        // An emailed link's page (a look run) is the form once it asks for anything.
+        anyForm: help?.looking === true,
         // Greenhouse's run fills the page as it is (below): a form behind its Apply is opened first.
         openApply: ats && item.target.ats === "greenhouse",
         link,
@@ -343,8 +345,9 @@ export class Autopilot {
           trace.event("held", `Autopilot stopped: ${outcome.reason}`);
           return this.stop();
         }
-        // Only the page's own words expire a job without you, never a dead link or a guess.
-        if (help && !(outcome.kind === "closed" && outcome.reason.startsWith(PAGE_SAYS))) {
+        // Only the page's own words expire a job without you, never a dead link or a guess; a
+        // look run (an emailed link of an application already sent) expires nothing.
+        if (help && (help.looking || !(outcome.kind === "closed" && outcome.reason.startsWith(PAGE_SAYS)))) {
           status("finding the form", `Held: ${outcome.reason}`);
           trace.event("held", `Held, nothing sent: ${outcome.reason}`);
           await help.attempt(NO_RUN, "held", outcome.reason);

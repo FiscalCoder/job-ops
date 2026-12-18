@@ -53,6 +53,23 @@ export interface RecorderOptions {
   readonly now?: () => Date;
 }
 
+/** Texts never recorded in this page (a look run's emailed sign-in token), by any recorder. */
+const hidden = new Set<string>();
+const HIDDEN_MIN_CHARS = 12;
+export function hideInTrace(texts: readonly string[]): void {
+  for (const t of texts) if (t.length >= HIDDEN_MIN_CHARS) hidden.add(t);
+}
+const scrub = (text: string): string => [...hidden].reduce((out, t) => out.split(t).join("…"), text);
+/** The parts of a link that may sign you in: query values and long path pieces. */
+export const secretsOf = (link: string): string[] => {
+  try {
+    const url = new URL(link);
+    return [...url.searchParams.values(), ...url.pathname.split("/"), url.hash.slice(1)].filter((t) => t.length >= HIDDEN_MIN_CHARS);
+  } catch {
+    return [];
+  }
+};
+
 export class TraceRecorder {
   private buffer: TraceEvent[] = [];
   private dropped = 0;
@@ -96,8 +113,8 @@ export class TraceRecorder {
       kind,
       stepSeq: extra.stepSeq ?? null,
       // The server needs some text; pages do log empty console errors.
-      message: message.trim().slice(0, 2_000) || "(no message)",
-      ...(extra.data === undefined ? {} : { data: extra.data }),
+      message: scrub(message.trim()).slice(0, 2_000) || "(no message)",
+      ...(extra.data === undefined ? {} : { data: hidden.size ? (JSON.parse(scrub(JSON.stringify(extra.data))) as unknown) : extra.data }),
     });
     if (this.buffer.length > this.maxBuffered) {
       this.dropped += this.buffer.length - this.maxBuffered;
@@ -123,13 +140,13 @@ export class TraceRecorder {
           runId,
           ts,
           reason,
-          url: taken.url ?? null,
+          url: taken.url ? scrub(taken.url) : null,
         };
         if (taken.html)
           await this.api.traceSnapshot({
             ...base,
             kind: "dom",
-            content: taken.html,
+            content: scrub(taken.html),
           });
         if (taken.screenshot)
           await this.api.traceSnapshot({

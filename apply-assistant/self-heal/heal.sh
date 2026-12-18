@@ -24,6 +24,23 @@ step() {
     -v "$DIR/plain/apply-assistant:/heal:ro" "${opts[@]}" self-heal node --no-warnings /heal/self-heal/heal.ts "$@"
 }
 
+# auto-apply's look run on one email's link (finish-link.ts). The link signs in: it stays in this
+# function's variables, never in a file or the log.
+look() {
+  local found job link
+  found=$(timeout 180 docker exec -i -e HEAL_USER="$HEAL_USER" -e MESSAGE_ID="$1" -w /app/orchestrator job-ops \
+    sh -c 'f=$(mktemp -d)/link.mts; cat > "$f"; npx tsx "$f"; rm -rf "$(dirname "$f")"' \
+    < "$DIR/base/apply-assistant/self-heal/finish-link.ts" 2>/dev/null | sed -n 's/^HEAL//p') || true
+  job=$(jq -r '.jobId // empty' <<<"$found" 2>/dev/null) || true
+  link=$(jq -r '.link // empty' <<<"$found" 2>/dev/null) || true
+  unset found
+  if [ -z "$job" ] || [ -z "$link" ]; then say "look: that email has no link or job"; return 0; fi
+  say "look: opening the email's link for $job"
+  LOOK_JOB="$job" LOOK_LINK="$link" timeout 50m "$AUTO/auto-apply.sh" 2>&1 | grep '^look: ' | while IFS= read -r l; do say "$l"; done || true
+  unset link
+  echo "$job" > "$2"
+}
+
 # Held jobs go back to be applied to again; prints how many.
 release() {
   docker exec apply-assistant node --no-warnings --import tsx server/src/tools/release-holds.ts --user "$HEAL_USER" "$@" \
@@ -119,6 +136,11 @@ main() {
   chown -R 1000:1000 "$io" "$DIR/work"
 
   step --network none -e HEAL_TZ="$HEAL_TZ" -v "$io:/io" -- pick || { [ $? = 10 ] && exit 0; exit 1; }
+  # A site's emails ask to finish applications: auto-apply's browser opens the latest one's link and
+  # goes through its steps, stopping before Submit; what it saw is recorded for Claude.
+  local mail_id
+  mail_id=$(step --network none -v "$io:/io" -- lookmail) || mail_id=""
+  [ -z "$mail_id" ] || look "$mail_id" "$io/out/looked.txt"
 
   # Everything recorded, masked, and the lab to try things in (lab.ts): sealed off like the check.
   local days

@@ -949,6 +949,9 @@ export class RunController {
       if (!button) return await this.hold("No Next or Submit button found");
       if (button.disabled)
         return await this.hold(`"${button.text}" can't be clicked: the form isn't complete`);
+      // A look run (self-heal) has seen every step once it's here: the form is never sent.
+      if (button.kind === "submit" && help.looking)
+        return await this.hold(`Look run: stopped before "${button.text}", the final Submit`);
       if (button.kind === "submit") {
         // Submit is clicked once, so never with something on the page still marked wrong.
         this.problems = await this.driver.problems();

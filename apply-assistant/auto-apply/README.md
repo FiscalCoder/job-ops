@@ -20,6 +20,10 @@ job is done (`tasks.ts`): it signs in to that company's Candidate Home with the 
 application made, answers each To Do task as forms are answered, and submits it. A required question
 without an answer leaves that task to you; your phone hears either way. Two tries per email at most.
 
+Self-heal's look run (`LOOK_JOB=<job> LOOK_LINK=<emailed link> auto-apply.sh`) waits for the round
+going on, then opens that link in the extension (`sidepanel.html?look=`): every step is filled and
+recorded, the final Submit is never clicked, and the job's outcome is left as it was.
+
 | Limit | |
 |---|---|
 | Sent in a day | 15; held or closed ones don't count, the next job starts at once |

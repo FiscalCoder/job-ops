@@ -12,6 +12,8 @@ export interface NavPage {
   readonly closed: string | null;
   /** The application form is here. */
   readonly form: boolean;
+  /** Fields to fill on the page (a look run's emailed link may ask for only one). */
+  readonly fields?: number;
   /** A sign-in or create-account wall is in the way. */
   readonly login: boolean;
   /** Elements worded like Apply (best first), by their mark. */
@@ -153,6 +155,7 @@ export function readNavPage(): NavPage {
     title: document.title.slice(0, 200),
     closed,
     form,
+    fields: inputs.length,
     login,
     apply: apply.map(({ ref, text: t }) => ({ ref, text: t })),
     outline: lines.join("\n").slice(0, 12_000),

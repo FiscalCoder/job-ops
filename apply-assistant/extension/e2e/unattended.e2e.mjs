@@ -18,6 +18,8 @@ const RENEWED = "Qn4#tWz8!hJm2$Rp";
 const ARBEITNOW = "https://www.arbeitnow.com:8443";
 const JOIN = "https://join.com:8443";
 const JOIN_LINK = `${JOIN}/auth/candidates/complete-application/tok?applicationId=1`;
+// Self-heal's look run: an application already sent, its emailed link to finish it.
+const LOOK_TOKEN = "tok0123456789abcdefghijkl";
 const at = (id, p = "/job") => `https://careers.${id}.example:8443${p}`;
 
 const IDS = ["code", "signup", "silent", "captcha", "salary", "unsure", "exists", "refused", "closed", "dead", "workday", "slow", "school", "late", "hung", "sentbefore", "twice", "upload", "notasked", "reset", "gate", "earlier", "latecode", "join"].filter((id) => !process.env.ONLY || process.env.ONLY.split(",").includes(id));
@@ -202,6 +204,11 @@ const SITES = {
     `document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); fetch("/hit?what=next&data=" + encodeURIComponent(JSON.stringify(Object.fromEntries(new FormData(e.target))))).then(() => { location.href = "/apply/2/send"; }); });`,
   ),
   [`${JOIN}/apply/2/send`]: page(`<h1>Review</h1><p>All set.</p><button id="go">Submit application</button>`, `document.getElementById("go").onclick = () => { ${hit("submit")}; ${THANKS} };`),
+  [at("looked", `/finish/${LOOK_TOKEN}?t=${LOOK_TOKEN}`)]: page(
+    `<h1>Finish your application</h1><form id="f"><p><label for="phone">Phone</label><input id="phone" name="phone"></p><button type="submit">Continue</button></form>`,
+    `document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); fetch("/hit?what=next&data=" + encodeURIComponent(JSON.stringify(Object.fromEntries(new FormData(e.target))))).then(() => { location.href = "/finish2"; }); });`,
+  ),
+  [at("looked", "/finish2")]: page(`<h1>Review</h1><p>All set.</p><button id="go">Submit application</button>`, `document.getElementById("go").onclick = () => { ${hit("submit")}; ${THANKS} };`),
   [at("earlier")]: jobPage("/signin"),
   [at("earlier", "/signin")]: SIGNIN,
   [at("earlier", "/signup")]: SIGNUP,
@@ -321,7 +328,10 @@ SITES[at("school")] = page(
 );
 
 const VALUES = { "Are you eligible to work in the country where the job is located?": "Yes", "Will you now or in the future require sponsorship?": "No", "Phone code": "91", "Full name": "Testy", Email: "testy@example.com", Phone: "9876543210" };
-const attempts = new Map([["sentbefore", { jobId: "sentbefore", runId: "old", status: "sending", reason: "", updatedAt: "" }]]);
+const attempts = new Map([
+  ["sentbefore", { jobId: "sentbefore", runId: "old", status: "sending", reason: "", updatedAt: "" }],
+  ["looked", { jobId: "looked", runId: "old", status: "submitted", reason: "", updatedAt: "" }],
+]);
 const history = [];
 const accounts = new Map();
 const expired = [];
@@ -502,6 +512,18 @@ try {
   check("a question that appears late is answered before going on", lateNexts[0]?.sponsor === "No", JSON.stringify(lateNexts));
   check("a page the site refuses: Claude says which field and value, the filler sets it, and it goes on", repairs.length === 1 && repairs[0].errors.some((e) => e.includes("4 digits")) && submits("late") === 1 && status("late") === "submitted", about("late") + JSON.stringify(repairs));
   check("no password or code in the trail", !JSON.stringify(trail).includes(PASSWORD) && !JSON.stringify(trail).includes("481920"));
+  // Self-heal's look run (sidepanel.html?look=): the emailed link of an application already sent.
+  if (!process.env.ONLY || process.env.ONLY.split(",").includes("looked")) {
+    await worker.evaluate((link) => chrome.storage.local.set({ lookRun: { jobId: "looked", link } }), at("looked", `/finish/${LOOK_TOKEN}?t=${LOOK_TOKEN}`));
+    const lookPanel = await context.newPage();
+    lookPanel.on("pageerror", (e) => errors.push(String(e)));
+    await lookPanel.goto(`chrome-extension://${new URL(worker.url()).host}/sidepanel.html?look=looked`);
+    await lookPanel.getByText("Autopilot finished", { exact: false }).waitFor({ timeout: 300_000 });
+    const lookedNext = at_("looked").find((h) => h.what === "next")?.data;
+    check("a look run fills each step and goes on, stops before Submit, and leaves the job as sent", lookedNext?.phone === "9876543210" && submits("looked") === 0 && status("looked") === "submitted", about("looked"));
+    check("a look run says where it stopped, and the emailed link's token isn't in the trail", trail.some((e) => e.jobId === "looked" && /Look run: stopped before/.test(e.message)) && !JSON.stringify(trail).includes(LOOK_TOKEN), JSON.stringify(trail.filter((e) => e.jobId === "looked").map((e) => e.message)));
+    await lookPanel.close();
+  }
   // The autopilot tab died mid-run (a crash, or Chrome unloaded it): the background script opens
   // the run again, and it goes on with the jobs that have no outcome yet.
   if (JOBS.some((j) => j.jobId === "notasked")) {

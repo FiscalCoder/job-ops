@@ -15,6 +15,16 @@ export interface UnattendedHelp {
   ): Promise<WallResult>;
   /** The link `host` emailed since then (JOIN's to finish an application), or null after a while. */
   emailedLink(host: string, since: Date, stopped: () => boolean): Promise<string | null>;
+  /** A look run (self-heal): every step is filled and recorded, the final Submit never clicked. */
+  readonly looking?: boolean;
+}
+
+/**
+ * For a look run on an application already sent: nothing it does is saved as the job's outcome
+ * (that stays "submitted"), and the controller stops before Submit.
+ */
+export function lookingHelp(help: UnattendedHelp): UnattendedHelp {
+  return { ...help, looking: true, attempt: async () => true };
 }
 
 const LINK_SETTLE_MS = 3_000;

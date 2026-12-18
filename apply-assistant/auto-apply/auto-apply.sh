@@ -18,7 +18,9 @@ trap 'code=$?; if [ $code = 0 ]; then rm -f "$DIR/failed"; else echo $(($(cat "$
 main() {
   # Held for the whole round; deploys wait for it before they restart anything.
   exec 9> "$DIR/lock"
-  flock -n 9 || { echo "already running, or a deploy is"; return 0; }
+  # Self-heal's look run (LOOK_JOB, LOOK_LINK) waits for the round going on; a round doesn't.
+  if [ -n "${LOOK_JOB:-}" ]; then flock -w 1800 9 || { echo "look: a round or deploy kept going"; return 0; }
+  else flock -n 9 || { echo "already running, or a deploy is"; return 0; }; fi
   [ ! -e "$DIR/pause" ] || { echo "paused ($DIR/pause)"; return 0; }
   local own token
   own=$(curl -fsS -m 15 https://www.cloudflare.com/cdn-cgi/trace | sed -n 's/^ip=//p') || true
@@ -31,7 +33,7 @@ main() {
   # but this one, and only its own folder.
   TOKEN=$token timeout -k 30 45m docker run --rm --init --name auto-apply --network container:auto-apply-exit \
     --cap-drop ALL --security-opt no-new-privileges --memory 3g --cpus 1.5 --shm-size 1g --pids-limit 1000 \
-    -e TOKEN -e EXTRA="${EXTRA:-0}" -e OWN_IP="$own" -e JOB_OPS_URL=http://job-ops:3001 -e SERVER_URL=http://apply-assistant:3006 \
+    -e TOKEN -e LOOK_JOB -e LOOK_LINK -e EXTRA="${EXTRA:-0}" -e OWN_IP="$own" -e JOB_OPS_URL=http://job-ops:3001 -e SERVER_URL=http://apply-assistant:3006 \
     -e CHROMIUM_ARGS="--no-sandbox" -v "$DIR/state:/state" auto-apply \
     | while IFS= read -r line; do
         case $line in

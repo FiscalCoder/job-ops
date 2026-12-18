@@ -67,6 +67,8 @@ interface Deps {
   readonly openApply?: boolean;
   /** The job's link as opened: a page elsewhere means it redirected (a removed posting). */
   readonly link?: string;
+  /** A look run's emailed link: any page with a field to fill (not a sign-in) is the form. */
+  readonly anyForm?: boolean;
   /** Unattended: gets past a sign-up, sign-in or emailed code for you. */
   readonly passWall?: (page: Page, since: Date) => Promise<WallResult>;
 }
@@ -135,6 +137,7 @@ export async function readFrames(
     info: {
       ...main,
       form: parts.some(({ r }) => r.form),
+      fields: parts.reduce((n, { r }) => n + (r.fields ?? 0), 0),
       login: parts.some(({ r }) => r.login),
       // The company's page says nothing and nothing anywhere looks like Apply: the posting's
       // own frame (a hosted careers widget embedded in the company's page) may say it's gone.
@@ -309,7 +312,9 @@ async function walk(
     const { browser, page } = await attach(tabId, deps);
     try {
       if (!page) return { kind: "stuck", tabId, url, reason: "No page in the tab" };
-      const { info, frames } = await readAll(page);
+      const all = await readAll(page);
+      const { frames } = all;
+      const info = deps.anyForm && !all.info.form && !all.info.login && (all.info.fields ?? 0) > 0 ? { ...all.info, form: true } : all.info;
       // The job's link went elsewhere before anything was clicked (Atlassian's closed iCIMS
       // posting lands on its all-jobs list): Claude is told, so a general list reads as closed.
       if (hop === 0 && deps.link && pathOf(deps.link) !== pathOf(info.url))
