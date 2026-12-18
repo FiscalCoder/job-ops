@@ -35,7 +35,7 @@ export type FieldRule =
   /** "Are you a citizen or permanent resident of …?": from your saved citizenship, which Claude never sees. */
   | { kind: "citizen-of" }
   /** A declaration signed by typing your name, the date, or both. */
-  | { kind: "signature"; name: boolean; date: boolean }
+  | { kind: "signature"; name: boolean; date: boolean; initials?: boolean }
   /** Sanctions and export control: from your saved country and citizenship. */
   | { kind: "sanctions" }
   /** Always the same answer (Workday's "Phone Device Type": Mobile). */
@@ -136,6 +136,8 @@ const YES_NO_ASK = /^(are|do|did|does|would|will|have|has|can|could|is|were|was)
 const SIGN_NAME =
   /\btype your (full |legal |full legal )?name\b|\b(electronic|digital|typed|applicant'?s?|candidate'?s?|your) signature\b|^(e-?)?signature\s*\*?$/;
 const SIGN_DATE = /\btoday's date\b|\bdate signed\b|\b(signature|signing) date\b|\bdate of signature\b/;
+/** "Applicant Initial:", "Your initials": a declaration signed with your initials (not a middle initial). */
+const SIGN_INITIALS = /^((applicant|candidate|employee)'?s? |your |please (type|enter|provide|add) your )?initials?\s*[:*]*\s*$/;
 const SANCTIONS = /\bsanction(s|ed)\b|export control|embargoed countr|\bcuba\b.*\b(iran|syria|north korea)\b|\biran\b.*\b(cuba|syria|north korea)\b/;
 /** Willing to work from an office; not an interview there, where you live, or work rights. */
 const OFFICE = /\b(office|on-?site|hybrid)\b/;
@@ -355,6 +357,8 @@ function ruleFor(field: FormField): FieldRule {
     const name = SIGN_NAME.test(label) && !/^(signature|signing) date/.test(label);
     if (name || date)
       return { kind: "signature", name, date: date || /\band (the )?date\b/.test(label) };
+    // Claude never sees your name, so initials come from it here or not at all.
+    if (SIGN_INITIALS.test(label)) return { kind: "signature", name: true, date: false, initials: true };
   }
   const isText = field.type === "text" || field.type === "textarea";
   if (FOLLOW_UP_VISA.test(label)) return { kind: "work-auth", ask: "sponsorship" };

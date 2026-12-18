@@ -62,3 +62,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: When Claude's element tool "types" into a dropdown, Chrome puts the text into the last text box that had the caret (the School box on the problem page, the address field on the other site), so the dropdown stays empty, the tool reports success, and Claude uses up its 4 turns undoing the damage.
 - Fix: On a dropdown, Claude's `type` now chooses the best-matching option and reports what it chose, or gives the dropdown's choices when nothing matches; it no longer sends keystrokes there, and other elements work as before.
 - Files: `apply-assistant/extension/src/fill/operate.ts`, `apply-assistant/extension/test/operate-native-select.test.ts`
+
+## 2026-12-18
+- Problem: held: "…" needs you: Claude couldn't set it: Initials depend on the candidate's private name, which isn't in the saved answers. I didn't invent them and left th
+- Cause: A required "Applicant Initial:" text box matched no planner rule, so it went to Claude, which never sees the candidate's name (identity answers are sent as "(saved, private)" and the prompt says to answer "unknown" for names). Claude declined both when planning and twice on the page, the field staye
+- Fix: Labels like "Applicant Initial:", "Applicant's Initials", "Your initials", "Initials *" or "Please type your initials" on a text field are now planned as a signature by initials, filled with the first letters of the saved first and last name (or of the saved legal name's words); with no saved name i
+- Files: `apply-assistant/server/src/plan/classify.ts`, `apply-assistant/server/src/plan/planner.ts`, `apply-assistant/server/test/plan-initials.test.ts`

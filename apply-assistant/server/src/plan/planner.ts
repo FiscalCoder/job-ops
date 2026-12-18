@@ -692,6 +692,14 @@ function resolveRule(
       const name = typed("identity.legal_name") || [typed("identity.first_name"), typed("identity.last_name")].filter(Boolean).join(" ");
       if (rule.name && !name)
         return missing("bank:identity.first_name", "No saved answer in your answer bank", "identity.first_name");
+      if (rule.initials) {
+        // Your first and last name's initials; a saved legal name's words when those aren't saved.
+        const words = typed("identity.first_name")
+          ? [typed("identity.first_name"), typed("identity.last_name")]
+          : name.split(/\s+/);
+        const initials = words.map((w) => [...(w ?? "")][0] ?? "").join("").toUpperCase();
+        return { value: initials, source: "rule:signature" };
+      }
       // Beside a name the month is spelled out; alone, as every other date is given.
       const date = rule.date && format(new Date(), rule.name ? "d MMMM yyyy" : "yyyy-MM-dd");
       return { value: [rule.name && name, date].filter(Boolean).join(", "), source: "rule:signature" };
