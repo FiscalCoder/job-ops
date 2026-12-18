@@ -40,7 +40,7 @@ export interface TaskField {
   readonly ref: string;
   readonly key: string;
   readonly label: string;
-  readonly kind: "text" | "textarea" | "radio";
+  readonly kind: "text" | "textarea" | "radio" | "checkbox" | "dropdown";
   readonly required: boolean;
   readonly options: string[];
 }
@@ -93,29 +93,93 @@ async function signIn(page: Page, home: string, account: Account): Promise<void>
 }
 
 /** The open task's questions, each control tagged so it can be found again. */
+/** Workday's lists are buttons whose choices exist only while open. */
+const LIST = "button[aria-haspopup='listbox']";
+const OPEN_OPTIONS = "[role='listbox']:not([data-automation-id='selectedItemList']) [role='option']";
+const NOT_A_CHOICE = /^(select one|no items\.?|no results?( found)?\.?|)$/i;
+const OPTION_WAIT_MS = 5_000;
+
+/** The open task's questions, each tagged so it can be found again. */
 const readTask = (page: Page): Promise<TaskField[]> =>
-  page.evaluate(() => {
+  page.evaluate((list) => {
     const optional = /responses to the following questions are optional/i.test(document.body.innerText);
+    const labelOf = (input: HTMLInputElement) => document.querySelector(`label[for="${CSS.escape(input.id)}"]`)?.textContent?.trim() || input.closest("label")?.textContent?.trim() || input.value;
     return [...document.querySelectorAll("fieldset")].flatMap((set, i) => {
       const label = set.querySelector("legend")?.textContent?.replace(/\s+/g, " ").trim() ?? "";
       const radios = [...set.querySelectorAll<HTMLInputElement>("input[type=radio]")];
+      const checks = [...set.querySelectorAll<HTMLInputElement>("input[type=checkbox]")];
+      const select = set.querySelector<HTMLSelectElement>("select");
+      const button = set.querySelector<HTMLElement>(list);
       const box = set.querySelector<HTMLElement>("textarea, input[type=text]");
-      const control = radios[0] ?? box;
+      const control = radios[0] ?? checks[0] ?? select ?? button ?? box;
       if (!label || !control) return [];
       const ref = `copilot-task-${i}`;
       set.setAttribute("data-copilot-task", ref);
-      const required = !optional && (/\*/.test(label) || control.getAttribute("aria-required") === "true");
-      const options = radios.map((r) => document.querySelector(`label[for="${r.id}"]`)?.textContent?.trim() ?? r.value);
-      return [{ ref, key: "", label: label.replace(/\s*\*\s*$/, ""), kind: radios.length ? "radio" : box?.tagName === "TEXTAREA" ? "textarea" : "text", required, options }] as const;
+      const required = !optional && (/\*/.test(label) || control.getAttribute("aria-required") === "true" || control.hasAttribute("required"));
+      const kind = radios.length ? "radio" : checks.length ? "checkbox" : select || button ? "dropdown" : box?.tagName === "TEXTAREA" ? "textarea" : "text";
+      const options = radios.length ? radios.map(labelOf) : checks.length ? checks.map(labelOf) : select ? [...select.options].map((o) => o.text.trim()) : [];
+      return [{ ref, key: "", label: label.replace(/\s*\*\s*$/, ""), kind, required, options }];
     });
-  }) as Promise<TaskField[]>;
+  }, LIST) as Promise<TaskField[]>;
 
-async function fill(page: Page, field: TaskField, value: string): Promise<void> {
+/** The choices of an open Workday list, once they've drawn. */
+async function openOptions(page: Page) {
+  const until = Date.now() + OPTION_WAIT_MS;
+  while (Date.now() < until) {
+    const handles = await page.$$(OPEN_OPTIONS);
+    const labels = await Promise.all(handles.map((h) => h.evaluate((e) => (e as HTMLElement).innerText.trim())));
+    if (labels.some((l) => !NOT_A_CHOICE.test(l))) return { handles, labels };
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  return { handles: [], labels: [] as string[] };
+}
+
+/** A Workday list's choices: opened, read, closed. */
+async function listOptions(page: Page, field: TaskField): Promise<string[]> {
+  const button = await page.$(`[data-copilot-task='${field.ref}'] ${LIST}`);
+  if (!button) return field.options;
+  await button.click();
+  const { labels } = await openOptions(page);
+  await page.keyboard.press("Escape");
+  return labels.filter((l) => !NOT_A_CHOICE.test(l));
+}
+
+/** The choice that is the answer: the same words, else one containing the other. */
+export function choiceFor(options: readonly string[], value: string): number {
+  const norm = (t: string) => t.toLowerCase().replace(/\s+/g, " ").trim();
+  const want = norm(value);
+  const same = options.findIndex((o) => norm(o) === want);
+  if (same >= 0 || !want) return same;
+  return options.findIndex((o) => norm(o) && (norm(o).includes(want) || want.includes(norm(o))));
+}
+
+/** Fills one question; false when the answer isn't among its choices. */
+async function fill(page: Page, field: TaskField, value: string): Promise<boolean> {
   const set = `[data-copilot-task='${field.ref}']`;
-  if (field.kind !== "radio") return void (await page.type(`${set} textarea, ${set} input[type=text]`, value));
-  const radios = await page.$$(`${set} input[type=radio]`);
-  const at = field.options.findIndex((o) => o.toLowerCase() === value.toLowerCase());
-  await radios[at]?.click();
+  if (field.kind === "text" || field.kind === "textarea") return void (await page.type(`${set} textarea, ${set} input[type=text]`, value)), true;
+  if (field.kind === "radio" || field.kind === "checkbox") {
+    const inputs = await page.$$(`${set} input[type=${field.kind}]`);
+    const wanted = field.kind === "radio" ? [value] : value.split(/\s*[;,|]\s*/);
+    const picks = wanted.map((v) => choiceFor(field.options, v)).filter((i) => i >= 0);
+    for (const i of picks) if (!(await inputs[i]?.evaluate((e) => (e as HTMLInputElement).checked))) await inputs[i]?.click();
+    return picks.length > 0;
+  }
+  if (await page.$(`${set} select`)) {
+    const at = choiceFor(field.options, value);
+    if (at < 0) return false;
+    await page.$eval(`${set} select`, (s, i) => {
+      const select = s as HTMLSelectElement;
+      select.selectedIndex = i;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }, at);
+    return true;
+  }
+  await (await page.$(`${set} ${LIST}`))?.click();
+  const { handles, labels } = await openOptions(page);
+  const at = choiceFor(labels, value);
+  if (at < 0) return void (await page.keyboard.press("Escape")), false;
+  await handles[at]?.click();
+  return true;
 }
 
 /**
@@ -138,7 +202,7 @@ export async function doTasks(
     await next.click();
     await waitFor(page, (body) => /\bSubmit\b/.test(body));
     await new Promise((r) => setTimeout(r, SETTLE_MS));
-    const fields = await readTask(page);
+    const fields = await Promise.all((await readTask(page)).map(async (f) => (f.kind === "dropdown" && !f.options.length ? { ...f, options: await listOptions(page, f) } : f)));
     const entries = new Map((await answer(fields)).map((e) => [e.ref, e]));
     // A draft with an unchecked claim isn't sent; an optional question is left empty instead.
     const value = (f: TaskField) => (entries.get(f.ref)?.status === "fill" && !entries.get(f.ref)?.check ? entries.get(f.ref)?.value : null) ?? null;
@@ -149,9 +213,17 @@ export async function doTasks(
       await waitFor(page, (body) => /my tasks/i.test(body) && !/\bCancel\b/.test(body));
       continue;
     }
+    const unfit: string[] = [];
     for (const f of fields) {
       const v = value(f);
-      if (v) await fill(page, f, v);
+      if (v && !(await fill(page, f, v)) && f.required) unfit.push(f.label);
+    }
+    // A required answer the list doesn't have: left to you rather than sent half done.
+    if (unfit.length) {
+      left.push(`Not among the choices: ${unfit.join("; ")}`);
+      await (await buttons(page, "Cancel"))[0]?.click();
+      await waitFor(page, (body) => /my tasks/i.test(body) && !/\bCancel\b/.test(body));
+      continue;
     }
     const before = starts.length;
     await (await buttons(page, "Submit"))[0]?.click();

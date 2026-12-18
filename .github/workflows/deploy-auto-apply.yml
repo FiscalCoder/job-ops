@@ -53,6 +53,8 @@ jobs:
         run: |
           docker run --rm --init --cap-drop ALL --security-opt no-new-privileges --memory 3g --shm-size 1g auto-apply:new \
             xvfb-run -a -s "-screen 0 1366x900x24" node apply-assistant/auto-apply/practice.mjs
+          docker run --rm --init --cap-drop ALL --security-opt no-new-privileges --memory 3g --shm-size 1g auto-apply:new \
+            xvfb-run -a -s "-screen 0 1366x900x24" node --no-warnings apply-assistant/auto-apply/practice-tasks.mjs
 
       - name: Install the keeper and self-heal's timer
         run: |

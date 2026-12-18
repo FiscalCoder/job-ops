@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { confirmations, type InboxMessage } from "../../auto-apply/confirm.js";
 import { claudeSpentToday, type Attempt, companyOf, LIMITS, type PickInput, pickJob, type QueuedJob, summary, systemOf, type Tried } from "../../auto-apply/pick.js";
-import { candidateHome, workdayTasks } from "../../auto-apply/tasks.js";
+import { candidateHome, choiceFor, workdayTasks } from "../../auto-apply/tasks.js";
 import { endedOnHomePage, notOurs } from "../src/links.js";
 
 const NOON = new Date("2026-12-21T06:30:00Z"); // 12:00 in India
@@ -243,6 +243,14 @@ describe("Workday questionnaire tasks", () => {
   it("takes a matched task email, not one done, unmatched, old, or about something else", () => {
     const items = [mail("a"), mail("done"), mail("free", { matchedJobId: null }), mail("old", { receivedAt: now.getTime() - 20 * 86_400_000 }), mail("other", { subject: "A Task Awaits You: Review Offer" }), mail("fake", { fromDomain: "example.com" })];
     expect(workdayTasks(items, new Set(["done"]), now)).toEqual([{ messageId: "a", jobId: "job-a" }]);
+  });
+  it("picks the list's choice that is the answer: the same words first, then one containing the other", () => {
+    const options = ["Bachelor's Degree", "Master's Degree", "No"];
+    expect(choiceFor(options, "master's degree")).toBe(1);
+    expect(choiceFor(options, "Master's")).toBe(1);
+    expect(choiceFor(["Not now", "No"], "No")).toBe(1);
+    expect(choiceFor(options, "PhD")).toBe(-1);
+    expect(choiceFor(options, "")).toBe(-1);
   });
   it("finds the Candidate Home from the run's trail, the last Workday site it was on", () => {
     expect(candidateHome([

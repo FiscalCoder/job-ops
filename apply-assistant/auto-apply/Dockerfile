@@ -19,7 +19,7 @@ RUN npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1.59.1
   && ln -s "$(node -p "require('playwright').chromium.executablePath()")" "$CHROMIUM"
 COPY --from=extension /src/apply-assistant/extension/.output/chrome-mv3-server /app/extension
 COPY apply-assistant/server/src/links.ts apply-assistant/server/src/
-COPY apply-assistant/auto-apply/*.ts apply-assistant/auto-apply/practice.mjs apply-assistant/auto-apply/
+COPY apply-assistant/auto-apply/*.ts apply-assistant/auto-apply/practice*.mjs apply-assistant/auto-apply/
 RUN echo '{"type":"module"}' > apply-assistant/package.json && mkdir /state && chown node:node /state
 USER node
 CMD ["xvfb-run", "-a", "-s", "-screen 0 1366x900x24", "node", "--no-warnings", "apply-assistant/auto-apply/apply.ts"]
