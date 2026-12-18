@@ -1,12 +1,13 @@
 import { pressEnter } from "./enter";
 import type {
+  ElementHandle,
   Frame,
   Page,
 } from "puppeteer-core/lib/puppeteer/puppeteer-core-browser.js";
 import type { OperateRequest, OperateShot, OperateTurn } from "../lib/api";
 import { deepFind, ensureLocator } from "./locate";
 import { focusCheck, type Inspection, inspectTarget, outlineField } from "./operate-page";
-import { sleep } from "./options";
+import { bestOption, sleep } from "./options";
 import { type ActStep, pickOpenChoice, type SiteHelp, showsValue } from "./site-help";
 import type { PlanEntry } from "./supervisor";
 import type { FillOutcome } from "./trusted";
@@ -239,6 +240,10 @@ export async function operateField(
       .evaluate(inspectTarget, "ref", ref, 0, FORBIDDEN)
       .catch(() => ({ refused: "Couldn't check that element", learn: null }) as Inspection);
     if (inspection.refused) return { ok: false, text: inspection.refused };
+    // A native dropdown takes no typing: Chrome puts the text into the last text box that had
+    // the caret (another field) and the dropdown stays as it was. Its option is chosen instead.
+    if (input.action === "type" && (await handle.evaluate((el) => el.tagName === "SELECT")))
+      return chooseOption(handle, text);
     await handle.click().catch(() => handle.evaluate((el) => (el as HTMLElement).click()));
     learn(inspection);
     if (input.action === "click") return { ok: true };
@@ -249,6 +254,31 @@ export async function operateField(
     await page.keyboard.sendCharacter(text.slice(0, 2_000));
     steps.push({ action: "type", value: general(text) });
     return { ok: true };
+  }
+
+  /** A native dropdown's option whose text best matches; its choices when none does. */
+  async function chooseOption(handle: ElementHandle, text: string): Promise<Done> {
+    const options = await handle.evaluate((el) =>
+      [...(el as HTMLSelectElement).options].map((o) => ({
+        text: o.text.replace(/\s+/g, " ").trim(),
+        value: o.value,
+        off: o.disabled || o.value === "",
+      })),
+    );
+    const labels = options.map((o) => (o.off ? "" : o.text));
+    const index = bestOption(labels, text);
+    const option = index === null ? undefined : options[index];
+    if (!option)
+      return {
+        ok: false,
+        text: `This dropdown has no choice like "${text.slice(0, 80)}". Its choices: ${labels
+          .filter(Boolean)
+          .join(" | ")}`.slice(0, 4_000),
+      };
+    await handle.select(option.value);
+    // Saved steps replay on lists that open, not on a native dropdown.
+    learnable = false;
+    return { ok: true, text: `Chose "${option.text}"` };
   }
 
   /** One of Claude's actions, checked first. */

@@ -56,3 +56,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: For Greenhouse jobs the navigator only checks that the posting is open and never …s, so a company page that keeps its …ded form in a closed "Application" tab (or loads it with its Apply button) went to the run with the form hidden: only the resume was planned, no Submit was on show, and it held (job
 - Fix: When a Greenhouse posting's page, as linked (not a page it redirected to, not a sign-in, not closed), shows no form but has an Apply button, the navigator …s that Apply once before handing over to the run; in every other case it hands over as before.
 - Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/src/autopilot/runner.ts`, `apply-assistant/extension/test/nav-apply-before-run.test.ts`
+
+## 2026-12-18
+- Problem: held: "…" needs you: Claude couldn't set it: Stopped after # turns
+- Cause: When Claude's element tool "types" into a dropdown, Chrome puts the text into the last text box that had the caret (the School box on the problem page, the address field on the other site), so the dropdown stays empty, the tool reports success, and Claude uses up its 4 turns undoing the damage.
+- Fix: On a dropdown, Claude's `type` now chooses the best-matching option and reports what it chose, or gives the dropdown's choices when nothing matches; it no longer sends keystrokes there, and other elements work as before.
+- Files: `apply-assistant/extension/src/fill/operate.ts`, `apply-assistant/extension/test/operate-native-select.test.ts`
