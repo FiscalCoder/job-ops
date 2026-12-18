@@ -200,7 +200,8 @@ Rules:
 - One headline result per bullet, at most two numbers.
 - Return every id below. Do not change companies, titles or dates.
 - For each id write between 3 bullets and as many as it has now (never more, so the resume keeps its length), the ones most relevant to the posting first. Prefer work that matches the posting's skills and responsibilities; use the posting's wording for a skill only when the sources show that skill was used.
-- Each bullet is one sentence of about 30 words (never over 40). Put the two strongest bullets for the posting first in each role.
+- Each bullet is one sentence of 25 to 40 words. Put the two strongest bullets for the posting first in each role.
+- Keep the signs of seniority the sources show: design docs you authored (HLD, LLD), who you partnered with, and scale (high-volume, multi-tenant). Shorter must not mean weaker.
 - Start each bullet with a strong past-tense verb that fits a senior software engineer: Led, Architected, Designed, Built, Engineered, Re-engineered, Migrated, Automated, Optimized, Scaled, Reduced, Cut, Doubled, Shipped, Launched, Diagnosed, Mentored. Never start with weak verbs such as Helped, Worked on, Assisted, Participated, Was responsible for, Utilized or Made. Vary them so no two bullets in a role start alike.
 - The verb must match what the sources show: use Led, Architected or Owned only where the sources say you led, designed or owned it.
 - Plain text only: no markdown, no bullet characters, no first person.
