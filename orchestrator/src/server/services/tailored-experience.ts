@@ -183,7 +183,9 @@ function buildPrompt(
 Rules:
 - Use only facts from BASE RESUME and WORK NOTES. Never invent a tool, number, team size, client, award or result.
 - A fact belongs to the employer it was done at: a note named after a company is about that company only. Never move a project or number to another employer.
-- Copy numbers exactly as the sources give them.
+- When you use a number, copy it exactly as the sources give it.
+- Write for a hiring manager skimming a resume in seconds: what was built or changed, and what it meant for the business, users or team. The notes are detailed interview prep; leave out evaluation statistics, sample counts, model and prompt internals, and step-by-step method. A reader must not need to know the system to understand the bullet.
+- One headline result per bullet, at most two numbers. Name a tool only when the posting asks for it or it is a widely known skill.
 - Return every id below. Do not change companies, titles or dates.
 - For each id write between 3 bullets and as many as it has now (never more, so the resume keeps its length), the ones most relevant to the posting first. Prefer work that matches the posting's skills and responsibilities; use the posting's wording for a skill only when the sources show that skill was used.
 - Each bullet is one sentence, starts with a past-tense action verb, has at most 40 words, and ends with a result when the sources give one.
