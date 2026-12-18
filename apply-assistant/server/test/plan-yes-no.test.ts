@@ -231,3 +231,16 @@ describe("a Yes/No question in a text box", () => {
     expect(where?.value).toBe("Chennai");
   });
 });
+
+describe("a polite request isn't a yes/no question", () => {
+  it("\"Can you provide your expected salary package range?\" in a text box takes your saved salary", () => {
+    const ref = "pay";
+    const built = plan(
+      [field("Can you provide your expected salary package range? Please input in the text below.", { ref, type: "textarea", options: [], required: false })],
+      new Map([...bank, ["comp.expected", "INR 3600000"]]),
+    );
+    const entry = built.entries.find((e) => e.ref === ref);
+    expect(entry?.status).toBe("fill");
+    expect(String(entry?.value)).toMatch(/36/);
+  });
+});

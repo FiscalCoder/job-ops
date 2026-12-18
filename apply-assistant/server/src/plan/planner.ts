@@ -1004,9 +1004,9 @@ const SCHOOL_SOURCE = /^resume:education\.(\d+\.)?school$/;
 /** A question asked for a yes or a no ("Are you …?", "Have you …?"), in its first sentence. */
 const YES_NO_QUESTION =
   /^\s*(are|is|do|does|did|have|has|had|will|would|can|could|were|was|should)\b[^?]{0,200}\?/i;
-/** …unless it asks for more than that ("If yes, how many days?", "If not, where?"). */
+/** …unless it asks for more than that ("If yes, how many days?", "If not, where?", "Can you provide your range?"). */
 const ASKS_MORE =
-  /\b(if (yes|so|not|no)|please (specify|provide|mention|state|list|share|enter)|tell (me|us)|how (many|much|long|soon)|which|what|when|where|why|explain|describe|details?)\b/i;
+  /\b(if (yes|so|not|no)|please (specify|provide|mention|state|list|share|enter|input|type|write)|(can|could|would|will) you (please )?(provide|give|share|list|specify|mention|state|enter|input|describe|tell)|tell (me|us)|how (many|much|long|soon)|which|what|when|where|why|explain|describe|details?)\b/i;
 const YES_OR_NO = /^\s*(yes|no|y|n|true|false)\b/i;
 
 /** A saved answer that can't go into this field as it is ("India" for "Are you a US citizen?"), so it has to be answered from it. */

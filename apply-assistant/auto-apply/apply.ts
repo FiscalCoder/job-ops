@@ -4,7 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { type Applied, applyingNow, type Attempt, claudeSpentToday, DAILY_CLAUDE, localDay, localHour, LIMITS, openJobs, type Outcome, pickJob, type QueuedJob, summary, systemOf, type Tried } from "./pick.ts";
 import { confirmations, type InboxMessage } from "./confirm.ts";
-import { type Account, candidateHome, doTasks, type TaskEntry, workdayTasks } from "./tasks.ts";
+import { type Account, candidateHome, doTasks, type TaskEntry, type TaskField, workdayTasks } from "./tasks.ts";
 
 /**
  * One round (auto-apply.sh, every ten minutes): picks one job and applies to it with the extension,
@@ -272,8 +272,9 @@ async function workdayQuestionnaires(now: Date): Promise<void> {
   const browser = await openBrowser(false);
   try {
     // shortcut: every task is answered with the first email's job, fine while questions are the employer's own.
-    const answer = async (fields: unknown[]) =>
-      (await call<{ entries: TaskEntry[] }>(SERVER, `/plans/${first.jobId}/page`, { method: "POST", body: { system: "workday", step: "Questionnaire", fields } })).entries;
+    // Asked as required so optional boxes get a draft too; one it can't answer stays empty (tasks.ts).
+    const answer = async (fields: readonly TaskField[]) =>
+      (await call<{ entries: TaskEntry[] }>(SERVER, `/plans/${first.jobId}/page`, { method: "POST", body: { system: "workday", step: "Questionnaire", fields: fields.map((f) => ({ ...f, required: true })) } })).entries;
     const { done: finished, left } = await doTasks(await browser.newPage(), first.home, account, answer);
     // Tried once more only when it broke; a finished or answered-as-far-as-possible task isn't.
     appendFileSync(TASK_TRIES, same.map((t) => `${t.messageId}\n`).join(""));
