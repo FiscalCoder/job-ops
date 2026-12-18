@@ -6,7 +6,11 @@ vi.mock("./summary", () => ({ generateTailoring: vi.fn() }));
 
 import { logger } from "@infra/logger";
 import { generateTailoring as generateUnguarded } from "./summary";
-import { generateTailoring, guardTailoring } from "./tailoring-guard";
+import {
+  generateTailoring,
+  guardTailoring,
+  looksLikePlaceholder,
+} from "./tailoring-guard";
 
 const profile = {
   basics: { name: "B. Dev", summary: "Full-stack engineer." },
@@ -192,5 +196,55 @@ describe("guardTailoring with work notes", () => {
       ["Built an LLM feature on Kubernetes using the Claude API."],
     ).report;
     expect(report.droppedSentences).toEqual([]);
+  });
+});
+
+describe("placeholder tailoring (seen 2026-12-18: \"Test summary.\", skills A and B)", () => {
+  const placeholder = {
+    headline: "Engineer",
+    summary: "Test summary.",
+    skills: [{ name: "A", keywords: ["B"] }],
+  };
+
+  it("tells a trial answer from a real one", () => {
+    expect(looksLikePlaceholder(placeholder)).toBe(true);
+    expect(
+      looksLikePlaceholder({
+        ...tailored,
+        summary:
+          "Test summary for debugging schema validation issue with skills array parameter type",
+      }),
+    ).toBe(true);
+    expect(
+      looksLikePlaceholder({ ...tailored, skills: [{ name: "A", keywords: ["B", "C"] }] }),
+    ).toBe(true);
+    expect(looksLikePlaceholder(tailored)).toBe(false);
+    // Real one-letter skills and test work are fine.
+    expect(
+      looksLikePlaceholder({
+        ...tailored,
+        summary:
+          "Backend engineer who owns test automation and CI for payment services at scale.",
+        skills: [{ name: "Languages", keywords: ["C", "R", "Go"] }],
+      }),
+    ).toBe(false);
+  });
+
+  it("asks once more, and keeps the second answer when it is real", async () => {
+    vi.mocked(generateUnguarded)
+      .mockResolvedValueOnce({ success: true, data: placeholder })
+      .mockResolvedValueOnce({ success: true, data: tailored });
+    const result = await generateTailoring("JD", profile, { id: "job-2" });
+    expect(result.success).toBe(true);
+    expect(result.data?.summary).toBe(tailored.summary);
+  });
+
+  it("fails rather than keep a placeholder twice", async () => {
+    vi.mocked(generateUnguarded)
+      .mockResolvedValueOnce({ success: true, data: placeholder })
+      .mockResolvedValueOnce({ success: true, data: placeholder });
+    const result = await generateTailoring("JD", profile, { id: "job-3" });
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/placeholder/);
   });
 });

@@ -239,12 +239,45 @@ const hasFindings = (report: GuardReport) =>
  * Drop-in for summary.ts's generateTailoring (pipeline/orchestrator.ts imports this one):
  * the same call, with the evidence gate applied (or, while log-only, reported).
  */
+const PLACEHOLDER_TEXT = /^\s*test\b|\btest summary\b|placeholder|lorem ipsum|schema validation/i;
+const MIN_SUMMARY_WORDS = 8;
+
+/**
+ * Fork: a trial answer the model sent to try the reply format ("Test summary.", skills "A" and
+ * "B"; three resumes on 2026-12-18), never a real one. Real one-letter skills (C, R) pass.
+ */
+export function looksLikePlaceholder(data: TailoredData): boolean {
+  const words = data.summary.split(/\s+/).filter(Boolean).length;
+  const names = data.skills.flatMap((s) => [s.name, ...s.keywords]);
+  return (
+    words < MIN_SUMMARY_WORDS ||
+    PLACEHOLDER_TEXT.test(data.summary) ||
+    (names.length > 0 && names.every((n) => n.trim().length <= 1))
+  );
+}
+
+const placeholder = (result: TailoringResult) =>
+  result.success && !!result.data && looksLikePlaceholder(result.data);
+
 export async function generateTailoring(
   jobDescription: string,
   profile: ResumeProfile,
   job?: TailoringJob,
 ): Promise<TailoringResult> {
-  const result = await generateUnguarded(jobDescription, profile);
+  let result = await generateUnguarded(jobDescription, profile);
+  if (placeholder(result)) {
+    logger.warn("Tailoring came back as a placeholder; asking once more", {
+      jobId: job?.id,
+      summary: result.data?.summary.slice(0, 80),
+    });
+    result = await generateUnguarded(jobDescription, profile);
+    // Failing keeps the job out of Ready: no resume with "Test summary." is ever made.
+    if (placeholder(result))
+      return {
+        success: false,
+        error: `Tailoring came back as a placeholder twice ("${result.data?.summary.slice(0, 40)}")`,
+      };
+  }
   if (!result.success || !result.data) return result;
   try {
     const notes = loadWorkNotes().map((note) => note.text);
