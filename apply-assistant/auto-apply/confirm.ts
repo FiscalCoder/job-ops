@@ -23,8 +23,11 @@ export interface Confirmation {
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Emails later than this after the click are about something else. */
 const WITHIN_MS = 3 * DAY_MS;
-/** Only a plain "no confirmation": a captcha or a refused form means it wasn't sent. */
-const MAYBE_SENT = /^No confirmation after Submit$/;
+/** Submit was clicked and nothing said it was taken; a captcha in the way means it wasn't sent. */
+const MAYBE_SENT = /^(No confirmation after Submit|The site refused the page)/;
+const NOT_SENT = /captcha/i;
+/** The try is logged when the run ends, minutes after Submit: an email can come before that. */
+const BEFORE_LOG_MS = 60 * 60 * 1000;
 const THANKS =
   /thank(s| you) for (applying|your application|your interest)|application (was |has been )?(received|submitted)|(we('ve| have)|we) received your application|received your application|application confirmation/i;
 
@@ -40,14 +43,15 @@ const fromCompany = (m: InboxMessage, words: readonly string[]): boolean => {
 export function confirmations(tried: readonly Tried[], inbox: readonly InboxMessage[], now: Date): Confirmation[] {
   const used = new Set<string>();
   const found: Confirmation[] = [];
-  for (const t of tried) {
+  // Newest first: an email belongs to the latest try before it, not to an older one at the same company.
+  for (const t of [...tried].sort((x, y) => y.at.localeCompare(x.at))) {
     const at = Date.parse(t.at);
-    if (t.outcome !== "unconfirmed" || !MAYBE_SENT.test(t.reason) || now.getTime() - at > WITHIN_MS) continue;
+    if (t.outcome !== "unconfirmed" || !MAYBE_SENT.test(t.reason) || NOT_SENT.test(t.reason) || now.getTime() - at > WITHIN_MS) continue;
     const words = wordsOf(t.employer);
     const email = inbox.find(
       (m) =>
         !used.has(m.id) &&
-        m.receivedAt >= at &&
+        m.receivedAt >= at - BEFORE_LOG_MS &&
         m.receivedAt - at <= WITHIN_MS &&
         (m.messageType === "rejection" || THANKS.test(`${m.subject} ${m.snippet}`)) &&
         fromCompany(m, words),

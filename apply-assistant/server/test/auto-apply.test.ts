@@ -196,15 +196,26 @@ describe("confirmations", () => {
     expect(found).toEqual([{ jobId: "a", messageId: "m1" }]);
   });
 
+  it("an email goes to the latest try before it, not an older one at the same company", () => {
+    const older = { ...t("old", "Acme Labs"), at: "2026-12-20T09:00:00Z" };
+    expect(confirmations([older, t("new", "Acme Labs")], [mail("m1", {})], now)).toEqual([{ jobId: "new", messageId: "m1" }]);
+  });
+
   it("a rejection proves it was sent too", () => {
     expect(confirmations([t("a", "Acme Labs")], [mail("m1", { subject: "Your application", messageType: "rejection" })], now)).toHaveLength(1);
   });
 
   it("not another company's email, one from before the click, a newsletter, or a try that wasn't sent", () => {
     expect(confirmations([t("a", "Initech")], [mail("m1", {})], now)).toEqual([]);
-    expect(confirmations([t("a", "Acme Labs")], [mail("m1", { receivedAt: Date.parse("2026-12-21T04:00:00Z") })], now)).toEqual([]);
+    expect(confirmations([t("a", "Acme Labs")], [mail("m1", { receivedAt: Date.parse("2026-12-21T03:30:00Z") })], now)).toEqual([]);
     expect(confirmations([t("a", "Acme Labs")], [mail("m1", { subject: "Acme Labs is hiring: 5 new roles" })], now)).toEqual([]);
     expect(confirmations([t("a", "Acme Labs", "No confirmation after Submit: a captcha on the page isn't solved")], [mail("m1", {})], now)).toEqual([]);
-    expect(confirmations([t("a", "Acme Labs", "The site refused the page: Required and still empty: Phone")], [mail("m1", {})], now)).toEqual([]);
+    expect(confirmations([t("a", "Acme Labs", "The site refused the page: CAPTCHA on the page: solve it there")], [mail("m1", {})], now)).toEqual([]);
+  });
+
+  it("an email a little before the try was logged (it's logged when the run ends), and a refused form the site took after all", () => {
+    const early = mail("m1", { receivedAt: Date.parse("2026-12-21T04:58:00Z") });
+    expect(confirmations([t("a", "Acme Labs")], [early], now)).toHaveLength(1);
+    expect(confirmations([t("a", "Acme Labs", "The site refused the page: Required and still empty: Phone")], [mail("m1", {})], now)).toHaveLength(1);
   });
 });
