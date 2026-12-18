@@ -296,7 +296,9 @@ describe("what went wrong", () => {
     expect(made.problems.filter((p) => p.fixable).map((p) => p.key)).toContain("died: The run went silent after: send");
     expect(made.problems.find((p) => p.key.startsWith("never started"))?.fixable).toBe(false);
     expect(JSON.stringify(made)).not.toMatch(/initech|9876501234/i);
-    expect(secrets).toEqual(expect.arrayContaining(["Initech", "9876501234"]));
+    expect(secrets).toEqual(expect.arrayContaining(["9876501234"]));
+    // Company names may be in public fixes; the candidate's own answers may not.
+    expect(secrets).not.toContain("Initech");
   });
 
   it("reads with pages of work notes saved, and hides their lines and your employers", () => {

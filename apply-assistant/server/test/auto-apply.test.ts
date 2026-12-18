@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { confirmations, type InboxMessage } from "../../auto-apply/confirm.js";
 import { claudeSpentToday, type Attempt, companyOf, LIMITS, type PickInput, pickJob, type QueuedJob, summary, systemOf, type Tried } from "../../auto-apply/pick.js";
 import { endedOnHomePage, notOurs } from "../src/links.js";
 
@@ -145,6 +146,13 @@ describe("which job the server applies to", () => {
     expect(pick({ attempts: [{ ...attempt("acme", "unconfirmed"), reason }] }).job).toBeNull();
   });
 
+  it("a form the site refused at Submit wasn't sent: it isn't one of the day's, and the job is never retried", () => {
+    const reason = "The site refused the page: Required and still empty: Phone";
+    const attempts = Array.from({ length: LIMITS.sentPerDay }, (_, i) => ({ ...attempt(`j${i}`, "unconfirmed"), reason }));
+    expect(pick({ attempts }).job?.jobId).toBe("acme");
+    expect(pick({ attempts: [{ ...attempt("acme", "unconfirmed"), reason }] }).job).toBeNull();
+  });
+
   it("the day's Claude limit: waited out until midnight UTC, and only that limit", () => {
     const reason = "Claude: Daily Claude limit reached (3,000,000 tokens); it resets at midnight UTC.";
     const spent = [tried("acme", "offline", { reason, at: "2026-12-21T18:16:00Z" })];
@@ -170,5 +178,33 @@ describe("the day's summary", () => {
     const text = summary([tried("a", "submitted"), tried("b", "held", { reason: "Captcha" }), tried("old", "submitted", { at: "2026-12-19T05:00:00Z" })], NOON, "Asia/Kolkata", 7);
     expect(text).toBe("Sent 1: a Inc\nHeld 1: b Inc (Captcha)\nStill to go: 7");
     expect(summary([], NOON, "Asia/Kolkata", 0)).toContain("Nothing sent today");
+  });
+});
+
+describe("confirmations", () => {
+  const at = "2026-12-21T05:00:00Z";
+  const now = new Date("2026-12-21T12:00:00Z");
+  const t = (jobId: string, employer: string, reason = "No confirmation after Submit"): Tried =>
+    ({ at, jobId, employer, title: "Engineer", system: "lever", outcome: "unconfirmed", reason });
+  const mail = (id: string, more: Partial<InboxMessage>): InboxMessage => ({
+    id, fromDomain: "acmelabs.com", senderName: "Acme Labs Talent", subject: "Thank you for applying to Acme Labs", snippet: "",
+    receivedAt: Date.parse("2026-12-21T05:10:00Z"), messageType: "update", ...more,
+  });
+
+  it("matches the employer's thanks-for-applying after the click, each email once", () => {
+    const found = confirmations([t("a", "Acme Labs Pvt Ltd"), t("b", "Acme Labs")], [mail("m1", {})], now);
+    expect(found).toEqual([{ jobId: "a", messageId: "m1" }]);
+  });
+
+  it("a rejection proves it was sent too", () => {
+    expect(confirmations([t("a", "Acme Labs")], [mail("m1", { subject: "Your application", messageType: "rejection" })], now)).toHaveLength(1);
+  });
+
+  it("not another company's email, one from before the click, a newsletter, or a try that wasn't sent", () => {
+    expect(confirmations([t("a", "Initech")], [mail("m1", {})], now)).toEqual([]);
+    expect(confirmations([t("a", "Acme Labs")], [mail("m1", { receivedAt: Date.parse("2026-12-21T04:00:00Z") })], now)).toEqual([]);
+    expect(confirmations([t("a", "Acme Labs")], [mail("m1", { subject: "Acme Labs is hiring: 5 new roles" })], now)).toEqual([]);
+    expect(confirmations([t("a", "Acme Labs", "No confirmation after Submit: a captcha on the page isn't solved")], [mail("m1", {})], now)).toEqual([]);
+    expect(confirmations([t("a", "Acme Labs", "The site refused the page: Required and still empty: Phone")], [mail("m1", {})], now)).toEqual([]);
   });
 });

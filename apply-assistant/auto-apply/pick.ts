@@ -124,6 +124,9 @@ const WALL = /captcha|security check|leads to LinkedIn or a job board/i;
 /** Submit was clicked, but a captcha is in the way (Lever): not sent, not a fault, and still never tried again. */
 const captchaAtSubmit = (t: { readonly status?: string; readonly outcome?: string; readonly reason: string }): boolean =>
   (t.status ?? t.outcome) === "unconfirmed" && WALL.test(t.reason);
+/** Submit was clicked and the site showed what's wrong instead of taking it: not sent, so not one of the day's. */
+const refusedAtSubmit = (t: { readonly status?: string; readonly reason: string }): boolean =>
+  t.status === "unconfirmed" && t.reason.startsWith("The site refused the page");
 const WALL_DAYS = 7;
 /** The site a job's link is on; all of freehire's are one here. */
 const siteOf = (system: string): string => system.split(" ")[0] ?? system;
@@ -186,7 +189,7 @@ export function pickJob(input: PickInput): Pick {
   const none = (why: string): Pick => ({ job: null, why });
   if (!input.extra && !applyingNow(now, timeZone)) return none(`Applications go out from ${FROM_HOUR}:00 to ${UNTIL_HOUR}:00`);
   const day = localDay(now, timeZone);
-  const sent = attempts.filter((a) => a.status !== "held" && !captchaAtSubmit(a) && localDay(utc(a.updatedAt), timeZone) === day).length;
+  const sent = attempts.filter((a) => a.status !== "held" && !captchaAtSubmit(a) && !refusedAtSubmit(a) && localDay(utc(a.updatedAt), timeZone) === day).length;
   if (sent >= LIMITS.sentPerDay + (input.extra ?? 0)) return none(`Today's ${sent} applications are sent`);
   const started = startedToday(input);
   if (started.length >= LIMITS.startedPerDay) return none(`${LIMITS.startedPerDay} jobs were tried today`);

@@ -3,6 +3,7 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { type Applied, applyingNow, type Attempt, claudeSpentToday, DAILY_CLAUDE, localDay, localHour, LIMITS, openJobs, type Outcome, pickJob, type QueuedJob, summary, systemOf, type Tried } from "./pick.ts";
+import { confirmations, type InboxMessage } from "./confirm.ts";
 
 /**
  * One round (auto-apply.sh, every ten minutes): picks one job and applies to it with the extension,
@@ -198,6 +199,7 @@ async function round(): Promise<void> {
   const now = new Date();
   const { autoApply } = await call<Status>(JOB_OPS, "/api/automation");
   if (!autoApply?.enabled) return say("Switched off in Job Ops (Settings, Automatic runs)");
+  await confirmByEmail(now).catch((error: unknown) => say(`Checking emails for unconfirmed applications failed: ${String(error).slice(0, 200)}`));
   const extra = Number(process.env.EXTRA) || 0;
   if (!extra && !applyingNow(now, TIME_ZONE)) return dailySummary(now);
   if (!(await exitIp())) return say("Waiting for the exit; applications stay in the queue");
@@ -230,6 +232,16 @@ async function round(): Promise<void> {
   const starts = history().filter((t) => t.jobId === job.jobId && (t.outcome === "offline" || t.outcome === "nothing")).length;
   if (starts >= LIMITS.restarts && (ended.outcome === "offline" || ended.outcome === "nothing"))
     await call(SERVER, `/jobs/${job.jobId}/attempt`, { method: "POST", body: { runId: "auto-apply", status: "held", reason: `${ended.reason}, ${starts} times` } });
+}
+
+/** Unconfirmed applications the employer has since emailed about are marked Applied (confirm.ts). */
+async function confirmByEmail(now: Date): Promise<void> {
+  const { items } = await call<{ items: { message: InboxMessage }[] }>(JOB_OPS, "/api/post-application/inbox?limit=200");
+  for (const { jobId, messageId } of confirmations(history(), items.map((i) => i.message), now)) {
+    await call(JOB_OPS, `/api/jobs/${jobId}/apply`, { method: "POST", body: {} });
+    await call(JOB_OPS, `/api/post-application/inbox/${messageId}/approve`, { method: "POST", body: { jobId, decidedBy: "auto-apply" } });
+    say(`confirmed by email: ${jobId}`);
+  }
 }
 
 /** Once, after the last application of the day. */

@@ -365,7 +365,8 @@ export function buildHealReport(
   return {
     report: { from, counts, blocked: isBlocked(applications), problems: problemsOf(applications), applications },
     mask,
-    secrets: [...new Set(secrets.map((s) => s.text.trim()).filter((s) => s.length >= 5))],
+    // Company names may go into public fixes (the user's call, 2026-12-18); their own answers never.
+    secrets: [...new Set(secrets.filter((s) => s.as !== "employer").map((s) => s.text.trim()).filter((s) => s.length >= 5))],
   };
 }
 
