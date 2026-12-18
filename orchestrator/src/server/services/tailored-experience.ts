@@ -189,11 +189,12 @@ Rules:
 - Use only facts from BASE RESUME and WORK NOTES. Never invent a tool, number, team size, client, award or result.
 - A fact belongs to the employer it was done at: a note named after a company is about that company only. Never move a project or number to another employer.
 - When you use a number, copy it exactly as the sources give it.
-- Write for a hiring manager skimming a resume in seconds: what was built or changed, and what it meant for the business, users or team. The notes are detailed interview prep; leave out evaluation statistics, sample counts, model and prompt internals, and step-by-step method. A reader must not need to know the system to understand the bullet.
-- One headline result per bullet, at most two numbers. Name a tool only when the posting asks for it or it is a widely known skill.
+- Every reader must see how good each point is: an HR screener with no technical background, a tech manager and a developer. Build each bullet as: the result first, in plain words (what changed for the business, users or team); then briefly how; tool names last, in brackets.
+- Prefer numbers in units anyone understands: money, minutes, days, revenue, people, before and after. Leave out evaluation statistics, sample counts, percentiles, model and prompt internals and step-by-step method; the notes are detailed interview prep, not resume text.
+- One headline result per bullet, at most two numbers.
 - Return every id below. Do not change companies, titles or dates.
 - For each id write between 3 bullets and as many as it has now (never more, so the resume keeps its length), the ones most relevant to the posting first. Prefer work that matches the posting's skills and responsibilities; use the posting's wording for a skill only when the sources show that skill was used.
-- Each bullet is one sentence, starts with a past-tense action verb, has at most 40 words, and ends with a result when the sources give one.
+- Each bullet is one sentence, starts with a past-tense action verb (Cut, Grew, Led, Made, Built) and has at most 40 words.
 - Plain text only: no markdown, no bullet characters, no first person.
 
 # JOB POSTING
