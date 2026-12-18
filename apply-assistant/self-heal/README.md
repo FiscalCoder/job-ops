@@ -22,6 +22,11 @@ What it writes down, on the server only (this repository is public), in `/opt/se
 1. **Report** (`server/src/tools/heal-report.ts`): every application's outcome, the reason, the failed
    steps, the slowest fields, silences, time waiting for Claude, jobs that never got their turn, runs
    that died. Your answers and employers' names are masked.
+   Also emails that ask to finish an application nothing finished ("Complete your application", a
+   Workday task), from Job Ops' inbox (`finish-mails.ts`, grouped in `server/src/tools/finish-mails.ts`):
+   one issue per site, after what stops applications and before what's only slow. Finishing them is
+   auto-apply's job (`auto-apply/tasks.ts`, the controller's `finishOnJoin`); self-heal adds a site to
+   that when 3 or more applications wait there, or with fewer when the fix is small and sure.
 2. **Recordings** (`server/src/tools/heal-evidence.ts`): every event, field time, saved page, screenshot,
    Claude call and server log line of those days, for all applications, masked (screenshots can't be;
    only Claude sees them), and the code's last changes. Deleted after the round.

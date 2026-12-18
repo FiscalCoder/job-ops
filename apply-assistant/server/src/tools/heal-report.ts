@@ -4,10 +4,11 @@ import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { WORK_NOTES_KEY } from "../claude/work-notes.js";
+import { finishProblems, type MailRow, withFinish } from "./finish-mails.js";
 
 /**
  * What went wrong and where the time went, for self-heal (self-heal/README.md) and for you:
- *   node --import tsx server/src/tools/heal-report.ts --user <id> [--days 3]
+ *   node --import tsx server/src/tools/heal-report.ts --user <id> [--days 3] [--mails <file>|- --done <ids,>]
  * Read only. Your answers and the employers' names are replaced everywhere: the report goes to
  * Claude, and a fix made from it ends in a public repository.
  */
@@ -70,7 +71,8 @@ export interface Application {
 
 export interface Problem {
   readonly key: string;
-  readonly kind: "failure" | "slow";
+  /** finish: emails ask to finish applications nothing finished (finish-mails.ts). */
+  readonly kind: "failure" | "slow" | "finish";
   readonly count: number;
   readonly systems: readonly string[];
   readonly jobs: readonly string[];
@@ -427,7 +429,12 @@ function main(argv: readonly string[]): void {
   const days = argv.includes("--days") ? Number(option("days")) : 3;
   const dir = process.env.APPLY_DATA_DIR ?? "/data";
   const db = new DatabaseSync(path.join(dir, "apply.db"), { readOnly: true } as object);
-  const { report, secrets } = buildHealReport(db, { userId, days });
+  const built = buildHealReport(db, { userId, days });
+  const { secrets } = built;
+  // Job Ops' inbox (self-heal/finish-mails.ts); "-" is stdin.
+  const mails = argv.includes("--mails") ? (JSON.parse(readFileSync(option("mails") === "-" ? 0 : (option("mails") ?? 0), "utf8") || "[]") as MailRow[]) : [];
+  const done = new Set(((argv.includes("--done") ? option("done") : "") ?? "").split(",").filter(Boolean));
+  const report = { ...built.report, problems: withFinish(built.report.problems, finishProblems(mails, done, new Date(), built.mask)) };
   const pages = problemPages(db, path.join(dir, "traces"), { report, secrets, userId });
   process.stdout.write(JSON.stringify({ report, pages, secrets }));
 }

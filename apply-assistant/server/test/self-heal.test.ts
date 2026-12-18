@@ -123,6 +123,13 @@ describe("what a self-heal fix may change", () => {
     expect(why(text)).not.toBe("");
   });
 
+  it("lets auto-apply's steps after an application be fixed, never which job, how many, or its login", () => {
+    expect(why(diff("apply-assistant/auto-apply/tasks.ts", ["  await waitForTasks();"]) + TEST)).toBe("");
+    expect(why(diff("apply-assistant/auto-apply/pick.ts", ["  a();"]) + TEST)).not.toBe("");
+    expect(why(diff("apply-assistant/auto-apply/token.ts", ["  a();"]) + TEST)).not.toBe("");
+    expect(why(diff("apply-assistant/auto-apply/auto-apply.sh", ["  a"]) + TEST)).not.toBe("");
+  });
+
   it("refuses a company's name or your answers, without repeating them", () => {
     const said = why(diff(SRC, ['  if (board === "initech") late();']) + TEST, ["Initech"]);
     expect(said).toContain("company's name");

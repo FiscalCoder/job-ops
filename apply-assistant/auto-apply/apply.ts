@@ -30,6 +30,8 @@ const FIRST = path.join(STATE, "first");
 const SUMMARY = path.join(STATE, "summary-day");
 /** Workday task emails: one line per try (tasks.ts); two tries at most. */
 const TASK_TRIES = path.join(STATE, "task-tries");
+/** The emails whose tasks all went through: self-heal counts the others (finish-mails.ts). */
+const TASK_DONE = path.join(STATE, "task-done");
 /** The extension gives a job up after 25 minutes. */
 const JOB_MS = Number(process.env.JOB_MINUTES ?? 30) * 60_000;
 const LOOK_MS = 5_000;
@@ -275,6 +277,7 @@ async function workdayQuestionnaires(now: Date): Promise<void> {
     const { done: finished, left } = await doTasks(await browser.newPage(), first.home, account, answer);
     // Tried once more only when it broke; a finished or answered-as-far-as-possible task isn't.
     appendFileSync(TASK_TRIES, same.map((t) => `${t.messageId}\n`).join(""));
+    if (!left.length) appendFileSync(TASK_DONE, same.map((t) => `${t.messageId}\n`).join(""));
     say(`Workday tasks at ${host}: ${finished} done${left.length ? `, left: ${left.join("; ")}` : ""}`);
     tell("Workday task", `${host}: ${finished} questionnaire(s) submitted${left.length ? `; still to do: ${left.join("; ")}` : ""}`);
   } finally {

@@ -205,6 +205,7 @@ function check(): number {
   const extension = path.join(server, "extension");
   const steps: [string, string, string[]][] = [
     ["server types", server, ["tsc", "-p", "tsconfig.json"]],
+    ["auto-apply types", path.join(server, "auto-apply"), ["tsc", "--noEmit", "-p", "."]],
     ["extension setup", extension, ["wxt", "prepare"]],
     ["extension types", extension, ["tsc", "--noEmit"]],
     ["server tests", server, ["vitest", "run", "--exclude", "server/test/contract/**"]],

@@ -91,7 +91,16 @@ main() {
   latest
 
   say "put back, what held them has passed: $(release --temporary)"
-  docker exec apply-assistant node --no-warnings --import tsx server/src/tools/heal-report.ts --user "$HEAL_USER" --days 3 > "$io/private/input.json" 2> "$io/private/report-error.txt" \
+  # Emails that ask to finish an application (finish-mails.ts); without them the round still goes on.
+  docker exec -i -e HEAL_USER="$HEAL_USER" -w /app/orchestrator job-ops \
+    sh -c 'f=$(mktemp -d)/mails.mts; cat > "$f"; npx tsx "$f"; rm -rf "$(dirname "$f")"' \
+    < "$DIR/base/apply-assistant/self-heal/finish-mails.ts" 2>/dev/null | sed -n 's/^HEAL//p' > "$io/private/mails.json" || true
+  [ -s "$io/private/mails.json" ] || echo "[]" > "$io/private/mails.json"
+  # Workday task emails auto-apply finished (apply.ts).
+  local done_mails
+  done_mails=$(paste -sd, "$AUTO/state/task-done" 2>/dev/null || true)
+  docker exec -i apply-assistant node --no-warnings --import tsx server/src/tools/heal-report.ts --user "$HEAL_USER" --days 3 --mails - --done "$done_mails" \
+    < "$io/private/mails.json" > "$io/private/input.json" 2> "$io/private/report-error.txt" \
     || { say "the report failed, see io/private/report-error.txt"; tell "Self-heal stopped" "It couldn't read how the applications went"; exit 1; }
   local login token
   login=$(docker exec -i -e HEAL_USER="$HEAL_USER" -e HEAL_TENANT="$HEAL_TENANT" -w /app/orchestrator job-ops \
@@ -193,10 +202,10 @@ main() {
     exit 0
   fi
   step --network none -v "$io:/io" -- state fixed
-  # Only a change to the server restarts it; one to the extension gives the browser a new image.
+  # Only a change to the server restarts it; one to the extension or auto-apply gives the browser a new image.
   local after=0 built=0
   if grep -q '^+++ b/apply-assistant/server/\(src\|public\)/' "$DIR/checked.patch"; then after=$pushed; fi
-  if grep -q '^+++ b/apply-assistant/extension/\(src\|entrypoints\)/' "$DIR/checked.patch"; then built=$pushed; fi
+  if grep -q '^+++ b/apply-assistant/\(extension/src\|extension/entrypoints\|auto-apply\)/' "$DIR/checked.patch"; then built=$pushed; fi
   if healthy_since "$after"; then
     # The jobs wait for the browser that has the fix.
     if ! browser_since "$built"; then

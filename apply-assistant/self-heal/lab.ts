@@ -18,7 +18,7 @@ const DEFAULT_MINUTES = 5;
 export const MAX_MINUTES = 20;
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 /** Copied from Claude's files before every command. */
-const PARTS = ["server/src", "server/test", "server/public", "extension/src", "extension/entrypoints", "extension/test", "extension/e2e", "extension/public"];
+const PARTS = ["auto-apply", "server/src", "server/test", "server/public", "extension/src", "extension/entrypoints", "extension/test", "extension/e2e", "extension/public"];
 
 export interface LabRequest {
   readonly command: string;

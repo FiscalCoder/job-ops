@@ -45,7 +45,7 @@ publishes() { printf '#!/bin/sh\ncd "%s/other" && git pull -q && printf "%%b" "%
 reset() {
   rm -rf "$t/home" "$t/origin" "$t/other" "$t"/checks "$t"/during* "$t"/check-fails* "$t/calls" "$t/picked" "$t/follows" "$t/retries" "$t/auto"; mkdir -p "$t/home/self-heal" "$t/auto/state"; touch "$t/auto/state/log.jsonl"
   git init -q --bare "$t/origin"; git clone -q "$t/origin" "$t/other" 2>/dev/null
-  ( cd "$t/other" && mkdir -p apply-assistant/self-heal && touch apply-assistant/self-heal/{claude-login.ts,Dockerfile} apply-assistant/{SELF_HEAL_LOG,KEPT_FIXES}.md && printf 'one\n' > code.txt && git add -A && git commit -qm first && git push -q origin HEAD:main )
+  ( cd "$t/other" && mkdir -p apply-assistant/self-heal && touch apply-assistant/self-heal/{claude-login.ts,finish-mails.ts,Dockerfile} apply-assistant/{SELF_HEAL_LOG,KEPT_FIXES}.md && printf 'one\n' > code.txt && git add -A && git commit -qm first && git push -q origin HEAD:main )
   ( cd "$t/other" && printf 'two\n' > code.txt && git diff --unified=0 > "$t/fix.patch"; git checkout -q code.txt )
   printf 'HEAL_USER=u\nHEAL_TENANT=t\nHEAL_TZ=UTC\nREPO=%s\nBRANCH=main\nMODE=live\nPUSH_URL=%s\nPUSH_KEY=k\nTOPIC=\n' "$t/origin" "$t/origin" > "$t/home/self-heal/config"
 }

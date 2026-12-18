@@ -10,7 +10,7 @@ export interface FileChange {
   readonly removed: readonly string[];
 }
 
-const ALLOWED = /^apply-assistant\/(server\/(src|test)|extension\/(src|entrypoints|test|e2e))\/[\w./-]+\.(ts|mjs)$/;
+const ALLOWED = /^apply-assistant\/((server\/(src|test)|extension\/(src|entrypoints|test|e2e))\/[\w./-]+|auto-apply\/[\w-]+)\.(ts|mjs)$/;
 const TEST = /^apply-assistant\/(server\/test|extension\/(test|e2e))\//;
 const UNIT_TEST = /^apply-assistant\/(server|extension)\/test\/.+\.test\.ts$/;
 /** Sending, sign-ins, passwords, who may see what, spending, the database, and self-heal itself. */
@@ -23,6 +23,8 @@ const PROTECTED = [
   "server/test/(kept-fixes|self-heal)",
   "extension/src/unattended/(gate|wall|helper|keep-alive)\\.ts",
   "extension/src/lib/settings\\.ts",
+  // Which job, how many a day, and the round's login; what it does after an application isn't.
+  "auto-apply/(pick|token|practice)\\.",
 ];
 const NEVER = new RegExp(`^apply-assistant/(${PROTECTED.join("|")})`);
 /** The same, for Claude to read before it starts. */
