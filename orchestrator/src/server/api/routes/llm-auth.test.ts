@@ -495,6 +495,101 @@ describe.sequential("LLM subscription auth routes", () => {
       "Only an admin can change the AI provider for a shared workspace",
     );
   });
+
+  it("lists today's order until a list is saved, per user, and adds accounts at 90% caps", async () => {
+    const before = await call(adamToken, "GET", "/accounts");
+    expect(before.status).toBe(200);
+    expect(before.body.data.saved).toBe(false);
+    expect(before.body.data.accounts.map((a: { id: string }) => a.id)).toEqual([
+      "claude",
+      "codex",
+    ]);
+
+    const added = await call(adamToken, "POST", "/accounts", {
+      provider: "claude_cli",
+      label: "Claude 2",
+    });
+    expect(added.status).toBe(200);
+    expect(added.body.data.saved).toBe(true);
+    const extra = added.body.data.accounts[2];
+    expect(extra).toMatchObject({
+      provider: "claude_cli",
+      label: "Claude 2",
+      fiveHourCap: 90,
+      weeklyCap: 90,
+    });
+    expect(extra.id).toMatch(/^acc-[a-z0-9]{8}$/);
+
+    expect((await call(adminToken, "GET", "/accounts")).body.data.saved).toBe(
+      false,
+    );
+  });
+
+  it("signs an extra account in apart from the main login, and out when it's removed", async () => {
+    const added = await call(adamToken, "POST", "/accounts", {
+      provider: "claude_cli",
+      label: "Backup",
+    });
+    const id = added.body.data.accounts[2].id as string;
+
+    const saved = await call(adamToken, "POST", `/claude/token?account=${id}`, {
+      token: TOKEN,
+    });
+    expect(saved.status).toBe(200);
+    expect(saved.body.data.claude.connected).toBe(true);
+    expect(
+      (await call(adamToken, "GET", "/status")).body.data.claude.connected,
+    ).toBe(false);
+    expect(
+      (await call(adamToken, "GET", "/accounts")).body.data.connections[id]
+        .connected,
+    ).toBe(true);
+
+    const reordered = await call(adamToken, "PUT", "/accounts", {
+      accounts: [added.body.data.accounts[2], added.body.data.accounts[0]],
+    });
+    expect(reordered.status).toBe(200);
+    expect(
+      reordered.body.data.accounts.map((a: { id: string }) => a.id),
+    ).toEqual([id, "claude"]);
+
+    await call(adamToken, "PUT", "/accounts", {
+      accounts: [added.body.data.accounts[0]],
+    });
+    expect((await call(adamToken, "GET", `/status?account=${id}`)).status).toBe(
+      404,
+    );
+  });
+
+  it("refuses accounts that aren't the caller's", async () => {
+    expect((await call(adamToken, "GET", "/status?account=../x")).status).toBe(
+      400,
+    );
+    expect(
+      (await call(adamToken, "GET", "/status?account=acc-zzzzzzzz")).status,
+    ).toBe(404);
+    const invented = await call(adamToken, "PUT", "/accounts", {
+      accounts: [
+        {
+          id: "acc-zzzzzzzz",
+          provider: "codex",
+          label: "X",
+          fiveHourCap: 50,
+          weeklyCap: 50,
+        },
+      ],
+    });
+    expect(invented.status).toBe(400);
+
+    const added = await call(adminToken, "POST", "/accounts", {
+      provider: "codex",
+      label: "Admin's",
+    });
+    const adminsId = added.body.data.accounts[2].id as string;
+    expect(
+      (await call(adamToken, "GET", `/status?account=${adminsId}`)).status,
+    ).toBe(404);
+  });
 });
 
 describe("LLM subscription auth routes without a user", () => {

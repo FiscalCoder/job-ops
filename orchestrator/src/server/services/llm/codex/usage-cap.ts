@@ -1,5 +1,6 @@
 import * as settingsRepo from "@server/repositories/settings";
 import { settingsRegistry } from "@shared/settings-registry";
+import { currentAccountCaps } from "../subscription-auth/scope";
 import { CodexCliError } from "./errors";
 
 /**
@@ -12,7 +13,13 @@ const RATE_LIMITS_TIMEOUT_MS = 10_000;
 /** Ask again after this long even when the reset is weeks away. */
 const MAX_PAUSE_MS = 5 * 3_600_000;
 
-type UsageWindow = { usedPercent: number; resetsAt?: number | null };
+type UsageWindow = {
+  usedPercent: number;
+  resetsAt?: number | null;
+  windowDurationMins?: number | null;
+};
+/** Windows up to this long count against an account's 5-hour cap. */
+const SHORT_WINDOW_MINS = 300;
 type Snapshot = { primary?: unknown; secondary?: unknown } | null | undefined;
 
 type RateLimitSession = {
@@ -64,8 +71,20 @@ export async function assertWithinUsageCap(
   signal?: AbortSignal,
   now: number = Date.now(),
 ): Promise<void> {
-  const cap = await readUsageCap();
-  if (cap >= 100) return;
+  // With an accounts list, each window has the account's own cap.
+  const account = currentAccountCaps();
+  const shared = account ? null : await readUsageCap();
+  const capOf = (window: UsageWindow): number => {
+    if (shared !== null) return shared;
+    const minutes = window.windowDurationMins ?? Number.POSITIVE_INFINITY;
+    return minutes <= SHORT_WINDOW_MINS
+      ? (account?.fiveHourCap ?? 100)
+      : (account?.weeklyCap ?? 100);
+  };
+  const lowest = account
+    ? Math.min(account.fiveHourCap, account.weeklyCap)
+    : (shared ?? 100);
+  if (lowest >= 100) return;
 
   const windows = usageWindows(
     await session.request(RATE_LIMITS_METHOD, undefined, {
@@ -76,9 +95,11 @@ export async function assertWithinUsageCap(
   if (windows.length === 0) {
     throw new CodexCliError("ChatGPT didn't report its usage; not using it.");
   }
+  // The window nearest its cap decides.
   const fullest = windows.reduce((a, b) =>
-    b.usedPercent > a.usedPercent ? b : a,
+    b.usedPercent - capOf(b) > a.usedPercent - capOf(a) ? b : a,
   );
+  const cap = capOf(fullest);
   if (fullest.usedPercent < cap) return;
   // "try again in" is what the usage backoff reads the pause from.
   throw new CodexCliError(

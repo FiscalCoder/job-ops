@@ -16,6 +16,11 @@ import {
   disconnectCodexAuth,
   startCodexDeviceAuth,
 } from "@server/services/llm/codex/login";
+import {
+  MAIN_CLAUDE_ONLY,
+  pickClaudeAccount,
+  readAccounts,
+} from "@server/services/llm/subscription-auth/accounts";
 import { getLlmAuthStatus } from "@server/services/llm/subscription-auth/auth-status";
 import {
   ClaudeLoginError,
@@ -33,6 +38,7 @@ import {
   CliAuthScopeError,
   getCliAuthScope,
 } from "@server/services/llm/subscription-auth/scope";
+import { isSubscriptionConnected } from "@server/services/llm/subscription-auth/status";
 import {
   type NextFunction,
   type Request,
@@ -40,6 +46,10 @@ import {
   Router,
 } from "express";
 import { z } from "zod";
+import {
+  accountScopeMiddleware,
+  registerAccountRoutes,
+} from "./llm-auth-accounts";
 import {
   createScopeRateLimiter,
   createTestRunGuard,
@@ -133,6 +143,13 @@ llmAuthRouter.use((req: Request, res: Response, next: NextFunction) => {
   );
 });
 
+llmAuthRouter.use((_req: Request, _res: Response, next: NextFunction) => {
+  assertSubscriptionLoginsAvailable();
+  next();
+});
+llmAuthRouter.use(accountScopeMiddleware);
+registerAccountRoutes(llmAuthRouter);
+
 /**
  * Best-effort check right after a setup-token sign-in. Never fails the save:
  * a usage limit or a CLI hiccup is reported, not thrown.
@@ -158,14 +175,28 @@ llmAuthRouter.get(
   }),
 );
 
-/** Live Claude plan usage and whether unattended work may spend more of it now. */
+/**
+ * Live Claude plan usage and whether unattended work may spend more of it now:
+ * of the first Claude account in the caller's list with room under its caps,
+ * read as a share of those caps.
+ */
 llmAuthRouter.get(
   "/claude/pace",
   asyncRoute(async (_req: Request, res: Response) => {
     assertSubscriptionLoginsAvailable();
     try {
-      const usage = await readClaudeUsage(getCliAuthScope());
-      ok(res, { usage, pace: decideClaudePace(usage) });
+      const base = getCliAuthScope();
+      const picked = await pickClaudeAccount(
+        base,
+        (await readAccounts(base)) ?? MAIN_CLAUDE_ONLY,
+        {
+          isConnected: (scope) => isSubscriptionConnected(scope, "claude_cli"),
+          readUsage: (scope) => readClaudeUsage(scope),
+        },
+      );
+      if (!picked) throw new Error("No Claude account's usage can be read.");
+      const { usage, account } = picked;
+      ok(res, { usage, pace: decideClaudePace(usage), account: account.label });
     } catch (error) {
       logRouteFailure("GET /api/llm-auth/claude/pace", error);
       fail(res, serviceUnavailable("Claude's usage can't be read right now."));

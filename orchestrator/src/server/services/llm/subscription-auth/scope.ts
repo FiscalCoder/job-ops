@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -43,7 +44,21 @@ export function resolveCliAuthScopePaths(
   userId: string,
 ): CliAuthScope {
   const scopeKey = hashScope(tenantId, userId);
-  const baseDir = join(getCliAuthRootDir(), scopeKey);
+  return scopeAt(scopeKey, join(getCliAuthRootDir(), scopeKey));
+}
+
+/** One of the user's extra subscription accounts, inside the user's own folder. */
+export function resolveAccountScopePaths(
+  base: CliAuthScope,
+  accountId: string,
+): CliAuthScope {
+  return scopeAt(
+    `${base.scopeKey}.${accountId}`,
+    join(base.baseDir, "accounts", accountId),
+  );
+}
+
+function scopeAt(scopeKey: string, baseDir: string): CliAuthScope {
   return Object.freeze({
     scopeKey,
     baseDir,
@@ -54,7 +69,7 @@ export function resolveCliAuthScopePaths(
   });
 }
 
-function ensurePrivateDirs(scope: CliAuthScope): void {
+export function ensurePrivateDirs(scope: CliAuthScope): void {
   for (const dir of [
     scope.baseDir,
     scope.claudeDir,
@@ -80,8 +95,41 @@ export function getCliAuthScope(): CliAuthScope {
     );
   }
   const scope = resolveCliAuthScopePaths(tenantId, userId);
-  ensurePrivateDirs(scope);
-  return scope;
+  const account = accountStorage.getStore()?.scope;
+  // Only one of this same user's own accounts can stand in for their login.
+  if (account && !account.scopeKey.startsWith(`${scope.scopeKey}.`)) {
+    throw new CliAuthScopeError(
+      "That subscription account belongs to another user.",
+    );
+  }
+  ensurePrivateDirs(account ?? scope);
+  return account ?? scope;
+}
+
+/** Caps of the account a call runs on, in percent of each usage window. */
+export type AccountCaps = Readonly<{ fiveHourCap: number; weeklyCap: number }>;
+
+const accountStorage = new AsyncLocalStorage<{
+  /** Absent for the user's main logins. */
+  scope?: CliAuthScope;
+  caps?: AccountCaps;
+}>();
+
+/**
+ * Run `task` on one of the current user's subscription accounts: inside it,
+ * getCliAuthScope() returns that account's login (an extra account's; the
+ * main login when `scope` is absent) and currentAccountCaps() its caps.
+ */
+export function runOnAccount<T>(
+  account: { scope?: CliAuthScope; caps?: AccountCaps },
+  task: () => T,
+): T {
+  return accountStorage.run(account, task);
+}
+
+/** Caps of the account the current call runs on, when the user has an accounts list. */
+export function currentAccountCaps(): AccountCaps | undefined {
+  return accountStorage.getStore()?.caps;
 }
 
 /** Server env variables a CLI child process may inherit (matched upper-case). */

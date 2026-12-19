@@ -1,6 +1,7 @@
 import { Loader2 } from "lucide-react";
 import { ClaudeSubscriptionCard } from "./ClaudeSubscriptionCard";
 import { CodexSubscriptionCard } from "./CodexSubscriptionCard";
+import { SubscriptionAccounts } from "./SubscriptionAccounts";
 import { SubscriptionPreferences } from "./SubscriptionPreferences";
 import { FeedbackText } from "./SubscriptionStateBadge";
 import { SubscriptionTaskRouting } from "./SubscriptionTaskRouting";
@@ -70,6 +71,10 @@ export function SubscriptionLoginsPanel({
             disabled={disabled}
           />
         </div>
+      ) : null}
+
+      {status && anyConnected ? (
+        <SubscriptionAccounts disabled={disabled} />
       ) : null}
 
       {status && anyConnected ? (

@@ -4,7 +4,13 @@ import {
   DEFAULT_CLAUDE_CLI_SCORING_MODEL,
   settingsRegistry,
 } from "@shared/settings-registry";
+import { type AccountChainDeps, callThroughAccounts } from "./account-chain";
 import { LlmService } from "./service";
+import {
+  readAccounts,
+  type SubscriptionAccount,
+} from "./subscription-auth/accounts";
+import { readClaudeUsage } from "./subscription-auth/claude-usage";
 import { type CliAuthScope, getCliAuthScope } from "./subscription-auth/scope";
 import {
   isSubscriptionConnected,
@@ -51,6 +57,9 @@ export type SubscriptionRecoveryDeps = {
   getExhaustedUntil: (key: string) => number | null;
   markExhausted: (key: string, untilMs: number) => void;
   now: () => number;
+  /** The user's saved account order; without one, the two-step recovery below. */
+  readAccounts?: (scope: CliAuthScope) => Promise<SubscriptionAccount[] | null>;
+  readClaudeUsage?: AccountChainDeps["readClaudeUsage"];
 };
 
 const RATE_LIMIT_STATUS = 429;
@@ -77,6 +86,8 @@ const defaultDeps: SubscriptionRecoveryDeps = {
   getExhaustedUntil: (key) => getUsageExhaustedUntil(key),
   markExhausted: markUsageExhausted,
   now: Date.now,
+  readAccounts,
+  readClaudeUsage: (scope) => readClaudeUsage(scope),
 };
 
 function exhaustedResponse<T>(untilMs: number): LlmResponse<T> {
@@ -100,6 +111,23 @@ function fallbackModelFor(provider: SubscriptionProvider): string {
       "";
 }
 
+async function readAccountsSafely(
+  scope: CliAuthScope,
+  deps: SubscriptionRecoveryDeps,
+): Promise<SubscriptionAccount[] | null> {
+  try {
+    return (await deps.readAccounts?.(scope)) ?? null;
+  } catch (error) {
+    logger.warn(
+      "Subscription accounts list can't be read; using the defaults",
+      {
+        message: error instanceof Error ? error.message : String(error),
+      },
+    );
+    return null;
+  }
+}
+
 export async function callJsonWithSubscriptionRecovery<T>(
   primary: PrimaryService,
   options: LlmRequestOptions<T>,
@@ -114,6 +142,32 @@ export async function callJsonWithSubscriptionRecovery<T>(
   } catch {
     scope = null;
   }
+  const accounts =
+    scope && deps.readAccounts ? await readAccountsSafely(scope, deps) : null;
+  if (scope && accounts) {
+    return await callThroughAccounts<T>({
+      base: scope,
+      accounts,
+      options,
+      call: (account) =>
+        account.provider === provider
+          ? primary.callJson<T>(options)
+          : deps.createService(account.provider).callJson<T>({
+              ...options,
+              model: fallbackModelFor(account.provider),
+            }),
+      deps: {
+        isConnected: deps.isConnected,
+        readClaudeUsage:
+          deps.readClaudeUsage ??
+          (() => Promise.reject(new Error("no usage reader"))),
+        getExhaustedUntil: deps.getExhaustedUntil,
+        markExhausted: deps.markExhausted,
+        now: deps.now,
+      },
+    });
+  }
+
   const usageKey = scope ? `${scope.scopeKey}:${provider}` : null;
   const pausedUntil = usageKey ? deps.getExhaustedUntil(usageKey) : null;
 

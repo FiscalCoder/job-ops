@@ -47,4 +47,5 @@ These come from the owner, given over time (dates in [06-history.md](06-history.
 - Everything runs on the owner's Claude subscription (and a shared ChatGPT account as last resort, never past 50% of its limit), never a paid API key.
 - The weekly limit should be used up just before it resets, with room left in each 5-hour window for the owner until the end (`claude-pace.ts`). Applying stops at 90% of the 5-hour window and 98% of the week.
 - Spare limit goes to more self-heal rounds and more applications, decided from live usage each time (see [03-unattended-applying.md](03-unattended-applying.md)).
+- Extra subscription accounts, their order and their caps are set in one place (Settings → AI → Models) and shared by every AI task and self-heal. Never route around that list in code.
 - Saving answer-bank keys used to re-plan every queued form; it no longer does, but avoid bulk re-plans.

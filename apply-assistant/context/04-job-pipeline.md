@@ -49,3 +49,11 @@ The owner's work notes are detailed notes on their past work. They are **not in 
 ## Subscription logins
 
 Per-user Claude (setup-token, sealed) and ChatGPT (Codex) logins under `<DATA_DIR>/llm-auth/<hash>/`, managed in Settings → AI → Models. Never set `CLAUDE_CODE_OAUTH_TOKEN` or `CODEX_HOME` globally; never copy one user's key or login to another tenant.
+
+**Account order and limits** (2026-12-19, `subscription-auth/accounts.ts`, `account-chain.ts`, routes in `api/routes/llm-auth-accounts.ts`):
+- Each user can add any number of extra Claude or ChatGPT accounts (up to 10 in all) and set the order and, per account, a 5-hour cap and a weekly cap in percent of that account's own windows. Saved in `<user's folder>/accounts.json`; extra logins live in `<user's folder>/accounts/<acc-id>/`, each with its own sealing key and usage tracking.
+- Every AI call goes to the first account that is signed in and under both caps, then the next (`callThroughAccounts`). A limit hit pauses that account until its stated reset (15 minutes when none is stated). Images skip ChatGPT accounts.
+- Claude caps are checked from a usage reading (one tiny call, kept 5 minutes; skipped at 100/100). ChatGPT caps are checked by the Codex client on each call (`codex/usage-cap.ts`): windows up to 5 hours use the 5-hour cap, longer ones the weekly cap.
+- Without a saved list, nothing changes: main provider first, the other as backup (`subscriptionFallback`), ChatGPT at `chatgptUsageCap`. A saved list replaces those two settings.
+- Scoring pauses only when every signed-in account is out of room, until the earliest reset.
+- The login routes take `?account=<id>`: the request then runs on that extra account (`runOnAccount` makes `getCliAuthScope()` return it; another user's account is refused).

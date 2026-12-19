@@ -366,3 +366,42 @@ describe("callJsonWithSubscriptionRecovery", () => {
     expect(deps.createService).not.toHaveBeenCalled();
   });
 });
+
+describe("with a saved accounts list", () => {
+  it("follows the list: ChatGPT first on its own default model, the main Claude after", async () => {
+    const primary = primaryWith("claude_cli", OK);
+    const { deps, fallbackCall } = makeDeps({
+      readAccounts: async () => [
+        {
+          id: "codex",
+          provider: "codex",
+          label: "ChatGPT",
+          fiveHourCap: 50,
+          weeklyCap: 50,
+        },
+        {
+          id: "claude",
+          provider: "claude_cli",
+          label: "Claude",
+          fiveHourCap: 100,
+          weeklyCap: 100,
+        },
+      ],
+    });
+    fallbackCall.mockResolvedValueOnce({
+      success: false,
+      status: 429,
+      error: "try again in 1h 0m",
+    });
+    const result = await callJsonWithSubscriptionRecovery(
+      primary,
+      OPTIONS,
+      deps,
+    );
+    expect(result).toEqual(OK);
+    expect(deps.createService).toHaveBeenCalledWith("codex");
+    expect(fallbackCall.mock.calls[0]?.[0]).toMatchObject({ model: "" });
+    expect(primary.callJson).toHaveBeenCalledTimes(1);
+    expect(deps.waitForBackoff).not.toHaveBeenCalled();
+  });
+});

@@ -1,7 +1,13 @@
 import { logger } from "@infra/logger";
 import * as settingsRepo from "@server/repositories/settings";
+import { accountUsageKey } from "@server/services/llm/account-chain";
 import { decideApiFallback } from "@server/services/llm/api-fallback-policy";
 import { getBalanceExhaustedUntil } from "@server/services/llm/balance-exhausted";
+import {
+  accountScope,
+  readAccounts,
+  type SubscriptionAccount,
+} from "@server/services/llm/subscription-auth/accounts";
 import {
   type CliAuthScope,
   getCliAuthScope,
@@ -56,6 +62,8 @@ export type CliScoringDeps = {
   hasApiFallback?: () => Promise<boolean>;
   sleep: (ms: number) => Promise<void>;
   getExhaustedUntil?: (key: string) => number | null;
+  /** The user's saved account order, when they have one. */
+  readAccounts?: (scope: CliAuthScope) => Promise<SubscriptionAccount[] | null>;
 };
 
 const THROTTLE_DEFAULTS: CliScoringThrottleConfig = {
@@ -204,7 +212,56 @@ const defaultDeps: CliScoringDeps = {
     );
   },
   sleep: defaultSleep,
+  readAccounts,
 };
+
+const NO_ACCOUNT_MESSAGE =
+  "None of your subscription accounts is signed in — connect one in Settings, then Resume.";
+
+/** With an accounts list: scoring pauses only when every signed-in account is out of room. */
+async function accountsScoringPlan(
+  accounts: readonly SubscriptionAccount[],
+  deps: CliScoringDeps,
+): Promise<ScoringPlan> {
+  const base = deps.resolveScope();
+  const keys: string[] = [];
+  for (const account of accounts) {
+    const scope = accountScope(base, account.id);
+    if (await deps.isConnected(scope, account.provider)) {
+      keys.push(accountUsageKey(scope, account.provider));
+    }
+  }
+  if (keys.length === 0 && !(await deps.hasApiFallback?.())) {
+    throw new LlmNotConfiguredError(NO_ACCOUNT_MESSAGE);
+  }
+  const config = readCliScoringThrottleConfig();
+  const getExhaustedUntil = deps.getExhaustedUntil ?? getUsageExhaustedUntil;
+  return {
+    concurrency: config.concurrency,
+    throttled: true,
+    beforeScore: createStartThrottle(config, deps.sleep),
+    usageExhaustedUntil: () => {
+      let soonest: number | null = null;
+      for (const key of keys) {
+        const until = getExhaustedUntil(key);
+        if (until === null) return null;
+        soonest = soonest === null ? until : Math.min(soonest, until);
+      }
+      return soonest;
+    },
+  };
+}
+
+async function readAccountsOrNull(
+  deps: CliScoringDeps,
+): Promise<SubscriptionAccount[] | null> {
+  if (!deps.readAccounts) return null;
+  try {
+    return await deps.readAccounts(deps.resolveScope());
+  } catch {
+    return null;
+  }
+}
 
 export async function resolveScoringPlan(
   deps: CliScoringDeps = defaultDeps,
@@ -219,6 +276,8 @@ export async function resolveScoringPlan(
       usageExhaustedUntil: () => getBalanceExhaustedUntil(),
     };
   }
+  const accounts = await readAccountsOrNull(deps);
+  if (accounts) return await accountsScoringPlan(accounts, deps);
   await assertSubscriptionScoringReady(provider, deps);
   const config = readCliScoringThrottleConfig();
   const usageKey = `${deps.resolveScope().scopeKey}:${provider}`;

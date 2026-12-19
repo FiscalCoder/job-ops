@@ -35,3 +35,4 @@ Dated, oldest first. Commit ids are on the fork branch `feature/credit-savings-r
   - Daily top 20 only jobs auto-apply can open; top-up of 10 when ready runs dry (b23a42a7). 52 company boards selected; Workday boards tried and taken off again (429).
   - Spare Claude used dynamically: self-heal hourly, up to 20 rounds while the week is behind pace; finish issues ranked by applications waiting; auto-apply up to 30 a day while behind pace (dfcddf71).
   - This context folder written.
+  - Any number of subscription accounts with an order and per-account 5-hour and weekly caps, shared by every AI task, scoring and self-heal; the empty DeepSeek API fallback removed from the owner's settings.

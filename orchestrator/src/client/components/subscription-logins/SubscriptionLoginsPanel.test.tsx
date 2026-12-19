@@ -29,6 +29,13 @@ vi.mock("@client/api/llm-auth", () => ({
   disconnectClaude: vi.fn(),
   startCodexLogin: vi.fn(),
   disconnectCodex: vi.fn(),
+  getSubscriptionAccounts: vi.fn(async () => ({
+    saved: false,
+    accounts: [],
+    connections: {},
+  })),
+  addSubscriptionAccount: vi.fn(),
+  saveSubscriptionAccounts: vi.fn(),
 }));
 
 const settings = createAppSettings();
@@ -88,7 +95,10 @@ describe("SubscriptionLoginsPanel", () => {
     fireEvent.click(card.getByRole("button", { name: "Submit" }));
 
     await waitFor(() =>
-      expect(authApi.submitClaudeLoginCode).toHaveBeenCalledWith("abc#123"),
+      expect(authApi.submitClaudeLoginCode).toHaveBeenCalledWith(
+        "abc#123",
+        undefined,
+      ),
     );
     expect(await card.findByText("Connected and tested.")).toBeInTheDocument();
     expect(card.getByText(/^Connected · expires/)).toBeInTheDocument();
@@ -190,6 +200,7 @@ describe("SubscriptionLoginsPanel", () => {
     await waitFor(() =>
       expect(authApi.saveClaudeToken).toHaveBeenCalledWith(
         "sk-ant-oat01-secret",
+        undefined,
       ),
     );
     expect(await card.findByText(/^Pasted token · added /));
@@ -253,9 +264,10 @@ describe("SubscriptionLoginsPanel", () => {
       card.getByRole("link", { name: /open chatgpt sign-in/i }),
     ).toHaveAttribute("href", "https://auth.openai.com/codex/device");
     expect(card.getByText(/device-code login must be turned on/i));
-    expect(authApi.startCodexLogin).toHaveBeenCalledWith({
-      forceRestart: false,
-    });
+    expect(authApi.startCodexLogin).toHaveBeenCalledWith(
+      { forceRestart: false },
+      undefined,
+    );
   });
 
   it("shows the fallback toggle only when both subscriptions are connected", async () => {

@@ -28,6 +28,8 @@ type FeedbackMap = Readonly<
 
 interface UseSubscriptionAuthOptions {
   enabled?: boolean;
+  /** One of the user's extra subscription accounts; the main logins when absent. */
+  account?: string;
 }
 
 export interface SubscriptionAuthController {
@@ -47,11 +49,17 @@ export interface SubscriptionAuthController {
   disconnectCodex: () => Promise<boolean>;
 }
 
+function statusQueryKey(account?: string) {
+  return account
+    ? ([...LLM_AUTH_STATUS_QUERY_KEY, account] as const)
+    : LLM_AUTH_STATUS_QUERY_KEY;
+}
+
 /** Shared read-only view of the caller's subscription logins. */
-export function useLlmAuthStatusQuery(enabled = true) {
+export function useLlmAuthStatusQuery(enabled = true, account?: string) {
   return useQuery({
-    queryKey: LLM_AUTH_STATUS_QUERY_KEY,
-    queryFn: authApi.getLlmAuthStatus,
+    queryKey: statusQueryKey(account),
+    queryFn: () => authApi.getLlmAuthStatus(account),
     enabled,
     retry: false,
     refetchInterval: (query) => getPollInterval(query.state.data),
@@ -72,7 +80,9 @@ export function useSubscriptionAuth(
   options: UseSubscriptionAuthOptions = {},
 ): SubscriptionAuthController {
   const queryClient = useQueryClient();
-  const query = useLlmAuthStatusQuery(options.enabled ?? true);
+  const { account } = options;
+  const queryKey = statusQueryKey(account);
+  const query = useLlmAuthStatusQuery(options.enabled ?? true, account);
   const [pendingAction, setPendingAction] = useState<SubscriptionAction | null>(
     null,
   );
@@ -98,7 +108,7 @@ export function useSubscriptionAuth(
       try {
         const result = await call();
         const { claude, codex, subscriptionFallback } = result;
-        queryClient.setQueryData<LlmAuthStatus>(LLM_AUTH_STATUS_QUERY_KEY, {
+        queryClient.setQueryData<LlmAuthStatus>(queryKey, {
           claude,
           codex,
           subscriptionFallback,
@@ -115,20 +125,18 @@ export function useSubscriptionAuth(
         setPendingAction(null);
       }
     },
-    [queryClient, setProviderFeedback],
+    [queryClient, setProviderFeedback, queryKey],
   );
 
   const refresh = useCallback(async () => {
-    await queryClient.invalidateQueries({
-      queryKey: LLM_AUTH_STATUS_QUERY_KEY,
-    });
-  }, [queryClient]);
+    await queryClient.invalidateQueries({ queryKey });
+  }, [queryClient, queryKey]);
 
   const testClaude = useCallback(async () => {
     setPendingAction("claudeTest");
     setProviderFeedback("claude", null);
     try {
-      const result = await authApi.testClaudeConnection();
+      const result = await authApi.testClaudeConnection(account);
       setProviderFeedback("claude", {
         tone: result.ok ? "ok" : "warn",
         message: result.message,
@@ -141,7 +149,7 @@ export function useSubscriptionAuth(
     } finally {
       setPendingAction(null);
     }
-  }, [setProviderFeedback]);
+  }, [setProviderFeedback, account]);
 
   return {
     status: query.data,
@@ -156,13 +164,13 @@ export function useSubscriptionAuth(
     startClaude: () =>
       runStatusAction(
         "claudeStart",
-        authApi.startClaudeLogin,
+        () => authApi.startClaudeLogin(account),
         "Could not start Claude sign-in.",
       ),
     submitClaudeCode: (code) =>
       runStatusAction(
         "claudeCode",
-        () => authApi.submitClaudeLoginCode(code),
+        () => authApi.submitClaudeLoginCode(code, account),
         "Code rejected or expired — start again.",
         ({ verification }) => {
           if (!verification) {
@@ -176,7 +184,7 @@ export function useSubscriptionAuth(
     saveClaudeToken: (token) =>
       runStatusAction(
         "claudeToken",
-        () => authApi.saveClaudeToken(token),
+        () => authApi.saveClaudeToken(token, account),
         "That token could not be saved.",
         () => ({ tone: "ok", message: "Token saved." }),
       ),
@@ -184,19 +192,19 @@ export function useSubscriptionAuth(
     disconnectClaude: () =>
       runStatusAction(
         "claudeDisconnect",
-        authApi.disconnectClaude,
+        () => authApi.disconnectClaude(account),
         "Could not disconnect Claude right now.",
       ),
     startCodex: (forceRestart = false) =>
       runStatusAction(
         "codexStart",
-        () => authApi.startCodexLogin({ forceRestart }),
+        () => authApi.startCodexLogin({ forceRestart }, account),
         "Could not start ChatGPT sign-in.",
       ),
     disconnectCodex: () =>
       runStatusAction(
         "codexDisconnect",
-        authApi.disconnectCodex,
+        () => authApi.disconnectCodex(account),
         "Could not disconnect ChatGPT right now.",
       ),
   };

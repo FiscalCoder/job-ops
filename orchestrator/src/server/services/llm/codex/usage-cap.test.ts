@@ -4,6 +4,7 @@ import { parseUsageResetAt } from "../subscription-auth/usage-backoff";
 const getSetting = vi.hoisted(() => vi.fn());
 vi.mock("@server/repositories/settings", () => ({ getSetting }));
 
+import { runOnAccount } from "../subscription-auth/scope";
 import { assertWithinUsageCap } from "./usage-cap";
 
 const NOW = Date.UTC(2026, 11, 13);
@@ -64,6 +65,35 @@ describe("assertWithinUsageCap", () => {
         request: vi.fn().mockRejectedValue(new Error("timeout")),
       }),
     ).rejects.toThrow("timeout");
+  });
+
+  it("with an accounts list, uses the account's 5-hour and weekly caps, not the setting", async () => {
+    const short = {
+      usedPercent: 60,
+      windowDurationMins: 300,
+      resetsAt: (NOW + HOUR) / 1000,
+    };
+    const long = {
+      usedPercent: 60,
+      windowDurationMins: 10_080,
+      resetsAt: (NOW + 48 * HOUR) / 1000,
+    };
+    const reply = { rateLimits: { primary: short, secondary: long } };
+    getSetting.mockClear();
+    const onAccount = (fiveHourCap: number, weeklyCap: number) =>
+      runOnAccount({ caps: { fiveHourCap, weeklyCap } }, () => check(reply));
+    await expect(onAccount(70, 70)).resolves.toBeUndefined();
+    await expect(onAccount(60, 90)).rejects.toThrow("try again in 1h 0m");
+    await expect(onAccount(90, 60)).rejects.toThrow("try again in 5h 0m");
+    expect(getSetting).not.toHaveBeenCalled();
+  });
+
+  it("doesn't ask for an account at full caps", async () => {
+    const s = session({});
+    await runOnAccount({ caps: { fiveHourCap: 100, weeklyCap: 100 } }, () =>
+      assertWithinUsageCap(s),
+    );
+    expect(s.request).not.toHaveBeenCalled();
   });
 
   it("doesn't ask without a cap", async () => {

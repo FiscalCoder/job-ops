@@ -226,3 +226,46 @@ describe("resolveScoringPlan", () => {
     );
   });
 });
+
+describe("resolveScoringPlan with a saved accounts list", () => {
+  const accounts = [
+    {
+      id: "claude",
+      provider: "claude_cli" as const,
+      label: "Claude",
+      fiveHourCap: 90,
+      weeklyCap: 90,
+    },
+    {
+      id: "codex",
+      provider: "codex" as const,
+      label: "ChatGPT",
+      fiveHourCap: 50,
+      weeklyCap: 50,
+    },
+  ];
+
+  it("pauses scoring only when every signed-in account is out of room, until the first reset", async () => {
+    const paused = new Map<string, number>([["user-a:claude_cli", 5_000]]);
+    const plan = await resolveScoringPlan(
+      makeDeps({
+        readAccounts: async () => accounts,
+        getExhaustedUntil: (key) => paused.get(key) ?? null,
+      }),
+    );
+    expect(plan.usageExhaustedUntil?.()).toBeNull();
+    paused.set("user-a:codex", 3_000);
+    expect(plan.usageExhaustedUntil?.()).toBe(3_000);
+  });
+
+  it("refuses to start when no account is signed in", async () => {
+    await expect(
+      resolveScoringPlan(
+        makeDeps({
+          readAccounts: async () => accounts,
+          isConnected: async () => false,
+        }),
+      ),
+    ).rejects.toBeInstanceOf(LlmNotConfiguredError);
+  });
+});
