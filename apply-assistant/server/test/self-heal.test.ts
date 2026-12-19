@@ -164,7 +164,17 @@ describe("which problem it works on", () => {
 
   it("when nothing gets through, at once, also after the day's rounds", () => {
     const state = { problems: {}, rounds: Array.from({ length: 6 }, (_, i) => ago(i + 1)) };
-    expect(pickProblem(report([problem("a")], true), state, { ...ROOM, go: false }, NOW)).toMatchObject({ urgent: true, problem: { key: "a" } });
+    const blocked = { ...report([problem("a")], true), blocking: ["j"] };
+    expect(pickProblem(blocked, state, { ...ROOM, go: false }, NOW)).toMatchObject({ urgent: true, problem: { key: "a" } });
+  });
+
+  it("when nothing gets through, urgent only for the issue holding the latest applications", () => {
+    const state = { problems: {}, rounds: Array.from({ length: 3 }, (_, i) => ago(i + 1)) };
+    const r = { ...report([problem("other", { jobs: ["old"] }), problem("cause", { jobs: ["x"] })], true), blocking: ["x", "y", "z"] };
+    expect(pickProblem(r, state, { ...ROOM, go: false }, NOW)).toMatchObject({ urgent: true, problem: { key: "cause" } });
+    // What holds them can't be fixed by code (or was tried twice): no urgent round on something else.
+    const notOpen = { problems: { cause: { tries: 2 } }, rounds: state.rounds };
+    expect(pickProblem(r, notOpen, { ...ROOM, go: false }, NOW).problem).toBeNull();
   });
 
   it("never the same problem more than twice, nor one not seen again since its fix", () => {
@@ -399,7 +409,11 @@ describe("what went wrong", () => {
     }
     const blocked = () => buildHealReport(db, { userId: user, days: 1, now }).report.blocked;
     expect(blocked()).toBe(true);
+    expect([...(buildHealReport(db, { userId: user, days: 1, now }).report.blocking ?? [])].sort()).toEqual(["a", "b", "c"]);
     db.prepare("update apply_attempts set reason = 'The form shows a captcha' where job_id = 'b'").run();
+    expect(blocked()).toBe(false);
+    db.prepare("update apply_attempts set reason = 'No Next or Submit button found' where job_id = 'b'").run();
+    db.prepare("update apply_attempts set reason = 'It leads to LinkedIn or a job board: not opened automatically' where job_id = 'c'").run();
     expect(blocked()).toBe(false);
   });
 

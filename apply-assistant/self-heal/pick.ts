@@ -82,16 +82,18 @@ export function pickProblem(report: HealReport, state: HealState, room: Room, no
     if (!room.go && !room.fair) return { problem: null, why: `The job retried after the last fix is held again; kept the Claude limit free for applying: ${room.reason}` };
     return { problem: onJob, urgent: false, follow: true, why: "Retried after the last fix, the job was held again, for this" };
   }
+  // Urgent only for the issue that holds the latest applications, not whichever is first.
+  const blocking = new Set(report.blocked ? (report.blocking ?? []) : []);
+  const blocker = report.problems.find((p) => p.kind === "failure" && standingOf(p, state) === "open" && p.jobs.some((j) => blocking.has(j)));
+  if (blocker)
+    return room.urgentGo
+      ? { problem: blocker, urgent: true, why: "Nothing is getting through" }
+      : { problem: null, why: `Nothing is getting through, but the Claude limit is full: ${room.reason}` };
   const problem = report.problems.find((p) => standingOf(p, state) === "open");
   if (!problem) return { problem: null, why: report.problems.length ? "No open issue that code can fix" : "No problems found" };
-  const urgent = report.blocked && problem.kind === "failure";
-  if (urgent)
-    return room.urgentGo
-      ? { problem, urgent, why: "Nothing is getting through" }
-      : { problem: null, why: `Nothing is getting through, but the Claude limit is full: ${room.reason}` };
   const done = roundsToday(state, now).length;
   if (done >= ROUNDS_A_DAY) return { problem: null, why: `${done} rounds in the last 24 hours already (at most ${ROUNDS_A_DAY}); the open issues wait` };
   if (!room.go && !(room.fair && done < SURE_ROUNDS)) return { problem: null, why: `Kept the Claude limit free for applying: ${room.reason}` };
   const lost = problem.jobs.length;
-  return { problem, urgent, why: lost ? `Open, and it cost the most applications (${lost})` : "Noticed in an earlier round; nothing open costs applications" };
+  return { problem, urgent: false, why: lost ? `Open, and it cost the most applications (${lost})` : "Noticed in an earlier round; nothing open costs applications" };
 }

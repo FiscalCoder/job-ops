@@ -27,7 +27,7 @@ const MAX_PAGE_CHARS = 120_000;
 
 /** Held on purpose, or waiting for something only you have: no code change fixes these (or, for sign-ins, self-heal may not make it). */
 export const NOT_CODE =
-  /captcha|has no saved answer|no saved answer|may already have been sent|already reads as applied|no longer (available|accepting)|stopped responding to your connection|\bsms\b|text message|wrong email|account already exists|security clearance|today's applications|past the sign-in|didn't accept the (sign-in|new account)|requires? signing in|must (sign|log) ?in|sign-in modal|Login Required|Daily Claude limit|is still blank: |needs you: Claude: |Look run: /i;
+  /captcha|has no saved answer|no saved answer|may already have been sent|already reads as applied|no longer (available|accepting)|stopped responding to your connection|\bsms\b|text message|wrong email|account already exists|security clearance|today's applications|past the sign-in|didn't accept the (sign-in|new account)|requires? signing in|must (sign|log) ?in|sign-in modal|Login Required|Daily Claude limit|is still blank: |needs you: Claude: |Look run: |or a job board: not opened automatically/i;
 
 export type Outcome = "submitted" | "unconfirmed" | "held" | "died" | "never started";
 
@@ -85,6 +85,8 @@ export interface HealReport {
   readonly counts: Readonly<Record<string, number>>;
   /** The latest applications all failed in a way code can cause: nothing is getting through. */
   readonly blocked: boolean;
+  /** When blocked: the jobs of those latest applications. */
+  readonly blocking?: readonly string[];
   readonly problems: readonly Problem[];
   readonly applications: readonly Application[];
 }
@@ -283,11 +285,15 @@ export function problemsOf(applications: readonly Application[]): Problem[] {
 }
 
 /** The last few applications all failed, none of them only because of you. */
-export const isBlocked = (applications: readonly Application[]): boolean => {
-  const latest = applications
+/** The latest applications: whether they all failed says if anything gets through. */
+const latestRun = (applications: readonly Application[]): Application[] =>
+  applications
     .filter((a) => a.outcome !== "never started")
     .sort((a, b) => b.at.localeCompare(a.at))
     .slice(0, BLOCKING_RUN);
+
+export const isBlocked = (applications: readonly Application[]): boolean => {
+  const latest = latestRun(applications);
   return latest.length === BLOCKING_RUN && latest.every((a) => failedOnes(a) && !NOT_CODE.test(a.reason));
 };
 
@@ -365,7 +371,7 @@ export function buildHealReport(
   const counts: Record<string, number> = {};
   for (const a of applications) counts[a.outcome] = (counts[a.outcome] ?? 0) + 1;
   return {
-    report: { from, counts, blocked: isBlocked(applications), problems: problemsOf(applications), applications },
+    report: { from, counts, blocked: isBlocked(applications), blocking: isBlocked(applications) ? latestRun(applications).map((a) => a.id) : [], problems: problemsOf(applications), applications },
     mask,
     // Company names may go into public fixes (the user's call, 2026-12-18); their own answers never.
     secrets: [...new Set(secrets.filter((s) => s.as !== "employer").map((s) => s.text.trim()).filter((s) => s.length >= 5))],
