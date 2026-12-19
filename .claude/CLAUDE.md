@@ -8,3 +8,7 @@ In repositories indexed by CodeGraph (a `.codegraph/` directory exists at the re
 
 If there is no `.codegraph/` directory, skip CodeGraph entirely — indexing is the user's decision.
 <!-- CODEGRAPH_END -->
+
+## Project context
+
+Before working on this repo, read `apply-assistant/context/README.md`: what runs where, the owner's standing rules, decisions and their reasons, lessons learned and open items. Add what you learn there (the repo is public: nothing personal).

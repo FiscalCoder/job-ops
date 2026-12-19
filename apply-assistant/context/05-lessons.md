@@ -1,0 +1,55 @@
+# Lessons learned
+
+Pitfalls already hit, so nobody hits them again. Newest topics are not first; search the page.
+
+## Browsers and pages
+
+- **Hidden tabs**: Chrome slows timers in a hidden tab to once a second, and doesn't draw a tab behind another window; Puppeteer's click waits for drawing forever. `keepDrawn` in `run-tab.ts` fixes it. Playwright keeps every page awake, so our e2e can't see hidden-tab bugs: try those with `puppeteer-core`.
+- A one-field slowness is rarely about that field: compare all the steps first.
+- Two fillers typing at once, a cookie banner over a list, a question that only appears after an answer, Next clicked twice when a background read came back, late or greyed buttons: all seen on real sites (2026-12-14).
+- A hidden upload box made an endless page loop: there's now a general stop after 10 restarts.
+- `"indeed"` inside a link's `utm_source` once blocked real Apply links: match hosts, not substrings.
+- Word matches inside words, the job's country beating the country named in the question, tick-box groups read as empty: all produced wrong answers once (2026-12-14).
+- Pages that keep one alert area across steps of a one-page wizard: an old notice from step 1 can count as a new refusal on step 2.
+- A page redrawn right after an email confirmation ("detached Frame") loses the run: re-read the page.
+- Pop-ups (alert/confirm) froze runs until they were answered automatically.
+- Ashby and Lever may show a captcha after Submit: count those as unconfirmed, not failed.
+- Workday's Candidate Home showed a "Security Check" to headless Playwright on the laptop; a visible window loaded normally.
+- Greenhouse: Location is `input_text` in the API but an async react-select on the page; the phone country select shows only "+91".
+- iCIMS dropdowns type into their own `.dropdown-search` box; "— Make a Selection —" is never a choice.
+- Closed shadow roots and canvas widgets can't be read (only screenshot clicks).
+- Claude typing into a dropdown through its element tool put the text into the last focused text box (open self-heal issue, 2026-12-19).
+
+## Planning and answers
+
+- **A pre-check spends the job's Claude budget**: check the page the run will use, not only the stored plan.
+- Drafts saved per field id weren't reused on the company page's copy of the same question.
+- Remembered list picks (`choice_picks`) are reused only where the shown list has that choice; a corrected pick is forgotten.
+- Claude's mapping at 40% confidence picked the wrong answer key when the field's choices weren't readable at plan time.
+- A "worked" recipe can be wrong (Mastercard): it's marked failed on its next failed use.
+
+## Self-heal
+
+- Plain Node runs self-heal's `.ts` files: imports must be type-only or end in `.ts`. A value import from `../server/src/...js` fails with `ERR_MODULE_NOT_FOUND`. Run a real round (`node --no-warnings self-heal/heal.ts pick`) after changing it.
+- Its "nothing is getting through" check once fired on an empty queue that ended on board-redirect holds, then skipped the Claude-limit check for an unrelated issue (fixed 2026-12-19: board holds are `NOT_CODE`, urgent only for the issue holding those jobs).
+- Finish-email issues count 0 failed applications, so placed after all failures they never came up (fixed 2026-12-19: ranked by applications waiting).
+
+## Job Ops
+
+- Naukri's search results carry only excerpts; short descriptions scored too high until full postings were fetched.
+- StartupJobs maps "Bengaluru" to Kerala; "Bangalore" is right.
+- Naukri's 40-per-run cap took the first 40 in search order and starved later cities: round-robin before capping.
+- The daily search's top 20 went to LinkedIn-only jobs while jobs with company links waited (fixed 2026-12-19).
+- A watchlist board list of `[]` in a saved search silently switched all company boards off for two months.
+- DeepSeek ran out of balance (402) and the fallback only triggered on 429: a paused run sat "running" for days.
+
+## Tools and environment
+
+- Python heredocs and Node template strings eat escapes (`\n`, `\b`, `\p`, `\s`): use the Edit tool for regexes, or check for `\x08` afterwards.
+- `git worktree remove --force` on a worktree whose `node_modules` are junctions emptied the main tree's `node_modules` through the junction.
+- `biome check --write` on a folder rewrote line endings of ~70 upstream files: format only your files.
+- In Git Bash set `MSYS_NO_PATHCONV=1`, or `/api/...` arguments become Windows paths.
+- Tailscale shows an idle exit as "offline": try the connection first.
+- Chromium restores the last round's tabs.
+- A Job Ops deploy recreates the container: one-off scripts copied into it are gone.
+- Push rejected? Self-heal may have pushed: fetch and rebase, never force-push.

@@ -3,6 +3,7 @@ You maintain "apply-assistant" (folder `apply-assistant/`): a server and a Chrom
 What you have:
 - The code, to read and edit. `extension/src/fill/controller.ts` runs a form; `*-driver.ts` fill fields; `server/src/plan/` decides the answers.
 - `/evidence`: everything recorded in the last days, for every application, not only this one. Read its `README.md` first. `steps.tsv` has every field with its time and result, `events.jsonl` every event, `pages/` the saved pages and screenshots.
+- `/base/apply-assistant/context/`: the project's shared notes (what runs where, the owner's rules, lessons already learned, open items). Read `README.md` there when the problem touches how things fit together.
 - The `run` tool: any command in the lab, with Node, the tests, Chromium and the recordings. Query the recordings with scripts, rebuild a page and try things on it in a real browser, run the tests. It has no internet, so employers' sites can't be opened.
 
 How to work:
