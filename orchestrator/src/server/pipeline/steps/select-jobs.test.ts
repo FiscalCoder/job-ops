@@ -34,6 +34,19 @@ describe("selectJobsStep", () => {
     expect(selected.map((job) => job.id)).toEqual(["a", "c"]);
   });
 
+  it("skips jobs whose every link is a job board's", async () => {
+    const jobs = [
+      { id: "board", suitabilityScore: 95, suitabilityReason: "", jobUrl: "https://www.linkedin.com/jobs/view/1" },
+      { id: "both-boards", suitabilityScore: 94, suitabilityReason: "", jobUrl: "https://in.indeed.com/viewjob?jk=1", applicationLink: "https://www.naukri.com/job/1" },
+      { id: "company", suitabilityScore: 80, suitabilityReason: "", jobUrl: "https://www.linkedin.com/jobs/view/2", applicationLink: "https://jobs.lever.co/acme/2" },
+      { id: "workday", suitabilityScore: 75, suitabilityReason: "", jobUrl: "https://acme.wd3.myworkdayjobs.com/en-US/careers/job/3" },
+    ] as any;
+
+    const selected = await selectJobsStep({ scoredJobs: jobs, mergedConfig: baseConfig });
+
+    expect(selected.map((job) => job.id)).toEqual(["company", "workday"]);
+  });
+
   it("breaks score ties toward selected locations when requested", async () => {
     const settingsRepo = await import("@server/repositories/settings");
     vi.mocked(settingsRepo.getAllSettings).mockResolvedValue({

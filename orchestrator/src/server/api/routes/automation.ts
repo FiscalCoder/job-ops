@@ -6,6 +6,7 @@ import {
   connectedGmailAccountKey,
   getAutomationStatus,
 } from "@server/services/automation/automation-status";
+import { topUpReady } from "@server/services/automation/top-up";
 import { runGmailAlerts } from "@server/services/post-application/ingestion/gmail-alerts";
 import { type Request, type Response, Router } from "express";
 import { z } from "zod";
@@ -91,5 +92,31 @@ automationRouter.post(
       return;
     }
     ok(res, run);
+  }),
+);
+
+const topUpSchema = z
+  .object({
+    count: z.number().int().min(1).max(20).default(10),
+    minScore: z.number().min(0).max(100),
+  })
+  .strict();
+
+/** Auto-apply found no ready job left: tailor the best few waiting in discovered now. */
+automationRouter.post(
+  "/top-up",
+  asyncRoute(async (req: Request, res: Response) => {
+    if (isDemoMode()) {
+      sendDemoBlocked(res, "Nothing is tailored in the demo.", {
+        route: "POST /api/automation/top-up",
+      });
+      return;
+    }
+    const parsed = topUpSchema.safeParse(req.body);
+    if (!parsed.success) {
+      fail(res, badRequest(parsed.error.issues[0]?.message ?? "Invalid body"));
+      return;
+    }
+    ok(res, await topUpReady(parsed.data));
   }),
 );

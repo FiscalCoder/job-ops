@@ -3,6 +3,7 @@ import { matchJobLocationIntent } from "@shared/job-matching.js";
 import { createLocationIntentFromLegacyInputs } from "@shared/location-domain.js";
 import { resolveSearchCities } from "@shared/search-cities.js";
 import type { PipelineConfig } from "@shared/types";
+import { onlyOnBoards } from "./board-only";
 import type { ScoredJob } from "./types";
 
 function parseWorkplaceTypes(
@@ -59,7 +60,9 @@ export async function selectJobsStep(args: {
   return args.scoredJobs
     .filter(
       (job) =>
-        (job.suitabilityScore ?? 0) >= args.mergedConfig.minSuitabilityScore,
+        (job.suitabilityScore ?? 0) >= args.mergedConfig.minSuitabilityScore &&
+        // Fork: a tailoring slot goes to a job that can be applied to, not one only on LinkedIn or a board.
+        !onlyOnBoards(job),
     )
     .sort((left, right) => {
       const scoreDelta =

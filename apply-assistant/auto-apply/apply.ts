@@ -2,7 +2,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
-import { type Applied, applyingNow, type Attempt, claudeSpentToday, DAILY_CLAUDE, localDay, localHour, LIMITS, openJobs, type Outcome, pickJob, type QueuedJob, summary, systemOf, type Tried } from "./pick.ts";
+import { type Applied, applyingNow, type Attempt, claudeSpentToday, DAILY_CLAUDE, localDay, localHour, LIMITS, NO_JOB_LEFT, openJobs, type Outcome, pickJob, type QueuedJob, summary, systemOf, type Tried } from "./pick.ts";
 import { confirmations, type InboxMessage } from "./confirm.ts";
 import { type Account, candidateHome, doTasks, type TaskEntry, type TaskField, workdayTasks } from "./tasks.ts";
 
@@ -203,6 +203,16 @@ async function outcomeOf(job: QueuedJob, finished: boolean, offline: boolean): P
   return { outcome: "nothing", reason: finished ? "It ended without a word" : "It didn't end in time" };
 }
 
+/** Jobs Job Ops tailors at once when ready runs dry; the next rounds apply to them. */
+const TOP_UP = 10;
+
+async function topUp(): Promise<void> {
+  const { why } = await call<{ why: string }>(JOB_OPS, "/api/automation/top-up", { method: "POST", body: { count: TOP_UP, minScore: LIMITS.minScore } }).catch(
+    (error: unknown) => ({ why: `failed: ${String(error).slice(0, 200)}` }),
+  );
+  say(`Top-up: ${why}`);
+}
+
 async function round(): Promise<void> {
   mkdirSync(STATE, { recursive: true });
   const now = new Date();
@@ -218,7 +228,7 @@ async function round(): Promise<void> {
   await workdayQuestionnaires(now).catch((error: unknown) => say(`Workday tasks failed: ${String(error).slice(0, 200)}`));
   const { job, why } = pickJob({ ...(await everything(now)), extra });
   say(why);
-  if (!job) return;
+  if (!job) return why.startsWith(NO_JOB_LEFT) ? topUp() : undefined;
 
   say(`applying: ${job.jobId} (${systemOf(job)}, ${job.score})`);
   const connection = watchConnection();

@@ -184,6 +184,9 @@ function trialJob(input: PickInput, open: readonly QueuedJob[]): QueuedJob | und
   return open.find((j) => own(systemOf(j)) && !met.has(siteOf(systemOf(j))));
 }
 
+/** Ready ran out before the day's applications were sent: auto-apply asks Job Ops for more. */
+export const NO_JOB_LEFT = "No job left to apply to";
+
 export function pickJob(input: PickInput): Pick {
   const { now, timeZone, attempts } = input;
   const none = (why: string): Pick => ({ job: null, why });
@@ -199,7 +202,7 @@ export function pickJob(input: PickInput): Pick {
   const open = openJobs(input);
   const job = open.find((j) => input.first?.includes(j.jobId)) ?? trialJob(input, open) ?? open[0];
   const resting = [...restingToday(input)];
-  if (!job) return none(`No job left to apply to (${input.queue.length} in the queue${resting.length ? `; resting today: ${resting.join(", ")}` : ""})`);
+  if (!job) return none(`${NO_JOB_LEFT} (${input.queue.length} in the queue${resting.length ? `; resting today: ${resting.join(", ")}` : ""})`);
   return { job, why: `${sent} sent today, ${open.length} to go` };
 }
 

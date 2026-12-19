@@ -26,6 +26,7 @@ import {
   and,
   desc,
   eq,
+  gte,
   inArray,
   isNotNull,
   isNull,
@@ -771,6 +772,30 @@ export async function getJobsForProcessing(limit: number = 10): Promise<Job[]> {
     )
     .orderBy(desc(jobs.discoveredAt))
     .limit(limit);
+
+  return rows.map(mapRowToJob);
+}
+
+/** Fork: the best-scored jobs still waiting in "discovered", for topping up ready (services/automation/top-up.ts). */
+export async function getBestDiscoveredJobs(input: {
+  minScore: number;
+  since: string;
+  limit: number;
+}): Promise<Job[]> {
+  const rows = await db
+    .select()
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.status, "discovered"),
+        jobsScopeFilter(),
+        gte(jobs.suitabilityScore, input.minScore),
+        gte(jobs.discoveredAt, input.since),
+        sql`${jobs.jobDescription} IS NOT NULL`,
+      ),
+    )
+    .orderBy(desc(jobs.suitabilityScore))
+    .limit(input.limit);
 
   return rows.map(mapRowToJob);
 }
