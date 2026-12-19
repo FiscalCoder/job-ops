@@ -43,6 +43,14 @@ Pitfalls already hit, so nobody hits them again. Newest topics are not first; se
 - A watchlist board list of `[]` in a saved search silently switched all company boards off for two months.
 - DeepSeek ran out of balance (402) and the fallback only triggered on 429: a paused run sat "running" for days.
 
+## AI token use (audit 2026-12-19)
+
+- Usage is in `llm_usage` (Job Ops, every feature, all providers) and `ai_calls` (apply server, with payloads gzipped beside the DB). Filter `created_at` as ISO text.
+- The Claude CLI writes each whole prompt to its cache, so `prompt_tokens` is mostly cache writes. Only the system message is a reusable prefix: put what's the same on every call there (scoring's profile; experience bullets' rules, resume and work notes), the per-job part in the user message.
+- Scoring's output (~4k tokens a job) is medium-effort reasoning, kept on purpose: low effort got a salary conversion wrong.
+- A picker that already shows your answer in another wording ("09/01/2025" for "09/2025") is checked before asking Claude (`sameMonth`, `chooseFromList`).
+- A second Claude takeover of a field filled 4 of 26 times: it's kept for required fields only.
+
 ## Tools and environment
 
 - Python heredocs and Node template strings eat escapes (`\n`, `\b`, `\p`, `\s`): use the Edit tool for regexes, or check for `\x08` afterwards.

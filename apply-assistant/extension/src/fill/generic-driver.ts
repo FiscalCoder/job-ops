@@ -4,7 +4,7 @@ import type {
   Page,
 } from "puppeteer-core/lib/puppeteer/puppeteer-core-browser.js";
 import { equivalentTerms } from "./equivalents";
-import { bestFound, bestOptionAmong, digits, sameNumber, searchWords } from "./options";
+import { bestFound, bestOptionAmong, digits, sameMonth, sameNumber, searchWords } from "./options";
 import { deepFind, ensureLocator, entrySaves } from "./locate";
 import { pickOpenChoice, showsValue, visibleChoices } from "./site-help";
 import type { PlanEntry } from "./supervisor";
@@ -1157,6 +1157,11 @@ export class GenericDriver extends TrustedDriver {
     const ours = wanted
       .map((w) => bestOption(choices, w))
       .find((i): i is number => i !== null);
+    // It already shows your answer (a date in your month, as some pickers word it): no need to ask.
+    if (ours === undefined && shown && wanted.some((w) => selectionMatches(shown, w) || sameMonth(shown, w))) {
+      await this.page.keyboard.press("Escape");
+      return { ok: true, result: `already shows "${shown.slice(0, 60)}"` };
+    }
     let choice = ours === undefined ? null : (choices[ours] ?? null);
     const byClaude = !choice;
     if (!choice && this.chooser) {

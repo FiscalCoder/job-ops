@@ -180,7 +180,11 @@ const NOT_FOUND = /field not found on the page/i;
 /** Workday swaps a page's content in place: give the new one a moment to finish. */
 const PAGE_SETTLE_MS = 1_500;
 
-/** Claude works a field by itself at most this often: a first try, then one with its result. */
+/**
+ * Claude works a field by itself at most this often: a first try, then one with its result.
+ * The second only for a required field: it filled 4 of 26 (Dec 2026) at about 30,000 tokens each,
+ * worth it only when the form can't be sent without the field.
+ */
 const MAX_CLAUDE_TRIES = 2;
 
 export class RunController {
@@ -2030,7 +2034,7 @@ export class RunController {
   private escalate(step: Step, why: string): boolean {
     if (
       this.claudeSpent ||
-      (this.escalated.get(step.seq) ?? 0) >= MAX_CLAUDE_TRIES ||
+      (this.escalated.get(step.seq) ?? 0) >= (step.entry.required ? MAX_CLAUDE_TRIES : 1) ||
       (this.escalated.has(step.seq) && CLAUDE_DOWN.test(why)) ||
       step.entry.type === "file" ||
       // A captcha is yours to solve: Claude never types one.

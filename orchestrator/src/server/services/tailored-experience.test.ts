@@ -1,15 +1,25 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { callJsonWithFallback } from "./llm/fallback";
 import {
   applyTailoredExperience,
   baseRoles,
   bulletsOf,
+  generateTailoredExperience,
   guardExperience,
   openable,
 } from "./tailored-experience";
 import { loadWorkNotes } from "./work-notes";
+
+vi.mock("./llm/fallback", () => ({
+  callJsonWithFallback: vi.fn(async () => ({ success: false, error: "test" })),
+}));
+vi.mock("./modelSelection", () => ({
+  resolveLlmModel: vi.fn(async () => "model"),
+  createConfiguredLlmService: vi.fn(async () => ({})),
+}));
 
 const resume = {
   sections: {
@@ -137,5 +147,24 @@ describe("openable", () => {
     ).toBe(false);
     expect(openable({ jobUrl: "urn:jobops:text:1" })).toBe(false);
     expect(openable({})).toBe(false);
+  });
+});
+
+describe("generateTailoredExperience prompt", () => {
+  it("sends the notes and base resume as the cached system message, the posting after", async () => {
+    const note = {
+      name: "Acme Health",
+      text: "Cut claim review from 3 days to 1.",
+    };
+    await generateTailoredExperience("Senior engineer, Quarkfluxion", resume, [
+      note,
+    ]);
+    const [, options] = vi.mocked(callJsonWithFallback).mock.calls[0] ?? [];
+    const [system, user] = options?.messages ?? [];
+    expect(system?.role).toBe("system");
+    expect(system?.content).toContain(note.text);
+    expect(system?.content).not.toContain("Quarkfluxion");
+    expect(user?.role).toBe("user");
+    expect(user?.content).toContain("Senior engineer, Quarkfluxion");
   });
 });

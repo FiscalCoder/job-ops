@@ -73,3 +73,23 @@ describe("a school listed under another kind", () => {
     ).toBeNull();
   });
 });
+
+describe("sameMonth", () => {
+  it("a planned month matches a date the field shows in that month", async () => {
+    const { sameMonth } = await import("../src/fill/options");
+    expect(sameMonth("09/01/2025", "09/2025")).toBe(true);
+    expect(sameMonth("9/30/2025", "09/2025")).toBe(true);
+    expect(sameMonth("2025-09-01", "09/2025")).toBe(true);
+    expect(sameMonth("Sep 2025", "2025-09")).toBe(true);
+    expect(sameMonth("September 2025", "09/2025")).toBe(true);
+  });
+
+  it("not another month or year, a day-first date, or text that isn't a date", async () => {
+    const { sameMonth } = await import("../src/fill/options");
+    expect(sameMonth("10/01/2025", "09/2025")).toBe(false);
+    expect(sameMonth("09/01/2024", "09/2025")).toBe(false);
+    expect(sameMonth("01/09/2025", "09/2025")).toBe(false);
+    expect(sameMonth("Computer Science", "09/2025")).toBe(false);
+    expect(sameMonth("09/01/2025", "Computer Science")).toBe(false);
+  });
+});

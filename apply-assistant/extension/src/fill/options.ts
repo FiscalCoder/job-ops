@@ -196,6 +196,28 @@ export function searchWords(wanted: string, max = 4): string[] {
  * country picker shows "+91" for "India +91"), so either containing the other as whole
  * words counts ("Female" doesn't show "Male").
  */
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/**
+ * A job's month as planned ("09/2025", "2025-09" or "2025-09-01") and a date the field shows in
+ * the same month: "09/01/2025", "2025-09-01", "Sep 2025". Day-first dates ("01/09/2025") aren't
+ * read as a match: they're ambiguous, so the usual pick decides.
+ */
+export function sameMonth(shown: string, wanted: string): boolean {
+  const w = wanted.trim();
+  const planned = /^(\d{1,2})\/(\d{4})$/.exec(w) ?? /^(\d{4})-(\d{2})(?:-\d{2})?$/.exec(w);
+  if (!planned) return false;
+  const [a = "", b = ""] = planned.slice(1);
+  const [year, month] = a.length === 4 ? [Number(a), Number(b)] : [Number(b), Number(a)];
+  const s = shown.trim().toLowerCase();
+  const us = /^(\d{1,2})\/\d{1,2}\/(\d{4})$/.exec(s);
+  if (us) return Number(us[1]) === month && Number(us[2]) === year;
+  const iso = /^(\d{4})-(\d{2})(?:-\d{2})?$/.exec(s);
+  if (iso) return Number(iso[1]) === year && Number(iso[2]) === month;
+  const named = /^([a-z]{3})[a-z]*\.?\s+(\d{4})$/.exec(s);
+  return named !== null && MONTHS.indexOf(named[1] ?? "") + 1 === month && Number(named[2]) === year;
+}
+
 export function selectionMatches(shown: string, picked: string): boolean {
   const a = shown.trim().toLowerCase();
   const b = picked.trim().toLowerCase();

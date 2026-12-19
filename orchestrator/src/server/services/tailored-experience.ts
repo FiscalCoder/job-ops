@@ -173,8 +173,11 @@ export function guardExperience(
   return { experience, dropped };
 }
 
+/**
+ * The rules, base resume and work notes are the same for every job: they go first, as the
+ * system message the Claude CLI caches (a tenth of the cost on the next job), the posting after.
+ */
 function buildPrompt(
-  jobDescription: string,
   roles: readonly BaseRole[],
   notes: readonly WorkNote[],
 ): string {
@@ -205,9 +208,7 @@ Rules:
 - Start each bullet with a strong past-tense verb that fits a senior software engineer: Led, Architected, Designed, Built, Engineered, Re-engineered, Migrated, Automated, Optimized, Scaled, Reduced, Cut, Doubled, Shipped, Launched, Diagnosed, Mentored. Never start with weak verbs such as Helped, Worked on, Assisted, Participated, Was responsible for, Utilized or Made. Vary them so no two bullets in a role start alike.
 - The verb must match what the sources show: use Led, Architected or Owned only where the sources say you led, designed or owned it.
 - Plain text only: no markdown, no bullet characters, no first person.
-
-# JOB POSTING
-${jobDescription.slice(0, MAX_JD_CHARS)}
+- The job posting comes in the user's message.
 
 # BASE RESUME (experience)
 ${rolesText}
@@ -235,7 +236,11 @@ export async function generateTailoredExperience(
   }>(llm, {
     model,
     messages: [
-      { role: "user", content: buildPrompt(jobDescription, roles, notes) },
+      { role: "system", content: buildPrompt(roles, notes) },
+      {
+        role: "user",
+        content: `# JOB POSTING\n${jobDescription.slice(0, MAX_JD_CHARS)}`,
+      },
     ],
     jsonSchema: SCHEMA,
   });
