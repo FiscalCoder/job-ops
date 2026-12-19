@@ -2,7 +2,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
-import { type Applied, applyingNow, type Attempt, claudeSpentToday, DAILY_CLAUDE, localDay, localHour, LIMITS, NO_JOB_LEFT, openJobs, type Outcome, pickJob, type QueuedJob, summary, systemOf, type Tried } from "./pick.ts";
+import { type Applied, applyingNow, type Attempt, claudeSpentToday, DAILY_CLAUDE, localDay, localHour, LIMITS, moreToday, NO_JOB_LEFT, openJobs, type Outcome, pickJob, type QueuedJob, summary, systemOf, type Tried } from "./pick.ts";
 import { confirmations, type InboxMessage } from "./confirm.ts";
 import { type Account, candidateHome, doTasks, type TaskEntry, type TaskField, workdayTasks } from "./tasks.ts";
 
@@ -76,15 +76,20 @@ interface Status {
 }
 
 /** Why Claude can't be asked now; not readable counts as room: a saved answer needs no Claude. */
-async function claudeFull(): Promise<string | null> {
+/** Whether Claude is too full to apply now, and how many more applications today its week leaves room for. */
+async function claudeRoom(): Promise<{ full: string | null; more: number }> {
   try {
-    const { usage } = await call<{ usage: Record<"fiveHour" | "weekly", { usedPercent: number }> }>(JOB_OPS, "/api/llm-auth/claude/pace");
-    if (usage.weekly.usedPercent >= CLAUDE_FULL.weekly) return `Claude's week is ${usage.weekly.usedPercent}% used`;
-    if (usage.fiveHour.usedPercent >= CLAUDE_FULL.fiveHour) return `Claude's 5-hour window is ${usage.fiveHour.usedPercent}% used`;
+    const { usage, pace } = await call<{ usage: Record<"fiveHour" | "weekly", { usedPercent: number }>; pace?: { go: boolean; weeklyTarget: number } }>(
+      JOB_OPS,
+      "/api/llm-auth/claude/pace",
+    );
+    if (usage.weekly.usedPercent >= CLAUDE_FULL.weekly) return { full: `Claude's week is ${usage.weekly.usedPercent}% used`, more: 0 };
+    if (usage.fiveHour.usedPercent >= CLAUDE_FULL.fiveHour) return { full: `Claude's 5-hour window is ${usage.fiveHour.usedPercent}% used`, more: 0 };
+    return { full: null, more: moreToday(pace, usage.weekly.usedPercent) };
   } catch (error) {
     say(`Claude's usage can't be read: ${String(error).slice(0, 160)}`);
   }
-  return null;
+  return { full: null, more: 0 };
 }
 
 async function everything(now: Date) {
@@ -222,11 +227,12 @@ async function round(): Promise<void> {
   const extra = Number(process.env.EXTRA) || 0;
   if (!extra && !applyingNow(now, TIME_ZONE)) return dailySummary(now);
   if (!(await exitIp())) return say("Waiting for the exit; applications stay in the queue");
-  const full = await claudeFull();
+  const { full, more } = await claudeRoom();
   if (full) return say(`Waiting: ${full}`);
   if (claudeSpentToday(history(), now)) return say("Waiting: the day's Claude tokens are used; they start again at midnight UTC");
   await workdayQuestionnaires(now).catch((error: unknown) => say(`Workday tasks failed: ${String(error).slice(0, 200)}`));
-  const { job, why } = pickJob({ ...(await everything(now)), extra });
+  if (more) say(`Claude's week is behind its pace: up to ${more} more applications today`);
+  const { job, why } = pickJob({ ...(await everything(now)), extra, more });
   say(why);
   if (!job) return why.startsWith(NO_JOB_LEFT) ? topUp() : undefined;
 

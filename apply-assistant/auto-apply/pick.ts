@@ -95,6 +95,8 @@ export interface PickInput {
   readonly tried: readonly Tried[];
   /** A run started by hand: so many more than the day's 15, at any hour. */
   readonly extra?: number;
+  /** More today because Claude's week is behind its pace (moreToday). */
+  readonly more?: number;
   /** Jobs self-heal just fixed what held: tried before the others, by every other rule. */
   readonly first?: readonly string[];
 }
@@ -184,6 +186,12 @@ function trialJob(input: PickInput, open: readonly QueuedJob[]): QueuedJob | und
   return open.find((j) => own(systemOf(j)) && !met.has(siteOf(systemOf(j))));
 }
 
+/** Claude's week behind its pace: what's left would go unused at the reset. Per 2 points behind, one more application today, up to twice the day's number. */
+export function moreToday(pace: { readonly go: boolean; readonly weeklyTarget: number } | null | undefined, weeklyUsed: number): number {
+  if (!pace?.go) return 0;
+  return Math.min(LIMITS.sentPerDay, Math.max(0, Math.floor((pace.weeklyTarget - weeklyUsed) / 2)));
+}
+
 /** Ready ran out before the day's applications were sent: auto-apply asks Job Ops for more. */
 export const NO_JOB_LEFT = "No job left to apply to";
 
@@ -193,7 +201,7 @@ export function pickJob(input: PickInput): Pick {
   if (!input.extra && !applyingNow(now, timeZone)) return none(`Applications go out from ${FROM_HOUR}:00 to ${UNTIL_HOUR}:00`);
   const day = localDay(now, timeZone);
   const sent = attempts.filter((a) => a.status !== "held" && !captchaAtSubmit(a) && !refusedAtSubmit(a) && localDay(utc(a.updatedAt), timeZone) === day).length;
-  if (sent >= LIMITS.sentPerDay + (input.extra ?? 0)) return none(`Today's ${sent} applications are sent`);
+  if (sent >= LIMITS.sentPerDay + (input.extra ?? 0) + (input.more ?? 0)) return none(`Today's ${sent} applications are sent`);
   const started = startedToday(input);
   if (started.length >= LIMITS.startedPerDay) return none(`${LIMITS.startedPerDay} jobs were tried today`);
   if (lastInARow(started.filter((t) => t.outcome === "submitted" || (t.outcome === "unconfirmed" && !captchaAtSubmit(t))), (t) => t.outcome === "unconfirmed"))

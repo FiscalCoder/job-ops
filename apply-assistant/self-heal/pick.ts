@@ -38,6 +38,9 @@ export const FOLLOW_ROUNDS = 3;
 export const MAX_TRIES = 2;
 /** Rounds in 24 hours that work on something: the first three need only a fair share left, the others Claude to spare. */
 export const ROUNDS_A_DAY = 6;
+/** Behind the week's pace, what's left would go unused at the reset: rounds go on, about one an hour, until it's caught up. */
+export const ROUNDS_BEHIND = 20;
+const roundsCap = (room: Room): number => (room.go ? ROUNDS_BEHIND : ROUNDS_A_DAY);
 const SURE_ROUNDS = 3;
 export const DAY_MS = 24 * 3_600_000;
 /** A slow field loses no application by itself: worth a round only when it's common. */
@@ -78,7 +81,7 @@ export function pickProblem(report: HealReport, state: HealState, room: Room, no
   const onJob = nextOnJob(report, state, follow);
   if (onJob) {
     const done = roundsToday(state, now).length;
-    if (done >= ROUNDS_A_DAY) return { problem: null, why: `The job retried after the last fix is held again, but ${done} rounds ran in the last 24 hours already` };
+    if (done >= roundsCap(room)) return { problem: null, why: `The job retried after the last fix is held again, but ${done} rounds ran in the last 24 hours already` };
     if (!room.go && !room.fair) return { problem: null, why: `The job retried after the last fix is held again; kept the Claude limit free for applying: ${room.reason}` };
     return { problem: onJob, urgent: false, follow: true, why: "Retried after the last fix, the job was held again, for this" };
   }
@@ -92,7 +95,7 @@ export function pickProblem(report: HealReport, state: HealState, room: Room, no
   const problem = report.problems.find((p) => standingOf(p, state) === "open");
   if (!problem) return { problem: null, why: report.problems.length ? "No open issue that code can fix" : "No problems found" };
   const done = roundsToday(state, now).length;
-  if (done >= ROUNDS_A_DAY) return { problem: null, why: `${done} rounds in the last 24 hours already (at most ${ROUNDS_A_DAY}); the open issues wait` };
+  if (done >= roundsCap(room)) return { problem: null, why: `${done} rounds in the last 24 hours already (at most ${roundsCap(room)}); the open issues wait` };
   if (!room.go && !(room.fair && done < SURE_ROUNDS)) return { problem: null, why: `Kept the Claude limit free for applying: ${room.reason}` };
   const lost = problem.jobs.length;
   return { problem, urgent: false, why: lost ? `Open, and it cost the most applications (${lost})` : "Noticed in an earlier round; nothing open costs applications" };

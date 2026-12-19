@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { confirmations, type InboxMessage } from "../../auto-apply/confirm.js";
-import { claudeSpentToday, type Attempt, companyOf, LIMITS, type PickInput, pickJob, type QueuedJob, summary, systemOf, type Tried } from "../../auto-apply/pick.js";
+import { claudeSpentToday, type Attempt, companyOf, LIMITS, moreToday, type PickInput, pickJob, type QueuedJob, summary, systemOf, type Tried } from "../../auto-apply/pick.js";
 import { candidateHome, choiceFor, workdayTasks } from "../../auto-apply/tasks.js";
 import { endedOnHomePage, notOurs } from "../src/links.js";
 
@@ -53,6 +53,16 @@ describe("which job the server applies to", () => {
     expect(pick({ attempts }).job).toBeNull();
     expect(pick({ attempts, extra: 2 }).job).not.toBeNull();
     expect(pick({ extra: 2, now: new Date("2026-12-15T18:00:00Z") }).job).not.toBeNull();
+  });
+
+  it("Claude's week behind its pace: more applications today, never outside the hours", () => {
+    const attempts = Array.from({ length: LIMITS.sentPerDay }, (_, i) => attempt(`j${i}`, "submitted"));
+    expect(pick({ attempts, more: 3 }).job).not.toBeNull();
+    expect(pick({ more: 3, now: new Date("2026-12-15T18:00:00Z") }).job).toBeNull();
+    expect(moreToday({ go: true, weeklyTarget: 60 }, 40)).toBe(10);
+    expect(moreToday({ go: true, weeklyTarget: 90 }, 10)).toBe(LIMITS.sentPerDay);
+    expect(moreToday({ go: false, weeklyTarget: 60 }, 40)).toBe(0);
+    expect(moreToday(undefined, 40)).toBe(0);
   });
 
   it("only between 9:00 and 22:00 your time", () => {

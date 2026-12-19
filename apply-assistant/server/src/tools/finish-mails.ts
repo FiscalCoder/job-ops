@@ -91,8 +91,14 @@ export function finishProblems(rows: readonly MailRow[], done: ReadonlySet<strin
     .sort((a, b) => b.count - a.count);
 }
 
-/** After what stops applications from going out (failures), before what only slows them. */
+/**
+ * Among the failures by how many applications wait on it (a nearly finished one wins a tie), always before
+ * what only slows applications: placed after every failure, it never came up.
+ */
 export function withFinish(problems: readonly Problem[], finish: readonly Problem[]): Problem[] {
-  const at = problems.findIndex((p) => p.kind === "slow" || !p.fixable);
-  return at < 0 ? [...problems, ...finish] : [...problems.slice(0, at), ...finish, ...problems.slice(at)];
+  return finish.reduce<Problem[]>((placed, f) => {
+    const waiting = Math.max(f.count, f.jobs.length);
+    const at = placed.findIndex((p) => p.kind === "slow" || !p.fixable || (p.kind === "failure" && p.jobs.length <= waiting));
+    return at < 0 ? [...placed, f] : [...placed.slice(0, at), f, ...placed.slice(at)];
+  }, [...problems]);
 }

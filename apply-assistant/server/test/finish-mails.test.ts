@@ -57,11 +57,14 @@ describe("emails that ask to finish an application", () => {
     expect(found?.mails[0]?.subject).toBe("Complete your application to Acme, ⟪name⟫");
   });
 
-  it("comes after what stops applications, before what only slows them", () => {
-    const p = (key: string, kind: Problem["kind"], fixable = true): Problem => ({ key, kind, count: 1, systems: [], jobs: [], last: "", fixable });
+  it("among what stops applications by how many wait on it, before what only slows them", () => {
+    const p = (key: string, kind: Problem["kind"], fixable = true, jobs = 2): Problem => ({ key, kind, count: jobs, systems: [], jobs: Array.from({ length: jobs }, (_, i) => `${key}${i}`), last: "", fixable });
     const keys = (list: Problem[]) => list.map((x) => x.key);
-    expect(keys(withFinish([p("fail", "failure"), p("slow", "slow"), p("captcha", "failure", false)], [p("finish", "finish")]))).toEqual(["fail", "finish", "slow", "captcha"]);
-    expect(keys(withFinish([p("fail", "failure")], [p("finish", "finish")]))).toEqual(["fail", "finish"]);
+    expect(keys(withFinish([p("fail", "failure"), p("slow", "slow"), p("captcha", "failure", false)], [p("finish", "finish", true, 1)]))).toEqual(["fail", "finish", "slow", "captcha"]);
+    expect(keys(withFinish([p("fail", "failure")], [p("finish", "finish", true, 1)]))).toEqual(["fail", "finish"]);
+    // As many applications waiting as a failure costs, or more: before it; a nearly finished one wins the tie.
+    const failures = [p("six", "failure", true, 6), p("two", "failure", true, 2), p("one", "failure", true, 1)];
+    expect(keys(withFinish(failures, [p("join", "finish", true, 3), p("amex", "finish", true, 1)]))).toEqual(["six", "join", "two", "amex", "one"]);
     expect(siteOf("msg.JOIN.com")).toBe("join.com");
   });
 });

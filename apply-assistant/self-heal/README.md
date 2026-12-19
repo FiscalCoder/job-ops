@@ -1,12 +1,12 @@
 # Self-heal
 
-Every two hours, day and night, the server looks at how the last three days' applications went and,
+Every hour, day and night, the server looks at how the last three days' applications went and,
 when code can help, has Claude fix one problem.
 
 | | |
 |---|---|
 | Nothing is getting through (the last 3 failed, code at fault) | worked on at once |
-| Anything else | the one that cost the most applications first; at most 6 rounds in 24 hours |
+| Anything else | the one that cost the most applications first (a site's "finish your application" emails count the applications waiting on them); at most 6 rounds in 24 hours, up to 20 while Claude's week is behind its pace |
 | Claude | the first 3 rounds leave applying its part of the limit (window under 60%, week under 90%); the others need Claude to spare |
 | A fault the server's watch found in the code (`keeper/diagnose.py`) | before the others |
 | A field that's only slow | once 3 applications have it |

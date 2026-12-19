@@ -150,16 +150,16 @@ const NOW = new Date("2026-12-15T20:00:00Z");
 const ago = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000).toISOString();
 
 describe("which problem it works on", () => {
-  it("at most six rounds in 24 hours; past the third only with Claude to spare", () => {
+  it("past the third round in 24 hours only with Claude to spare; behind the week's pace, up to twenty", () => {
     const r = report([problem("a")]);
-    const after = (n: number) => ({ problems: {}, rounds: [ago(30), ...Array.from({ length: n }, (_, i) => ago(i + 1))] });
+    const after = (n: number) => ({ problems: {}, rounds: [ago(30), ...Array.from({ length: n }, (_, i) => ago((i + 1) / 2))] });
     const picked = (n: number, room: Partial<Room>) => pickProblem(r, after(n), { ...ROOM, ...room }, NOW).problem?.key ?? null;
     expect(picked(0, {})).toBe("a");
     expect(picked(2, { go: false })).toBe("a");
     expect(picked(3, { go: false })).toBeNull();
     expect(picked(0, { go: false, fair: false })).toBeNull();
-    expect(picked(5, {})).toBe("a");
-    expect(picked(6, {})).toBeNull();
+    expect(picked(19, {})).toBe("a");
+    expect(picked(20, {})).toBeNull();
   });
 
   it("when nothing gets through, at once, also after the day's rounds", () => {

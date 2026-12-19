@@ -1,8 +1,8 @@
 [Unit]
-Description=Self-heal: every two hours, day and night; at most six of them work on something (pick.ts)
+Description=Self-heal: every hour, day and night; six a day work on something, more while Claude's week is behind its pace (pick.ts)
 
 [Timer]
-OnCalendar=*-*-* 00/2:20:00
+OnCalendar=*-*-* *:20:00
 Persistent=true
 
 [Install]
