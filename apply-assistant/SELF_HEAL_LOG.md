@@ -68,3 +68,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: A required "Applicant Initial:" text box matched no planner rule, so it went to Claude, which never sees the candidate's name (identity answers are sent as "(saved, private)" and the prompt says to answer "unknown" for names). Claude declined both when planning and twice on the page, the field staye
 - Fix: Labels like "Applicant Initial:", "Applicant's Initials", "Your initials", "Initials *" or "Please type your initials" on a text field are now planned as a signature by initials, filled with the first letters of the saved first and last name (or of the saved legal name's words); with no saved name i
 - Files: `apply-assistant/server/src/plan/classify.ts`, `apply-assistant/server/src/plan/planner.ts`, `apply-assistant/server/test/plan-initials.test.ts`
+
+## 2026-12-19
+- Problem: held: <employer>.<employer>.com wants a sign-in and shows no way to make an account
+- Cause: The navigator holds when a sign-in shows no sign-up link the code recognises, but it saves no page, so it's still unknown whether these sites have such a link (worded differently, or inside another site's frame) or really have none. I reproduced the first case on my own page, but the recordings can'
+- Fix: When the navigator holds on a sign-in it couldn't pass, it now saves a snapshot named "sign-in held: <reason>" before letting go of the tab. The snapshot is the HTML of the frame with the password box (or of the page itself if no frame has one) plus a screenshot, with time limits so a frame that doe
+- Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-held-signin-page.test.ts`

@@ -11,7 +11,8 @@ import { answerDialogs } from "../unattended/dialogs";
 import { labelKey, recipeHost } from "../fill/site-help";
 import { endedOnHomePage, notOurs } from "../../../server/src/links";
 import type { ApplyClient } from "../lib/api";
-import { errorText, type TraceRecorder } from "../trace/recorder";
+import { captureDom, MAX_DOM_CHARS } from "../trace/dom";
+import { type Capture, errorText, type TraceRecorder } from "../trace/recorder";
 import { isWorkdayApply } from "../track/job-match";
 import type { WallResult } from "../unattended/wall";
 import { NEVER, type NavPage, readNavPage, SECURITY_CHECK } from "./nav-page";
@@ -54,6 +55,43 @@ const BROKEN_TITLE = /can'?t be reached|isn'?t working|took too long to respond|
 /** Errors on your side (offline, a proxy or tunnel down): never the posting's fault. */
 const OFFLINE =
   /ERR_(INTERNET_DISCONNECTED|NETWORK_CHANGED|PROXY_\w+|TUNNEL_\w+|SOCKS_\w+|ADDRESS_UNREACHABLE|NETWORK_ACCESS_DENIED)/;
+
+/** How long a frame or the tab's picture is waited for when keeping the page a sign-in held on. */
+const HELD_READ_MS = 5_000;
+const HELD_SNAPSHOT_MS = 20_000;
+
+/** Waits at most `ms`; null when it didn't answer or failed. */
+const atMost = <T>(work: Promise<T>, ms: number): Promise<T | null> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([work.catch(() => null), new Promise<null>((r) => (timer = setTimeout(() => r(null), ms)))]).finally(() =>
+    clearTimeout(timer),
+  );
+};
+
+/**
+ * The page a sign-in held on, for the trace (nothing else shows what it offered, such as a way to
+ * make an account): the frame with the password box, since a sign-in often sits in another site's
+ * frame, else the page itself; and the tab's picture.
+ */
+export function heldSignInCapture(page: Pick<Page, "mainFrame" | "url" | "screenshot">): () => Promise<Capture> {
+  return async () => {
+    const main = page.mainFrame();
+    let kept: { html: string; url: string } | null = null;
+    for (const frame of [main, ...main.childFrames()].slice(0, 6)) {
+      const dom = await atMost(frame.evaluate(captureDom, MAX_DOM_CHARS), HELD_READ_MS);
+      if (!dom?.html) continue;
+      const signIn = /<input[^>]*type="password"/i.test(dom.html);
+      if (!kept || signIn) kept = { html: dom.html, url: dom.url };
+      if (signIn) break;
+    }
+    const screenshot = await atMost(page.screenshot({ type: "jpeg", quality: SHOT_QUALITY, encoding: "base64" }), HELD_READ_MS);
+    return {
+      html: kept?.html ?? null,
+      url: kept?.url ?? page.url(),
+      screenshot: typeof screenshot === "string" ? screenshot : null,
+    };
+  };
+}
 
 interface Deps {
   readonly client: ApplyClient;
@@ -344,8 +382,11 @@ async function walk(
       const applyFirst =
         !info.login && info.apply.length > 0 && (nothingHappened || info.apply.some((a) => !triedTexts.has(a.text.toLowerCase())));
       const wall = applyFirst ? undefined : await deps.passWall?.(page, clickedAt);
-      if (wall?.kind === "held")
+      if (wall?.kind === "held") {
+        // Kept before the tab is let go: the only record of what the sign-in showed.
+        await atMost(deps.trace.snapshot(`sign-in held: ${wall.reason}`.slice(0, 200), heldSignInCapture(page)), HELD_SNAPSHOT_MS);
         return { kind: "login", tabId, url: info.url, reason: wall.reason };
+      }
       if (wall?.kind === "passed") {
         history.push("got past the site's sign-in");
         // It may put you back on the job's page: Apply again.
