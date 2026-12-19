@@ -56,24 +56,27 @@ export function jobTokenCap(
 export function dailyTokenCap(
   inner: MessagesApi,
   usedSince: (iso: string) => number,
-  limit: number,
+  /** A number, or read per call (see daily-limit.ts). */
+  limit: number | (() => Promise<number>),
   now: () => Date = () => new Date(),
   overflow: MessagesApi | null = null,
   usedByJobSince: (jobId: string, iso: string) => number = () => 0,
 ): MessagesApi {
-  if (limit <= 0) return inner;
+  if (typeof limit === "number" && limit <= 0) return inner;
   return {
     async create(params) {
+      const cap = typeof limit === "number" ? limit : await limit();
+      if (cap <= 0) return inner.create(params);
       const midnight = `${now().toISOString().slice(0, 10)}T00:00:00.000Z`;
-      if (usedSince(midnight) < limit) return inner.create(params);
+      if (usedSince(midnight) < cap) return inner.create(params);
       const { jobId } = currentAiContext();
       const lately = new Date(now().getTime() - RUNNING_MS).toISOString();
       if (jobId && usedByJobSince(jobId, lately) > 0) return inner.create(params);
-      if (!overflow) throw new ClaudeDailyLimitError(limit);
+      if (!overflow) throw new ClaudeDailyLimitError(cap);
       try {
         return await overflow.create(params);
       } catch (error) {
-        throw new ClaudeDailyLimitError(limit, error);
+        throw new ClaudeDailyLimitError(cap, error);
       }
     },
   };

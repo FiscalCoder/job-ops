@@ -68,3 +68,49 @@ describe("usage limit backoff", () => {
     expect(__usageBackoffSizeForTests()).toBe(1);
   });
 });
+
+describe("clearUsageExhausted", () => {
+  it("lifts one user's pauses, their extra accounts' too, and nobody else's", async () => {
+    const { clearUsageExhausted, getUsageExhaustedUntil, markUsageExhausted } =
+      await import("./usage-backoff");
+    const later = Date.now() + 3_600_000;
+    for (const key of [
+      "me:claude_cli",
+      "me.acc-aaaaaaaa:codex",
+      "meow:claude_cli",
+    ]) {
+      markUsageExhausted(key, later);
+    }
+    clearUsageExhausted("me");
+    expect(getUsageExhaustedUntil("me:claude_cli")).toBeNull();
+    expect(getUsageExhaustedUntil("me.acc-aaaaaaaa:codex")).toBeNull();
+    expect(getUsageExhaustedUntil("meow:claude_cli")).toBe(later);
+    clearUsageExhausted("meow");
+  });
+});
+
+describe("readClaudeUsage", () => {
+  it("shares one reading between callers that ask at once", async () => {
+    const { readClaudeUsage } = await import("./claude-usage");
+    const line = JSON.stringify({
+      type: "rate_limit_event",
+      rate_limit_info: {
+        unifiedWindows: {
+          five_hour: { utilization: 0.2, resetsAt: 2_000_000_000 },
+          seven_day: { utilization: 0.4, resetsAt: 2_000_000_000 },
+        },
+      },
+    });
+    const probe = vi.fn(async () => line);
+    const scope = { scopeKey: `shared-${Date.now()}` } as Parameters<
+      typeof readClaudeUsage
+    >[0];
+    const [a, b] = await Promise.all([
+      readClaudeUsage(scope, probe),
+      readClaudeUsage(scope, probe),
+    ]);
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(a).toEqual(b);
+    expect(a.weekly.usedPercent).toBe(40);
+  });
+});

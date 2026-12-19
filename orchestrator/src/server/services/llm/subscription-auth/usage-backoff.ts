@@ -71,6 +71,15 @@ export function markUsageExhausted(key: string, untilMs: number): void {
   exhaustedUntil.set(key, Math.max(existing, untilMs));
 }
 
+/** Lifts every pause of one user's accounts: their caps changed, so the next call decides afresh. */
+export function clearUsageExhausted(scopeKey: string): void {
+  for (const key of exhaustedUntil.keys()) {
+    if (key.startsWith(`${scopeKey}:`) || key.startsWith(`${scopeKey}.`)) {
+      exhaustedUntil.delete(key);
+    }
+  }
+}
+
 export function getUsageExhaustedUntil(
   key: string,
   now: number = Date.now(),

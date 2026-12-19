@@ -79,13 +79,18 @@ interface Status {
 /** Whether Claude is too full to apply now, and how many more applications today its week leaves room for. */
 async function claudeRoom(): Promise<{ full: string | null; more: number }> {
   try {
-    const { usage, pace } = await call<{ usage: Record<"fiveHour" | "weekly", { usedPercent: number }>; pace?: { go: boolean; weeklyTarget: number } }>(
+    const { usage, pace, behind, weight } = await call<{
+      usage: Record<"fiveHour" | "weekly", { usedPercent: number }>;
+      pace?: { go: boolean; weeklyTarget: number };
+      behind?: number;
+      weight?: number;
+    }>(
       JOB_OPS,
       "/api/llm-auth/claude/pace",
     );
     if (usage.weekly.usedPercent >= CLAUDE_FULL.weekly) return { full: `Claude's week is ${usage.weekly.usedPercent}% used`, more: 0 };
     if (usage.fiveHour.usedPercent >= CLAUDE_FULL.fiveHour) return { full: `Claude's 5-hour window is ${usage.fiveHour.usedPercent}% used`, more: 0 };
-    return { full: null, more: moreToday(pace, usage.weekly.usedPercent) };
+    return { full: null, more: moreToday(pace, usage.weekly.usedPercent, { behind, weight }) };
   } catch (error) {
     say(`Claude's usage can't be read: ${String(error).slice(0, 160)}`);
   }

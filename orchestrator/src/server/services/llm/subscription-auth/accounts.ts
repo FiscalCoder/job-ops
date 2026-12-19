@@ -3,7 +3,12 @@ import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { logger } from "@infra/logger";
 import { z } from "zod";
-import type { ClaudeUsage, UsageWindow } from "./claude-pace";
+import {
+  type ClaudePace,
+  type ClaudeUsage,
+  decideClaudePace,
+  type UsageWindow,
+} from "./claude-pace";
 import {
   type CliAuthScope,
   ensurePrivateDirs,
@@ -124,7 +129,8 @@ export async function writeAccounts(
   const valid = accountsSchema.parse(accounts);
   ensurePrivateDirs(base);
   const file = join(base.baseDir, FILE_NAME);
-  const temp = `${file}.${process.pid}.tmp`;
+  // Its own temp file: two saves at once must not write into the same one.
+  const temp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
   await writeFile(temp, JSON.stringify(valid, null, 2), { mode: 0o600 });
   await rename(temp, file);
   return valid;
@@ -175,39 +181,94 @@ export type PickedClaudeAccount = Readonly<{
   scope: CliAuthScope;
   /** Read against the account's caps (see usageWithinCaps). */
   usage: ClaudeUsage;
+  /** Its pace, except `go`: true while any signed-in Claude account is behind its pace. */
+  pace: ClaudePace;
+  /** Points of a week (one plan = 100) that all signed-in Claude accounts are behind their pace. */
+  behind: number;
+  /** Signed-in Claude accounts, each counted as the share of its week it may use (1 = a plan). */
+  weight: number;
 }>;
 
 export type PickClaudeDeps = {
   isConnected: (scope: CliAuthScope) => Promise<boolean>;
   readUsage: (scope: CliAuthScope) => Promise<ClaudeUsage>;
+  now?: () => number;
 };
 
+type Reading = Readonly<{
+  account: SubscriptionAccount;
+  scope: CliAuthScope;
+  usage: ClaudeUsage;
+  pace: ClaudePace;
+  full: boolean;
+}>;
+
+async function readClaudeAccounts(
+  base: CliAuthScope,
+  accounts: readonly SubscriptionAccount[],
+  deps: PickClaudeDeps,
+): Promise<Reading[]> {
+  const readings: Reading[] = [];
+  for (const account of accounts) {
+    if (account.provider !== "claude_cli") continue;
+    const scope = accountScope(base, account.id);
+    if (!(await deps.isConnected(scope))) continue;
+    try {
+      const raw = await deps.readUsage(scope);
+      const usage = usageWithinCaps(raw, account);
+      const pace = decideClaudePace(usage, deps.now?.());
+      readings.push({
+        account,
+        scope,
+        usage,
+        pace,
+        full: windowOverCap(raw, account) !== null,
+      });
+    } catch {
+      // Unreadable: left out, like a signed-out account.
+    }
+  }
+  return readings;
+}
+
 /**
- * For work that runs Claude itself (self-heal) or paces itself on Claude
- * (auto-apply): the first signed-in Claude account under its caps, else the
- * first signed-in one (which then reads as full). Null when none can be read.
+ * For work that runs Claude itself (self-heal, keeper) or paces itself on
+ * Claude (auto-apply). The account: the first behind its pace, so spare weeks
+ * get used; else the first under its caps; else the first (then full). The
+ * totals let work grow with every account's spare room. Null when none reads.
  */
 export async function pickClaudeAccount(
   base: CliAuthScope,
   accounts: readonly SubscriptionAccount[],
   deps: PickClaudeDeps,
 ): Promise<PickedClaudeAccount | null> {
-  let fullest: PickedClaudeAccount | null = null;
-  for (const account of accounts) {
-    if (account.provider !== "claude_cli") continue;
-    const scope = accountScope(base, account.id);
-    if (!(await deps.isConnected(scope))) continue;
-    let usage: ClaudeUsage;
-    try {
-      usage = await deps.readUsage(scope);
-    } catch {
-      continue;
-    }
-    const picked = { account, scope, usage: usageWithinCaps(usage, account) };
-    if (!windowOverCap(usage, account)) return picked;
-    fullest ??= picked;
-  }
-  return fullest;
+  const readings = await readClaudeAccounts(base, accounts, deps);
+  const chosen =
+    readings.find((r) => !r.full && r.pace.go) ??
+    readings.find((r) => !r.full) ??
+    readings[0];
+  if (!chosen) return null;
+  const open = readings.filter((r) => !r.full);
+  const behind = open.reduce(
+    (sum, r) =>
+      sum +
+      (Math.max(0, r.pace.weeklyTarget - r.usage.weekly.usedPercent) *
+        r.account.weeklyCap) /
+        100,
+    0,
+  );
+  const weight = readings.reduce(
+    (sum, r) => sum + r.account.weeklyCap / 100,
+    0,
+  );
+  return {
+    account: chosen.account,
+    scope: chosen.scope,
+    usage: chosen.usage,
+    pace: { ...chosen.pace, go: open.some((r) => r.pace.go) },
+    behind: Math.round(behind),
+    weight: Math.round(weight * 100) / 100,
+  };
 }
 
 /** Only the main Claude login, at full caps: what self-heal used before lists. */

@@ -49,6 +49,8 @@ const rateLimitEvent = z.object({
 });
 
 const cache = new Map<string, { at: number; usage: ClaudeUsage }>();
+/** One reading at a time per account: concurrent callers share it. */
+const reading = new Map<string, Promise<ClaudeUsage>>();
 
 export function parseClaudeUsage(stdout: string): ClaudeUsage | null {
   for (const line of stdout.split("\n")) {
@@ -88,12 +90,22 @@ export async function readClaudeUsage(
 ): Promise<ClaudeUsage> {
   const known = cache.get(scope.scopeKey);
   if (known && now() - known.at < CACHE_MS) return known.usage;
-  const usage = parseClaudeUsage(await probe(scope));
-  if (!usage) throw new Error("Claude didn't report its usage.");
-  cache.set(scope.scopeKey, { at: now(), usage });
-  logger.info("Claude plan usage", {
-    fiveHourPercent: usage.fiveHour.usedPercent,
-    weeklyPercent: usage.weekly.usedPercent,
-  });
-  return usage;
+  const inFlight = reading.get(scope.scopeKey);
+  if (inFlight) return await inFlight;
+  const fresh = (async () => {
+    const usage = parseClaudeUsage(await probe(scope));
+    if (!usage) throw new Error("Claude didn't report its usage.");
+    cache.set(scope.scopeKey, { at: now(), usage });
+    logger.info("Claude plan usage", {
+      fiveHourPercent: usage.fiveHour.usedPercent,
+      weeklyPercent: usage.weekly.usedPercent,
+    });
+    return usage;
+  })();
+  reading.set(scope.scopeKey, fresh);
+  try {
+    return await fresh;
+  } finally {
+    reading.delete(scope.scopeKey);
+  }
 }

@@ -2,7 +2,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type AccountChainDeps, callThroughAccounts } from "./account-chain";
+import {
+  type AccountChainDeps,
+  callThroughAccounts,
+  MAX_FAILED_CALLS,
+} from "./account-chain";
 import type { SubscriptionAccount } from "./subscription-auth/accounts";
 import type { ClaudeUsage } from "./subscription-auth/claude-pace";
 import {
@@ -55,6 +59,7 @@ describe("callThroughAccounts", () => {
       readClaudeUsage: async () => usage(10, 10),
       getExhaustedUntil: (key) => paused.get(key) ?? null,
       markExhausted: (key, until) => paused.set(key, until),
+      waitForBackoff: vi.fn(async () => undefined),
       now: () => NOW,
     };
   });
@@ -168,5 +173,88 @@ describe("callThroughAccounts", () => {
       return ok("codex");
     });
     expect(seen).toEqual([{ fiveHourCap: 40, weeklyCap: 70 }]);
+  });
+
+  it("leaves out accounts of a kind the call skips", async () => {
+    const call = vi.fn(async (a: SubscriptionAccount) => ok(a.id));
+    const result = await run(
+      [
+        account("claude", "claude_cli"),
+        account("acc-aaaaaaaa", "claude_cli"),
+        account("codex", "codex"),
+      ],
+      call,
+      { ...text, skipProviders: ["claude_cli"] },
+    );
+    expect(result).toEqual(ok("codex"));
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+
+  it("a limit with no reset: retried once after a short wait, then the account rests five hours", async () => {
+    const limited = {
+      success: false as const,
+      status: 429,
+      error: "rate limited",
+    };
+    const call = vi
+      .fn<(a: SubscriptionAccount) => Promise<LlmResponse<string>>>()
+      .mockResolvedValueOnce(limited)
+      .mockResolvedValueOnce(limited)
+      .mockResolvedValue(ok("codex"));
+    const result = await run(
+      [account("claude", "claude_cli"), account("codex", "codex")],
+      call,
+    );
+    expect(result).toEqual(ok("codex"));
+    expect(deps.waitForBackoff).toHaveBeenCalledTimes(1);
+    expect(paused.get(`${base.scopeKey}:claude_cli`)).toBe(NOW + 5 * HOUR);
+  });
+
+  it("with a person waiting, a limit with no reset moves on without waiting or resting", async () => {
+    const call = vi.fn(async (a: SubscriptionAccount) =>
+      a.id === "claude"
+        ? { success: false as const, status: 429, error: "rate limited" }
+        : ok("codex"),
+    );
+    const result = await run(
+      [account("claude", "claude_cli"), account("codex", "codex")],
+      call,
+      {
+        ...text,
+        interactive: true,
+      },
+    );
+    expect(result).toEqual(ok("codex"));
+    expect(deps.waitForBackoff).not.toHaveBeenCalled();
+    expect(paused.size).toBe(0);
+  });
+
+  it(`stops after ${MAX_FAILED_CALLS} failures that aren't limits, so a broken request doesn't use every account`, async () => {
+    const call = vi.fn(async () => ({
+      success: false as const,
+      error: "bad reply",
+    }));
+    const accounts = ["a", "b", "c", "d", "e"].map((c) =>
+      account(`acc-${c.repeat(8)}`, "claude_cli"),
+    );
+    await run(accounts, call);
+    expect(call).toHaveBeenCalledTimes(MAX_FAILED_CALLS);
+  });
+
+  it("says so when the call was cancelled", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const result = await run(
+      [account("claude", "claude_cli")],
+      async () => ok("x"),
+      {
+        ...text,
+        signal: controller.signal,
+      },
+    );
+    expect(result).toEqual({
+      success: false,
+      error: "The call was cancelled.",
+    });
   });
 });

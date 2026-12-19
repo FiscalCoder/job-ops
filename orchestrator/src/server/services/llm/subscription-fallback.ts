@@ -163,6 +163,7 @@ export async function callJsonWithSubscriptionRecovery<T>(
           (() => Promise.reject(new Error("no usage reader"))),
         getExhaustedUntil: deps.getExhaustedUntil,
         markExhausted: deps.markExhausted,
+        waitForBackoff: deps.waitForBackoff,
         now: deps.now,
       },
     });

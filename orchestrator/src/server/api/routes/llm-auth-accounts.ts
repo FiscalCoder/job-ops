@@ -27,6 +27,7 @@ import {
   readClaudeConnection,
   readCodexConnection,
 } from "@server/services/llm/subscription-auth/status";
+import { clearUsageExhausted } from "@server/services/llm/subscription-auth/usage-backoff";
 import { settingsRegistry } from "@shared/settings-registry";
 import type { NextFunction, Request, Response, Router } from "express";
 import { z } from "zod";
@@ -202,6 +203,7 @@ export function registerAccountRoutes(router: Router): void {
       try {
         const saved = await writeAccounts(base, body.data.accounts);
         await forgetDropped(base, before, saved);
+        clearUsageExhausted(base.scopeKey);
         ok(res, await accountsView(base));
       } catch (error) {
         logger.warn("Saving subscription accounts failed", {

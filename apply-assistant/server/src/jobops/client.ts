@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ClaudeRoom } from "../claude/daily-limit.js";
 
 /**
  * Thin client for the existing Job Ops HTTP API. apply-assistant never touches Job Ops'
@@ -97,6 +98,8 @@ export interface JobNote {
 
 /** The subset of Job Ops that apply-assistant depends on (also what tests fake). */
 export interface JobOpsApi {
+  /** Absent in tests: the daily Claude cap is then the setting alone. */
+  claudePace?(token: string): Promise<ClaudeRoom>;
   login(
     username: string,
     password: string,
@@ -191,6 +194,10 @@ export interface SubscriptionCallBody {
   readonly schema: Record<string, unknown>;
 }
 const count = z.number().int().nonnegative().nullish();
+const claudeRoom = z.object({
+  weight: z.number().nonnegative().optional(),
+  pace: z.object({ go: z.boolean().optional() }).passthrough().optional(),
+});
 const subscriptionReply = z.object({
   /** "fallback": Claude couldn't, so the user's ChatGPT login or API fallback answered. */
   provider: z.enum(["claude_cli", "fallback"]).optional(),
@@ -445,6 +452,11 @@ export class JobOpsClient implements JobOpsApi {
       token,
       body: ask,
     });
+  }
+
+  /** How much Claude the caller's accounts have room for now (see daily-limit.ts). */
+  async claudePace(token: string): Promise<ClaudeRoom> {
+    return this.request("/api/llm-auth/claude/pace", claudeRoom, { token });
   }
 
   /** One AI call through Job Ops: the caller's Claude login, then their other providers. */

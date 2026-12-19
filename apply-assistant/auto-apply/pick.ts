@@ -187,9 +187,17 @@ function trialJob(input: PickInput, open: readonly QueuedJob[]): QueuedJob | und
 }
 
 /** Claude's week behind its pace: what's left would go unused at the reset. Per 2 points behind, one more application today, up to twice the day's number. */
-export function moreToday(pace: { readonly go: boolean; readonly weeklyTarget: number } | null | undefined, weeklyUsed: number): number {
+export function moreToday(
+  pace: { readonly go: boolean; readonly weeklyTarget: number } | null | undefined,
+  weeklyUsed: number,
+  /** From Job Ops when the owner has several Claude accounts: how far all of them are behind
+   * their pace (points of one plan's week) and how many plans they add up to. */
+  across?: { readonly behind?: number; readonly weight?: number },
+): number {
   if (!pace?.go) return 0;
-  return Math.min(LIMITS.sentPerDay, Math.max(0, Math.floor((pace.weeklyTarget - weeklyUsed) / 2)));
+  const behind = across?.behind ?? pace.weeklyTarget - weeklyUsed;
+  const most = Math.round(LIMITS.sentPerDay * Math.max(1, across?.weight ?? 1));
+  return Math.min(most, Math.max(0, Math.floor(behind / 2)));
 }
 
 /** Ready ran out before the day's applications were sent: auto-apply asks Job Ops for more. */

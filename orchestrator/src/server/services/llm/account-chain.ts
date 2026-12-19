@@ -7,7 +7,10 @@ import {
 import type { ClaudeUsage } from "./subscription-auth/claude-pace";
 import { type CliAuthScope, runOnAccount } from "./subscription-auth/scope";
 import type { SubscriptionProvider } from "./subscription-auth/status";
-import { parseUsageResetAt } from "./subscription-auth/usage-backoff";
+import {
+  DEFAULT_USAGE_EXHAUSTED_MS,
+  parseUsageResetAt,
+} from "./subscription-auth/usage-backoff";
 import {
   hasImageInput,
   type LlmError,
@@ -28,12 +31,14 @@ export type AccountChainDeps = {
   readClaudeUsage: (scope: CliAuthScope) => Promise<ClaudeUsage>;
   getExhaustedUntil: (key: string) => number | null;
   markExhausted: (key: string, untilMs: number) => void;
+  /** The short wait before one more try, when a limit names no reset. */
+  waitForBackoff: (key: string) => Promise<void>;
   now: () => number;
 };
 
 const RATE_LIMIT_STATUS = 429;
-/** A limit that names no reset is often brief: look again soon, not in 5 hours. */
-const UNSTATED_RESET_MS = 15 * 60_000;
+/** Failures that aren't limits: a request that fails this often won't work on any account. */
+export const MAX_FAILED_CALLS = 3;
 
 export function accountUsageKey(
   scope: CliAuthScope,
@@ -72,41 +77,48 @@ function noRoom(untilMs: number): LlmError {
   };
 }
 
-export async function callThroughAccounts<T>(args: {
+type ChainArgs<T> = {
   base: CliAuthScope;
   accounts: readonly SubscriptionAccount[];
   options: LlmRequestOptions<T>;
   call: (account: SubscriptionAccount) => Promise<LlmResponse<T>>;
   deps: AccountChainDeps;
-}): Promise<LlmResponse<T>> {
-  const { base, accounts, options, call, deps } = args;
-  let latest: LlmError | null = null;
-  let soonest: number | null = null;
+};
 
-  for (const account of accounts) {
-    if (options.signal?.aborted) break;
-    // The ChatGPT client only sends text.
-    if (account.provider === "codex" && hasImageInput(options.messages)) {
-      continue;
-    }
-    const scope = accountScope(base, account.id);
-    const key = accountUsageKey(scope, account.provider);
-    const paused = deps.getExhaustedUntil(key);
-    if (paused !== null) {
-      soonest = earlier(soonest, paused);
-      continue;
-    }
-    if (!(await deps.isConnected(scope, account.provider))) continue;
-    if (account.provider === "claude_cli") {
-      const reset = await claudeCapReset(scope, account, deps);
-      if (reset !== null) {
-        deps.markExhausted(key, reset);
-        soonest = earlier(soonest, reset);
-        continue;
-      }
-    }
+/** Why an account can't take this call now: its pause end, "skip", or null when it can. */
+async function unavailable<T>(
+  account: SubscriptionAccount,
+  scope: CliAuthScope,
+  key: string,
+  { options, deps }: ChainArgs<T>,
+): Promise<number | "skip" | null> {
+  if (options.skipProviders?.includes(account.provider)) return "skip";
+  // The ChatGPT client only sends text.
+  if (account.provider === "codex" && hasImageInput(options.messages)) {
+    return "skip";
+  }
+  const paused = deps.getExhaustedUntil(key);
+  if (paused !== null) return paused;
+  if (!(await deps.isConnected(scope, account.provider))) return "skip";
+  if (account.provider !== "claude_cli") return null;
+  const reset = await claudeCapReset(scope, account, deps);
+  if (reset !== null) deps.markExhausted(key, reset);
+  return reset;
+}
 
-    const result = await runOnAccount(
+/**
+ * One account's answer. A limit that names no reset is retried once after a
+ * short wait when nobody is waiting (as before account lists); still limited,
+ * the account rests five hours. With a person waiting it's left for the next.
+ */
+async function callAccount<T>(
+  account: SubscriptionAccount,
+  scope: CliAuthScope,
+  key: string,
+  { base, options, call, deps }: ChainArgs<T>,
+): Promise<{ result: LlmResponse<T>; pausedUntil: number | null }> {
+  const run = () =>
+    runOnAccount(
       {
         scope: scope === base ? undefined : scope,
         caps: {
@@ -116,20 +128,64 @@ export async function callThroughAccounts<T>(args: {
       },
       () => call(account),
     );
+  let result = await run();
+  if (result.success || result.status !== RATE_LIMIT_STATUS) {
+    return { result, pausedUntil: null };
+  }
+  let reset = parseUsageResetAt(result.error, deps.now());
+  if (reset === null && options.interactive)
+    return { result, pausedUntil: null };
+  if (reset === null) {
+    await deps.waitForBackoff(key);
+    result = await run();
+    if (result.success || result.status !== RATE_LIMIT_STATUS) {
+      return { result, pausedUntil: null };
+    }
+    const now = deps.now();
+    reset =
+      parseUsageResetAt(result.error, now) ?? now + DEFAULT_USAGE_EXHAUSTED_MS;
+  }
+  deps.markExhausted(key, reset);
+  return { result, pausedUntil: reset };
+}
+
+export async function callThroughAccounts<T>(
+  args: ChainArgs<T>,
+): Promise<LlmResponse<T>> {
+  const { base, accounts, options } = args;
+  let latest: LlmError | null = null;
+  let soonest: number | null = null;
+  let failed = 0;
+
+  for (const account of accounts) {
+    if (options.signal?.aborted) {
+      return { success: false, error: "The call was cancelled." };
+    }
+    const scope = accountScope(base, account.id);
+    const key = accountUsageKey(scope, account.provider);
+    const blocked = await unavailable(account, scope, key, args);
+    if (blocked === "skip") continue;
+    if (blocked !== null) {
+      soonest = earlier(soonest, blocked);
+      continue;
+    }
+
+    const { result, pausedUntil } = await callAccount(
+      account,
+      scope,
+      key,
+      args,
+    );
     if (result.success) return result;
     latest = result;
-    if (result.status === RATE_LIMIT_STATUS) {
-      const now = deps.now();
-      const reset =
-        parseUsageResetAt(result.error, now) ?? now + UNSTATED_RESET_MS;
-      deps.markExhausted(key, reset);
-      soonest = earlier(soonest, reset);
-    }
+    if (pausedUntil !== null) soonest = earlier(soonest, pausedUntil);
     logger.warn("Subscription account failed — trying the next one", {
       jobId: options.jobId ?? "unknown",
       account: account.label,
       status: result.status ?? null,
     });
+    if (result.status !== RATE_LIMIT_STATUS && ++failed >= MAX_FAILED_CALLS)
+      break;
   }
 
   if (
@@ -142,7 +198,7 @@ export async function callThroughAccounts<T>(args: {
     latest ?? {
       success: false,
       error:
-        "No subscription account is signed in. Connect one in Settings → AI → Models.",
+        "No subscription account can take this call. Connect one in Settings → AI → Models.",
     }
   );
 }

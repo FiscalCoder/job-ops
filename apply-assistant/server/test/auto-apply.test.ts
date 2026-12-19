@@ -65,6 +65,13 @@ describe("which job the server applies to", () => {
     expect(moreToday(undefined, 40)).toBe(0);
   });
 
+  it("with several Claude accounts, more applications for all their spare weeks, up to a day's worth per plan", () => {
+    expect(moreToday({ go: true, weeklyTarget: 60 }, 58, { behind: 50, weight: 2 })).toBe(25);
+    expect(moreToday({ go: true, weeklyTarget: 60 }, 58, { behind: 200, weight: 2 })).toBe(LIMITS.sentPerDay * 2);
+    expect(moreToday({ go: true, weeklyTarget: 60 }, 58, { behind: 200, weight: 1.5 })).toBe(Math.round(LIMITS.sentPerDay * 1.5));
+    expect(moreToday({ go: false, weeklyTarget: 60 }, 40, { behind: 50, weight: 2 })).toBe(0);
+  });
+
   it("only between 9:00 and 22:00 your time", () => {
     const at = (iso: string) => pick({ now: new Date(iso) }).job;
     expect(at("2026-12-21T03:29:00Z")).toBeNull();

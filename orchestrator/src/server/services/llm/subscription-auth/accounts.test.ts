@@ -133,6 +133,66 @@ describe("subscription accounts", () => {
   });
 });
 
+describe("pickClaudeAccount across accounts", () => {
+  let dataDir: string;
+  let base: CliAuthScope;
+  const HOUR = 3_600_000;
+  const NOW = Date.UTC(2026, 11, 20, 12);
+  // Three days into the week: the pace is 3/7 of it, about 43%.
+  const at = (fiveHour: number, weekly: number): ClaudeUsage => ({
+    fiveHour: { usedPercent: fiveHour, resetsAt: NOW + HOUR },
+    weekly: { usedPercent: weekly, resetsAt: NOW + 96 * HOUR },
+  });
+
+  beforeEach(() => {
+    dataDir = mkdtempSync(join(tmpdir(), "llm-accounts-pace-"));
+    vi.stubEnv("DATA_DIR", dataDir);
+    base = resolveCliAuthScopePaths("tenant-a", "user-1");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  it("prefers an account behind its pace, and adds up every account's spare week", async () => {
+    const list = [
+      account("claude", "claude_cli"),
+      account("acc-aaaaaaaa", "claude_cli", 100, 50),
+    ];
+    const readings: Record<string, ClaudeUsage> = {
+      [base.scopeKey]: at(10, 60),
+      [`${base.scopeKey}.acc-aaaaaaaa`]: at(10, 5),
+    };
+    const picked = await pickClaudeAccount(base, list, {
+      isConnected: async () => true,
+      readUsage: async (scope) => readings[scope.scopeKey] ?? at(0, 0),
+      now: () => NOW,
+    });
+    expect(picked?.account.id).toBe("acc-aaaaaaaa");
+    expect(picked?.pace.go).toBe(true);
+    expect(picked?.weight).toBe(1.5);
+    // The backup reads 10% of its half week, target 43%: 33 points of half a plan, 16.5.
+    expect(picked?.behind).toBe(17);
+  });
+
+  it("when every account is on pace, takes the first under its caps and says nobody is behind", async () => {
+    const picked = await pickClaudeAccount(
+      base,
+      [account("claude", "claude_cli"), account("acc-aaaaaaaa", "claude_cli")],
+      {
+        isConnected: async () => true,
+        readUsage: async () => at(10, 60),
+        now: () => NOW,
+      },
+    );
+    expect(picked?.account.id).toBe("claude");
+    expect(picked?.pace.go).toBe(false);
+    expect(picked?.behind).toBe(0);
+    expect(picked?.weight).toBe(2);
+  });
+});
+
 describe("runOnAccount", () => {
   let dataDir: string;
 

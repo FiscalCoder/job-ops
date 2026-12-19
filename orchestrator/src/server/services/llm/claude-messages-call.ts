@@ -60,6 +60,7 @@ export async function callClaudeMessages(
   const result = await callJsonWithFallback<unknown>(claude, {
     ...options,
     interactive: true,
+    ...(skipClaude ? { skipProviders: ["claude_cli"] as const } : {}),
   });
   if (!result.success) {
     return { ...result, error: claudeError ?? result.error };

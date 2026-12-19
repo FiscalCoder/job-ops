@@ -29,7 +29,6 @@ import {
   startClaudeLogin,
   submitClaudeLoginCode,
 } from "@server/services/llm/subscription-auth/claude-login";
-import { decideClaudePace } from "@server/services/llm/subscription-auth/claude-pace";
 import { deleteClaudeToken } from "@server/services/llm/subscription-auth/claude-token-store";
 import { readClaudeUsage } from "@server/services/llm/subscription-auth/claude-usage";
 import { verifyClaudeToken } from "@server/services/llm/subscription-auth/claude-verify";
@@ -177,8 +176,8 @@ llmAuthRouter.get(
 
 /**
  * Live Claude plan usage and whether unattended work may spend more of it now:
- * of the first Claude account in the caller's list with room under its caps,
- * read as a share of those caps.
+ * of the Claude account unattended work should use (see pickClaudeAccount),
+ * read as a share of its caps, plus `behind` and `weight` across all of them.
  */
 llmAuthRouter.get(
   "/claude/pace",
@@ -195,8 +194,8 @@ llmAuthRouter.get(
         },
       );
       if (!picked) throw new Error("No Claude account's usage can be read.");
-      const { usage, account } = picked;
-      ok(res, { usage, pace: decideClaudePace(usage), account: account.label });
+      const { usage, pace, account, behind, weight } = picked;
+      ok(res, { usage, pace, account: account.label, behind, weight });
     } catch (error) {
       logRouteFailure("GET /api/llm-auth/claude/pace", error);
       fail(res, serviceUnavailable("Claude's usage can't be read right now."));

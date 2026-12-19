@@ -1,8 +1,9 @@
 export {};
 // Runs inside the Job Ops container (heal.sh pipes it in): whether the plan has room now, and
 // a Claude login for one self-heal run. The output is never logged.
-// The login is the first Claude account in the user's list (Settings → AI → Models) that is
-// under its caps; usage below is read as a share of those caps, so the limits here hold for it.
+// The login is a Claude account from the user's list (Settings → AI → Models): the first behind
+// its weekly pace, else the first under its caps. Usage is read as a share of its caps, so the
+// limits here hold for it; `go` is true while any Claude account in the list is behind its pace.
 const at = "/app/orchestrator/src/server/services/llm/subscription-auth";
 const { resolveCliAuthScopePaths } = await import(`${at}/scope.ts`);
 const { resolveClaudeCliRuntimeForScope } = await import(`${at}/claude-runtime.ts`);
@@ -15,19 +16,22 @@ const base = resolveCliAuthScopePaths(process.env.HEAL_TENANT ?? "", process.env
 async function pick() {
   // A Job Ops image from before accounts lists: the main login, as before.
   const accounts = await import(`${at}/accounts.ts`).catch(() => null);
-  if (!accounts) return { scope: base, usage: await readClaudeUsage(base), label: "Main Claude" };
+  if (!accounts) {
+    const usage = await readClaudeUsage(base);
+    return { scope: base, usage, pace: decideClaudePace(usage), label: "Main Claude" };
+  }
   const list = (await accounts.readAccounts(base)) ?? accounts.MAIN_CLAUDE_ONLY;
   const picked = await accounts.pickClaudeAccount(base, list, {
     isConnected: (scope: unknown) => isSubscriptionConnected(scope, "claude_cli"),
     readUsage: (scope: unknown) => readClaudeUsage(scope),
   });
   if (!picked) throw new Error("No Claude account in the list can be used.");
-  return { scope: picked.scope, usage: picked.usage, label: picked.account.label };
+  // An older image picks without a pace: work it out here.
+  return { scope: picked.scope, usage: picked.usage, pace: picked.pace ?? decideClaudePace(picked.usage), label: picked.account.label };
 }
 
-const { scope, usage, label } = await pick();
+const { scope, usage, pace, label } = await pick();
 const { env } = await resolveClaudeCliRuntimeForScope(scope);
-const pace = decideClaudePace(usage);
 process.stdout.write(
   `HEAL${JSON.stringify({
     token: env.CLAUDE_CODE_OAUTH_TOKEN,

@@ -35,6 +35,7 @@ import { createLearnedAnswersRepo } from "../store/learned-answers-repo.js";
 import { createClaudeAccess } from "../claude/access.js";
 import { aiJobContext } from "../claude/ai-context.js";
 import { dailyTokenCap, jobTokenCap } from "../claude/daily-cap.js";
+import { scaledDailyLimit } from "../claude/daily-limit.js";
 import { loggedMessages } from "../claude/logged-messages.js";
 import { subscriptionFirst, withoutClaude } from "../claude/subscription.js";
 import { type AiCallStore, createAiCallStore } from "../store/ai-call-store.js";
@@ -108,6 +109,16 @@ const loginBody = z.object({
   username: z.string().min(1),
   password: z.string().min(1),
 });
+/** The day's Claude cap: scaled with the user's Claude plans when calls go through Job Ops. */
+function dailyLimitOf(
+  base: number,
+  subscription: unknown,
+  jobOps: JobOpsApi,
+): number | (() => Promise<number>) {
+  const readRoom = jobOps.claudePace?.bind(jobOps);
+  return base > 0 && subscription && readRoom ? scaledDailyLimit(base, readRoom) : base;
+}
+
 export function createApp({
   jobOps,
   db,
@@ -210,7 +221,7 @@ export function createApp({
           dailyTokenCap(
             routed,
             aiCalls.tokensUsedSince,
-            claude?.dailyTokenLimit ?? 0,
+            dailyLimitOf(claude?.dailyTokenLimit ?? 0, claude?.subscription, jobOps),
             undefined,
             claude?.subscription ? withoutClaude(claude.subscription) : null,
             aiCalls.jobTokensUsedSince,

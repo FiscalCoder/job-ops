@@ -61,6 +61,8 @@ export interface LlmRequestOptions<_T> {
   signal?: AbortSignal;
   /** Fork: a person is waiting, so a usage limit goes straight to the fallbacks. */
   interactive?: boolean;
+  /** Fork: subscription accounts of these kinds sit this call out. */
+  skipProviders?: readonly ("claude_cli" | "codex")[];
 }
 
 export interface LlmResult<T> {
