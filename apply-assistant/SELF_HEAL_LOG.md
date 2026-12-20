@@ -80,3 +80,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: Uploading the résumé made the site fill the form from it and redraw the phone country box with a new id and random name, so the planned step pointed at nothing. Claude's takeover then had no field to work, read the focused Current company box instead, changed nothing, and the run was held.
 - Fix: When Claude's takeover fails and the field is no longer on the page, the failure says so, and the run re-reads and re-plans the page once, without Claude, as it already does when a normal fill finds its field gone.
 - Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/fill/operate.ts`, `apply-assistant/extension/test/operate-redrawn.test.ts`
+
+## 2026-12-20
+- Problem: held: "…" can't be clicked: the form isn't complete
+- Cause: When a field is redrawn with a new id, the page is re-planned from the plain reader only, which throws away the fields that only Claude's careful read had found. Here that was an unlabeled Yes/No text-message consent made of styled boxes, so it was never answered and the site kept Apply disabled. Th
+- Fix: When a page is re-planned without Claude on the same page, the fields Claude's read added that are still on the page are put back at the end of the plan. A trace event records each time this happens. Nothing changes when the page itself changes, when the field is gone, or when the plain plan already
+- Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/test/claude-found-kept.test.ts`

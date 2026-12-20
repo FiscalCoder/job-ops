@@ -216,6 +216,9 @@ export class RunController {
   private readonly rereadPlain = new Set<string>();
   /** Claude's read of a generic form's page, started with it: its plan, once it's back. */
   private early: { readonly step: string; readonly entries: PlanEntry[] } | null = null;
+  /** Fields Claude's read of this page found that the reader doesn't see (a group of styled
+   * radios with no label): kept when the page is planned again without Claude. */
+  private claudeFound: { readonly step: string; readonly entries: PlanEntry[] } | null = null;
   /** How often each step went to Claude by itself: at most MAX_CLAUDE_TRIES (no loops). */
   private readonly escalated = new Map<number, number>();
   /** Optional fields that couldn't be filled and show nothing (by step number). */
@@ -1611,6 +1614,7 @@ export class RunController {
     if (step !== this.pageStep) {
       this.leftAlone.clear();
       this.early = null;
+      this.claudeFound = null;
     }
     this.pageStep = step;
     this.reviewTraced = false;
@@ -1632,9 +1636,10 @@ export class RunController {
     });
     try {
       if (!preplanned) await sleep(PAGE_SETTLE_MS);
-      const planned =
+      const fresh =
         preplanned?.entries ??
         (await planPagedPage(this.client, this.job.jobId, wizard, closely, note));
+      const planned = preplanned || closely ? fresh : await this.keepClaudeFound(step, fresh);
       // Uploads you said are wrong stay out (until you leave this page).
       const kept = planned.filter((e) => !this.leftAlone.has(e.ref));
       const entries = choice ? chosen(kept, choice, true) : kept;
@@ -1754,6 +1759,7 @@ export class RunController {
     });
     const known = new Set(this.pageEntries.map((e) => e.ref));
     const added = todo.filter((e) => !known.has(e.ref)).length;
+    if (added) this.claudeFound = { step: early.step, entries: todo.filter((e) => !known.has(e.ref)) };
     // The plan in progress has every one of them, the same: carry on as it is.
     const inProgress = (e: PlanEntry) =>
       this.state.steps.some((s) => s.entry.ref === e.ref && s.state !== "done" && same(s.entry, e));
@@ -1769,6 +1775,46 @@ export class RunController {
     );
     await this.nextPage(early.step, undefined, false, undefined, { entries: todo, all });
     return true;
+  }
+
+  /**
+   * The page planned again without Claude (a field drawn again, Fill from): the fields Claude's
+   * read found that the reader doesn't see would be left out, and a form whose Apply waits for
+   * them is never complete. Those still on the page are planned again too, after the rest.
+   */
+  private async keepClaudeFound(step: string, planned: PlanEntry[]): Promise<PlanEntry[]> {
+    const found = this.claudeFound;
+    if (!found || found.step !== step || !(this.wizard instanceof GenericDriver)) return planned;
+    const have = new Set(planned.map((e) => e.ref));
+    const missing = found.entries.filter((e) => !have.has(e.ref));
+    if (!missing.length) return planned;
+    const there = new Set(
+      await this.wizard
+        .where()
+        .frame.evaluate(
+          (refs: string[]) =>
+            refs.filter((ref) => {
+              try {
+                return !!(
+                  document.querySelector(ref) ??
+                  (window as unknown as { __acDeep?: (s: string) => Element | null }).__acDeep?.(ref)
+                );
+              } catch {
+                return false;
+              }
+            }),
+          missing.map((e) => e.ref),
+        )
+        .catch(() => [] as string[]),
+    );
+    const kept = missing.filter((e) => there.has(e.ref));
+    if (!kept.length) return planned;
+    this.trace.event(
+      "decision",
+      `Planned again without Claude: ${kept.length} field(s) only Claude's read found are still on the page, kept in the plan (${kept.map((e) => `"${e.label}"`).join(", ").slice(0, 200)})`,
+      { data: { refs: kept.map((e) => e.ref) } },
+    );
+    return [...planned, ...kept];
   }
 
   /** A cookie banner over the form is closed before anything under it is clicked. */
