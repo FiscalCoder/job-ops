@@ -191,6 +191,8 @@ export function subscriptionFirst(deps: {
         return toMessage(params.model, await deps.call(token, call.body), call.reading);
       } catch (error) {
         const status = (error as { status?: unknown }).status;
+        // Every login is at the limit its owner set: the paid key would spend past it.
+        if (error instanceof JobOpsError && status === 429) throw unavailable(error, new ClaudeKeyMissingError());
         log(`[claude] subscription call failed (${String(status ?? "")} ${error instanceof Error ? error.message : String(error)}); using the API key`);
         try {
           return await deps.fallback.create(params);

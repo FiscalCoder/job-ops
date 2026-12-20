@@ -47,22 +47,24 @@ export function accountUsageKey(
   return `${scope.scopeKey}:${provider}`;
 }
 
+/** An account whose usage can't be read is asked again after this long. */
+export const UNREADABLE_USAGE_PAUSE_MS = 5 * 60_000;
+
 /** When this account's Claude is at a cap: its reset, else null. */
 async function claudeCapReset(
   scope: CliAuthScope,
   account: SubscriptionAccount,
   deps: AccountChainDeps,
-): Promise<number | null> {
+): Promise<{ reset: number | null; known: boolean }> {
   // At full caps the plan's own limit says when it's used up: no reading needed.
-  if (account.fiveHourCap >= 100 && account.weeklyCap >= 100) return null;
+  if (account.fiveHourCap >= 100 && account.weeklyCap >= 100)
+    return { reset: null, known: true };
   try {
-    return (
-      windowOverCap(await deps.readClaudeUsage(scope), account)?.resetsAt ??
-      null
-    );
+    const over = windowOverCap(await deps.readClaudeUsage(scope), account);
+    return { reset: over?.resetsAt ?? null, known: true };
   } catch {
-    // Unknown usage: try the call; the plan's own limit still applies.
-    return null;
+    // Unknown usage could already be past the cap the owner set: not spent past.
+    return { reset: deps.now() + UNREADABLE_USAGE_PAUSE_MS, known: false };
   }
 }
 
@@ -101,8 +103,9 @@ async function unavailable<T>(
   if (paused !== null) return paused;
   if (!(await deps.isConnected(scope, account.provider))) return "skip";
   if (account.provider !== "claude_cli") return null;
-  const reset = await claudeCapReset(scope, account, deps);
-  if (reset !== null) deps.markExhausted(key, reset);
+  const { reset, known } = await claudeCapReset(scope, account, deps);
+  // A failed reading isn't remembered as a pause: the next call reads again.
+  if (reset !== null && known) deps.markExhausted(key, reset);
   return reset;
 }
 

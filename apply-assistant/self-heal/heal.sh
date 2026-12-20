@@ -39,6 +39,27 @@ look() {
   LOOK_JOB="$job" LOOK_LINK="$link" timeout 50m "$AUTO/auto-apply.sh" 2>&1 | grep '^look: ' | while IFS= read -r l; do say "$l"; done || true
   unset link
   echo "$job" > "$2"
+  chown 1000:1000 "$2" # written as root after $io was handed to the agent's uid
+}
+
+# While Claude works, its account is read every 10 minutes (claude-login.ts, HEAL_WATCH): at the
+# limit set for it, or unreadable twice in a row, the round is stopped, so a round never spends past it.
+watch_room() {
+  local misses=0 seen
+  while sleep "${HEAL_WATCH_SECONDS:-600}"; do
+    seen=$(docker exec -i -e HEAL_USER="$HEAL_USER" -e HEAL_TENANT="$HEAL_TENANT" -e HEAL_WATCH="$1" -w /app/orchestrator job-ops \
+      sh -c 'f=$(mktemp -d)/login.mts; cat > "$f"; npx tsx "$f"; rm -rf "$(dirname "$f")"' \
+      < "$DIR/base/apply-assistant/self-heal/claude-login.ts" 2>/dev/null | sed -n 's/^HEAL//p') || seen=""
+    if [ -z "$seen" ]; then
+      misses=$((misses + 1)); [ "$misses" -lt 2 ] && continue
+      seen='{"go":false,"reason":"its usage could not be read"}'
+    fi
+    misses=0
+    grep -q '"go":true' <<<"$seen" && continue
+    say "stopping Claude: $(sed -E 's/.*"reason":"([^"]*)".*/\1/' <<<"$seen")"
+    docker stop -t 20 heal-agent >/dev/null 2>&1
+    return 0
+  done
 }
 
 # Held jobs go back to be applied to again; prints how many.
@@ -161,16 +182,20 @@ main() {
   trap 'docker rm -f heal-lab >/dev/null 2>&1; rm -rf "$DIR/io/evidence"' EXIT
   step -d --name heal-lab --init --network heal-sealed --shm-size 1g -v "$DIR/work:/work:ro" -v "$io/evidence:/evidence:ro" -v "$io/lab:/lab" -- lab >/dev/null
 
-  local ok=""
+  local ok="" watcher
+  docker rm -f heal-agent >/dev/null 2>&1 || true
+  watch_room "$(sed -nE 's/.*"account":"([^"]*)".*/\1/p' "$io/private/room.json" | grep . || echo "Main Claude")" & watcher=$!
+  trap 'kill "${watcher:-}" 2>/dev/null || true; docker rm -f heal-lab >/dev/null 2>&1; rm -rf "$DIR/io/evidence"' EXIT
   for round in 1 2; do
     # The only step with the login and the internet; what it runs goes to the lab.
-    CLAUDE_CODE_OAUTH_TOKEN="$token" step -e CLAUDE_CODE_OAUTH_TOKEN -e HOME=/tmp -v "$io/claude:/tmp/.claude" -v "$io/out:/io/out" -v "$DIR/work:/work" -v "$io/evidence:/evidence:ro" -v "$io/lab:/lab" -- agent \
-      || { say "Claude couldn't be reached; next round"; ended "Claude couldn't be reached; the issue stays open"; exit 0; }
+    CLAUDE_CODE_OAUTH_TOKEN="$token" step --name heal-agent -e CLAUDE_CODE_OAUTH_TOKEN -e HOME=/tmp -v "$io/claude:/tmp/.claude" -v "$io/out:/io/out" -v "$DIR/work:/work" -v "$io/evidence:/evidence:ro" -v "$io/lab:/lab" -- agent \
+      || { say "Claude stopped or couldn't be reached; next round"; ended "Claude stopped or couldn't be reached; the issue stays open"; exit 0; }
     step --network none -v "$io:/io" -v "$DIR/plain:/base:ro" -v "$DIR/work:/work:ro" -- guard || { grep -q '^Nothing was changed' "$io/out/failures.txt" && break; continue; }
     cp "$io/out/fix.patch" "$DIR/checked.patch"
     if check; then ok=1; break; fi
     cp "$DIR/tests/failures.txt" "$io/out/failures.txt" 2>/dev/null && chown 1000:1000 "$io/out/failures.txt" || true
   done
+  kill "$watcher" 2>/dev/null || true
   unset token
   docker rm -f heal-lab >/dev/null 2>&1 || true
 

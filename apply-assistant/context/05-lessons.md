@@ -51,6 +51,16 @@ Pitfalls already hit, so nobody hits them again. Newest topics are not first; se
 - A picker that already shows your answer in another wording ("09/01/2025" for "09/2025") is checked before asking Claude (`sameMonth`, `chooseFromList`).
 - A second Claude takeover of a field filled 4 of 26 times: it's kept for required fields only.
 
+## Staying within the limits set for each account (2026-12-20)
+
+- Every consumer checks the account's caps before spending: Job Ops' account chain before each call (Claude readings are cached 5 minutes; ChatGPT reads its own windows), auto-apply before each application, self-heal before a round **and every 10 minutes during it** (`watch_room` in heal.sh stops `heal-agent` at 90% of the 5-hour share or 98% of the week).
+- A capped account whose usage can't be read is not spent on (5-minute pause, not remembered); ChatGPT already failed closed.
+- After the subscriptions say "at the limit" (429), the apply server never falls back to the paid API key. Job Ops' own paid fallback (`llmFallbackEnabled`) is off.
+- Self-heal's "94% used" is a share of the account's cap (94% of a 50% cap = 47% of the plan), not the plan.
+- ChatGPT windows: up to 5 hours count against the 5-hour cap, longer ones (weekly, or Go's 30-day) against the weekly cap; a ChatGPT fallback sends no model name, so the plan's own default is used after an upgrade.
+- Code shared by the server and one-off scripts must not wait on an `unref()`'d timer: a script (retailor) exits mid-wait with code 13 ("unsettled top-level await").
+- heal.sh hands `$io` to uid 1000 before the look run; anything it writes there afterwards as root needs `chown 1000:1000`.
+
 ## Tools and environment
 
 - Python heredocs and Node template strings eat escapes (`\n`, `\b`, `\p`, `\s`): use the Edit tool for regexes, or check for `\x08` afterwards.

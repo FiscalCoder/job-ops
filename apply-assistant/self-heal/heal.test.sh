@@ -14,6 +14,8 @@ cat > "$t/bin/docker" <<'D'
 #!/usr/bin/env bash
 echo "docker $*" >> "$T/calls"
 case "$*" in
+  *HEAL_WATCH=*) echo 'HEAL{"go":false,"reason":"Claude 2: 5-hour window 91% and week 40% of the limits set for it"}' ;;
+  "stop -t 20 heal-agent") touch "$T/stopped" ;;
   *claude-login*|*login.mts*) echo 'HEAL{"token":"x","go":true,"urgentGo":true,"fair":true,"reason":"ok"}' ;;
   *release-holds*) echo 2 ;;
   *heal-report*) echo '{}' ;;
@@ -27,6 +29,7 @@ case "$*" in
   *"heal.ts follow") [ ! -e "$T/follows" ] || echo j1 ;;
   *"heal.ts retried") echo x >> "$T/retries"; [ "$(wc -l < "$T/retries")" != 1 ] || exit 20 ;;
   *"heal.ts days") echo 3 ;;
+  *"heal.ts agent") [ ! -e "$T/agent-waits" ] || { for _ in $(seq 100); do [ -e "$T/stopped" ] && exit 137; /usr/bin/sleep 0.1; done; } ;;
   *"heal.ts guard") cp "$T/fix.patch" "$HEAL_HOME/io/out/fix.patch" ;;
   *"heal.ts note") mkdir -p "$HEAL_HOME/io/out/note"; echo "a fix" > "$HEAL_HOME/io/out/note/subject.txt"; echo log > "$HEAL_HOME/io/out/note/log.md"; echo kept > "$HEAL_HOME/io/out/note/kept.md" ;;
   *"heal.ts check") echo x >> "$T/checks"; n=$(wc -l < "$T/checks"); if [ -x "$T/during-check-$n" ]; then "$T/during-check-$n" >/dev/null 2>&1; fi; [ ! -e "$T/check-fails-$n" ] ;;
@@ -43,7 +46,7 @@ chmod +x "$t/bin/"*
 publishes() { printf '#!/bin/sh\ncd "%s/other" && git pull -q && printf "%%b" "%s" > "%s" && git add -A && git commit -qm other && git push -q\n' "$t" "$3" "$2" > "$t/$1"; chmod +x "$t/$1"; }
 
 reset() {
-  rm -rf "$t/home" "$t/origin" "$t/other" "$t"/checks "$t"/during* "$t"/check-fails* "$t/calls" "$t/picked" "$t/follows" "$t/retries" "$t/auto"; mkdir -p "$t/home/self-heal" "$t/auto/state"; touch "$t/auto/state/log.jsonl"
+  rm -rf "$t/home" "$t/origin" "$t/other" "$t"/checks "$t"/during* "$t"/check-fails* "$t/calls" "$t/picked" "$t/follows" "$t/retries" "$t/auto" "$t/stopped" "$t/agent-waits"; mkdir -p "$t/home/self-heal" "$t/auto/state"; touch "$t/auto/state/log.jsonl"
   git init -q --bare "$t/origin"; git clone -q "$t/origin" "$t/other" 2>/dev/null
   ( cd "$t/other" && mkdir -p apply-assistant/self-heal && touch apply-assistant/self-heal/{claude-login.ts,finish-mails.ts,Dockerfile} apply-assistant/{SELF_HEAL_LOG,KEPT_FIXES}.md && printf 'one\n' > code.txt && git add -A && git commit -qm first && git push -q origin HEAD:main )
   ( cd "$t/other" && printf 'two\n' > code.txt && git diff --unified=0 > "$t/fix.patch"; git checkout -q code.txt )
@@ -68,6 +71,9 @@ is "it doesn't pass together with theirs: never published" '[ "$(live)" = one ] 
 
 reset; touch "$t/follows"; run
 is "after a live fix its job goes first and is tried now; held again: the next round starts at once" '[ "$(cat "$t/auto/state/first")" = j1 ] && grep -q "systemctl start --no-block auto-apply" "$t/calls" && [ "$(grep -c "heal.ts pick" "$t/calls")" = 2 ] && [ "$(wc -l < "$t/retries")" = 1 ]'
+
+reset; touch "$t/agent-waits"; run
+is "its account reaches the limit set for it mid-round: Claude is stopped, nothing published" '[ "$(live)" = one ] && [ -e "$t/stopped" ] && grep -q "stopping Claude: Claude 2" "$t/out" && [[ "$(ended)" == *"stopped"* ]]'
 
 [ $failed = 0 ] || { echo "--- last output"; cat "$t/out"; grep -oE "heal.ts [a-z]+.*|systemctl.*" "$t/calls"; cat "$t/auto/state/first"; cat "$t/retries"; }
 exit $failed

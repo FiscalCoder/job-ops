@@ -178,26 +178,27 @@ describe("subscriptionFirst", () => {
     expect(reply.model).toBe("subscription:fallback");
   });
 
-  it("asks Job Ops again after a limit: its other logins may answer the next call", async () => {
-    const call = vi.fn().mockRejectedValue(new JobOpsError(429, "TOO_MANY_REQUESTS", "limit"));
-    const sub = subscriptionFirst({ call, fallback: fallback() });
+  it("after a limit: never the paid API key, and Job Ops is asked again next call (its other logins may answer)", async () => {
+    const call = vi.fn().mockRejectedValue(
+      new JobOpsError(429, "TOO_MANY_REQUESTS", "Every subscription account is at its limit"),
+    );
+    const api = fallback();
+    const sub = subscriptionFirst({ call, fallback: api });
     const plain = { model: "m", max_tokens: 1, messages: [{ role: "user" as const, content: "hi" }] };
-    await asUser(() => sub.create(plain));
-    await asUser(() => sub.create(plain));
+    const error = await asUser(() => sub.create(plain)).catch((e) => e);
+    await asUser(() => sub.create(plain)).catch(() => undefined);
     expect(call).toHaveBeenCalledTimes(2);
+    expect(api.create).not.toHaveBeenCalled();
+    expect(claudeFailureMessage(error)).toBe("Every subscription account is at its limit");
   });
 
   it("says why the subscription failed when the API key fails too", async () => {
-    const call = vi.fn().mockRejectedValue(
-      new JobOpsError(429, "TOO_MANY_REQUESTS", "You've hit your 5-hour limit · resets 1:50pm (UTC)"),
-    );
+    const call = vi.fn().mockRejectedValue(new JobOpsError(503, "SERVICE_UNAVAILABLE", "Claude CLI exited"));
     const api = { create: vi.fn().mockRejectedValue(Object.assign(new Error("{json}"), { status: 401 })) };
     const plain = { model: "m", max_tokens: 1, messages: [{ role: "user" as const, content: "hi" }] };
     const error = await asUser(() => subscriptionFirst({ call, fallback: api }).create(plain)).catch((e) => e);
 
-    expect(claudeFailureMessage(error)).toBe(
-      "You've hit your 5-hour limit · resets 1:50pm (UTC); the Claude API key was rejected too",
-    );
+    expect(claudeFailureMessage(error)).toBe("Claude CLI exited; the Claude API key was rejected too");
     expect(claudeFailureMessage(Object.assign(new Error("x"), { status: 401 }))).toBe(
       "The Claude API key was rejected",
     );

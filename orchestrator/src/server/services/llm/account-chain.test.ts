@@ -108,6 +108,21 @@ describe("callThroughAccounts", () => {
     expect(readClaudeUsage).not.toHaveBeenCalled();
   });
 
+  it("doesn't spend on a capped Claude account whose usage can't be read", async () => {
+    deps.readClaudeUsage = async () => {
+      throw new Error("usage unreadable");
+    };
+    const call = vi.fn(async (a: SubscriptionAccount) => ok(a.id));
+    const capped = [account("claude", "claude_cli", 50, 60)];
+    expect(await run(capped, call)).toMatchObject({ success: false, status: 429 });
+    expect(call).not.toHaveBeenCalled();
+    expect(paused.size).toBe(0);
+    // The next account still takes it.
+    expect(await run([...capped, account("codex", "codex")], call)).toEqual(
+      ok("codex"),
+    );
+  });
+
   it("moves on after a usage limit and pauses that account until its stated reset", async () => {
     const result = await run(
       [account("claude", "claude_cli"), account("codex", "codex")],

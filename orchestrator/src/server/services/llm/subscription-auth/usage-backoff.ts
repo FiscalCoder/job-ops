@@ -22,10 +22,8 @@ export function getUsageBackoffMs(): number {
 }
 
 function defaultSleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    timer.unref?.();
-  });
+  // Not unref'd: a one-shot script (retailor) would exit mid-wait with code 13.
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function pruneExpired(current: number): void {

@@ -13,6 +13,29 @@ const { isSubscriptionConnected } = await import(`${at}/status.ts`);
 
 const base = resolveCliAuthScopePaths(process.env.HEAL_TENANT ?? "", process.env.HEAL_USER ?? "");
 
+// HEAL_WATCH=<account label>: during a round, whether that account still has room; heal.sh stops
+// the round when not. The same ceiling a round may start under (urgentGo below), as a share of caps.
+const watched = process.env.HEAL_WATCH;
+if (watched) {
+  const accounts = await import(`${at}/accounts.ts`);
+  const list = (await accounts.readAccounts(base)) ?? accounts.MAIN_CLAUDE_ONLY;
+  const account = list.find((a: { provider: string; label: string }) => a.provider === "claude_cli" && a.label === watched);
+  const share = account
+    ? accounts.usageWithinCaps(await readClaudeUsage(accounts.accountScope(base, account.id)), account)
+    : null;
+  process.stdout.write(
+    `HEAL${JSON.stringify(
+      share
+        ? {
+            go: share.fiveHour.usedPercent < 90 && share.weekly.usedPercent < 98,
+            reason: `${watched}: 5-hour window ${share.fiveHour.usedPercent}% and week ${share.weekly.usedPercent}% of the limits set for it`,
+          }
+        : { go: false, reason: `${watched} is no longer in the accounts list` },
+    )}\n`,
+  );
+  process.exit(0);
+}
+
 async function pick() {
   // A Job Ops image from before accounts lists: the main login, as before.
   const accounts = await import(`${at}/accounts.ts`).catch(() => null);
