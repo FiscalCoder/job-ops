@@ -1965,6 +1965,18 @@ export class RunController {
         again = this.fromStep(step);
         againCloselyBy = false;
       }
+      // Claude's takeover found the field gone (drawn again with new ids): the same plain
+      // re-read, once per page, rather than Claude working whatever field has the focus.
+      else if (
+        !skipped &&
+        !outcome.ok &&
+        step.operate &&
+        NOT_FOUND.test(outcome.reason) &&
+        this.rereadFrom(step)
+      ) {
+        again = this.fromStep(step);
+        againCloselyBy = false;
+      }
       // Not filled: once per page, Claude reads the whole page and it's planned again from here.
       else if (!skipped && !outcome.ok && !step.operate && this.readCloselyFrom(step))
         again = this.fromStep(step);

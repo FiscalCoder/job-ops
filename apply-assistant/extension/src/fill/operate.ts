@@ -385,6 +385,13 @@ export async function operateField(
     // Your answer, or (none fitted the field, or you had none) the choice Claude says it made.
     const yours = !!wanted && showsValue(shown, wanted);
     const chosen = !yours && !!turn.value && showsValue(shown, turn.value);
+    // Not set, and the field isn't there (the page drew it again with new ids, after an
+    // earlier field changed it): said, so the run reads the page again rather than retrying.
+    if (!yours && !chosen && (await outline()) === "")
+      return {
+        ok: false,
+        reason: `Claude couldn't set it${turn.why ? `: ${turn.why}` : ""}; Field not found on the page (it was drawn again)`,
+      };
     if (!yours && !chosen)
       return {
         ok: false,

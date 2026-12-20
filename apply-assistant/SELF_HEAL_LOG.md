@@ -74,3 +74,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The navigator holds when a sign-in shows no sign-up link the code recognises, but it saves no page, so it's still unknown whether these sites have such a link (worded differently, or inside another site's frame) or really have none. I reproduced the first case on my own page, but the recordings can'
 - Fix: When the navigator holds on a sign-in it couldn't pass, it now saves a snapshot named "sign-in held: <reason>" before letting go of the tab. The snapshot is the HTML of the frame with the password box (or of the page itself if no frame has one) plus a screenshot, with time limits so a frame that doe
 - Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-held-signin-page.test.ts`
+
+## 2026-12-20
+- Problem: held: "…" needs you: Claude couldn't set it: Current company already shows <history.employer_addresses>, the first saved employer. I left it unchanged.
+- Cause: Uploading the résumé made the site fill the form from it and redraw the phone country box with a new id and random name, so the planned step pointed at nothing. Claude's takeover then had no field to work, read the focused Current company box instead, changed nothing, and the run was held.
+- Fix: When Claude's takeover fails and the field is no longer on the page, the failure says so, and the run re-reads and re-plans the page once, without Claude, as it already does when a normal fill finds its field gone.
+- Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/fill/operate.ts`, `apply-assistant/extension/test/operate-redrawn.test.ts`
