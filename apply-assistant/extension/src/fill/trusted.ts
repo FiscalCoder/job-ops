@@ -431,8 +431,21 @@ export abstract class TrustedDriver implements FormDriver {
           /required|invalid|error|must|please|enter|select|missing|incorrect|failed|not valid|too (long|short)/i;
         const NOT_A_PROBLEM =
           /^[\w-]+(\.[\w-]+){2,}$|^(saved|loading\b.*|.*\bloaded|.*\bsuccessfully\b.*|you['’]?re all set\b.*|welcome\b.*|thank you\b.*)$/i;
+        // A router announcing the page it moved to (Next.js, Gatsby: a 1px alert region that
+        // holds the new page's title, else its heading, else its address) isn't the page refusing
+        // anything: it held a filled form at review as "The page says: Apply - <job>".
+        const squash = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
+        const pageNames = new Set(
+          [document.title, document.querySelector("h1")?.textContent, location.pathname, location.pathname + location.search]
+            .map(squash)
+            .filter(Boolean),
+        );
+        const announcesPage = (el: Element) =>
+          !!el.closest("#__next-route-announcer__, next-route-announcer, #gatsby-announcer") ||
+          pageNames.has(squash(el.textContent).replace(/^navigated to /i, ""));
         const errors = [...document.querySelectorAll(errorSelector)]
           .filter((el) => el.checkVisibility({ visibilityProperty: true }))
+          .filter((el) => !announcesPage(el))
           .map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim())
           .filter(
             (text) =>

@@ -86,3 +86,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: When a field is redrawn with a new id, the page is re-planned from the plain reader only, which throws away the fields that only Claude's careful read had found. Here that was an unlabeled Yes/No text-message consent made of styled boxes, so it was never answered and the site kept Apply disabled. Th
 - Fix: When a page is re-planned without Claude on the same page, the fields Claude's read added that are still on the page are put back at the end of the plan. A trace event records each time this happens. Nothing changes when the page itself changes, when the field is gone, or when the plain plan already
 - Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/test/claude-found-kept.test.ts`
+
+## 2026-12-21
+- Problem: held: The page says: Apply - Senior Software Engineer - Backend Leaning FullStack
+- Cause: The site's framework keeps a 1px hidden alert box that holds the new page's title (or its address) after it navigates, and `problems()` in `trusted.ts` counted any visible alert text as an error, so the filled form was held at review; three held jobs on two sites show exactly the title or the addres
+- Fix: Before alert texts are counted as problems, any that are a navigation announcement (inside the Next.js or Gatsby announcer element, or equal to the page title, its first heading or its address, also after "Navigated to") are skipped; nothing existing was changed or removed.
+- Files: `apply-assistant/extension/src/fill/trusted.ts`, `apply-assistant/extension/test/route-announcer-problems.test.ts`
