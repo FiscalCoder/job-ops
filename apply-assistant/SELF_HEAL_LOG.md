@@ -98,3 +98,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The planner wrote the saved "0 days" as "Immediate" because its "asks in days" check can't match a bracketed "(Days …)" label, and the site's digits-only box dropped "Immediate" to empty, so all three runs got stuck on that field. Still open: the "0" Claude typed in the end was shown but refused whe
 - Fix: Notice-period questions whose label has "(days" or "days)" now get the bare number of days ("0", "30") instead of "Immediate" or "30 days"; everything else is unchanged.
 - Files: `apply-assistant/server/src/plan/bank-format.ts`, `apply-assistant/server/test/plan-days-parenthesis.test.ts`
+
+## 2026-12-21
+- Problem: held: The page says: Required and still empty: Month
+- Cause: The server only plans Workday dates that are part of work history or education, so a required questionnaire date ("When are you available to start?", Month/Day/Year spin buttons) was hidden and never filled, and the page refused to continue. The driver also could only type month and year, so a full 
+- Fix: Required Workday dates outside history are now planned (start dates come from the saved earliest start date), and the driver types full dates into the Month, Day and Year spin buttons by name, falling back to month and year when there is no day box.
+- Files: `apply-assistant/extension/src/fill/workday-driver.ts`, `apply-assistant/extension/test/workday-full-date.test.ts`, `apply-assistant/server/src/plan/workday-schema.ts`, `apply-assistant/server/test/plan-workday.test.ts`

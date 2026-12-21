@@ -154,7 +154,9 @@ function historyNames(fields: readonly PageField[]): Map<string, string> {
 function typeOf(field: PageField, history: boolean): FieldType {
   if (REPEATED.test(field.ref)) return "hidden";
   // Dates are typed ("09/2025", "2019"), but only work history and education have answers.
-  if (field.kind === "date") return history ? "text" : "hidden";
+  // A required one elsewhere ("When are you available to start?") is planned too: left out,
+  // the page refuses it ("Required and still empty: Month / Day / Year").
+  if (field.kind === "date") return history || field.required ? "text" : "hidden";
   if (!history && LEFT_ALONE.test(field.key) && !CANONICAL[field.key])
     return "hidden";
   if (field.key === "skills") return "multiselect";

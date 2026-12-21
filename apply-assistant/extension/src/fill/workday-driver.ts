@@ -265,7 +265,7 @@ function shownValue(box: Element | null): string {
   // A date shows "09" / "2025" (or "MM" / "YYYY" while empty) in its spin buttons.
   const parts = [
     ...box.querySelectorAll(
-      "[data-automation-id='dateSectionMonth-display'], [data-automation-id='dateSectionYear-display']",
+      "[data-automation-id='dateSectionMonth-display'], [data-automation-id='dateSectionDay-display'], [data-automation-id='dateSectionYear-display']",
     ),
   ].map(text);
   if (parts.length)
@@ -1035,6 +1035,14 @@ export class WorkdayDriver extends TrustedDriver {
 
   /** Types a date into its spin buttons: "09/2025" (month and year) or "2019" (year only). */
   private async date(ref: string, wanted: string): Promise<FillOutcome> {
+    // A full date ("2027-03-15" from your answer bank, or "03/15/2027"): month, day and year.
+    const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(wanted.trim());
+    const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(wanted.trim());
+    const full = iso ? [iso[2], iso[3], iso[1]] : us ? [us[1], us[2], us[3]] : null;
+    if (full) {
+      const [m, d, y] = full.map((n = "") => n.padStart(2, "0"));
+      return this.fullDate(ref, m ?? "", d ?? "", y ?? "");
+    }
     const [month, year] = wanted.includes("/")
       ? wanted.split("/")
       : [null, wanted];
@@ -1066,6 +1074,65 @@ export class WorkdayDriver extends TrustedDriver {
     return same(shown) === same(wanted)
       ? { ok: true, result: `set to ${shown}` }
       : { ok: false, reason: `Date shows "${shown || "empty"}"` };
+  }
+
+  /**
+   * A full date into its Month / Day / Year spin buttons, each found by name (a tenant may show
+   * them as DD/MM/YYYY); a date without a day box gets month and year.
+   */
+  private async fullDate(
+    ref: string,
+    month: string,
+    day: string,
+    year: string,
+  ): Promise<FillOutcome> {
+    const box = `:is(${boxOf(ref)})`;
+    const parts: [string, string][] = [
+      ["dateSectionMonth", month],
+      ["dateSectionDay", day],
+      ["dateSectionYear", year],
+    ];
+    const typed: string[] = [];
+    const digitsTyped: string[] = [];
+    for (const [part, digits] of parts) {
+      const input = await this.frame.$(
+        `${box} [data-automation-id='${part}-input']`,
+      );
+      if (!input && part === "dateSectionDay") continue;
+      if (!input) return { ok: false, reason: "Date box not found" };
+      const display = await this.frame.$(
+        `${box} [data-automation-id='${part}-display']`,
+      );
+      await display?.click().catch(() => undefined);
+      await input.evaluate((el) => {
+        if (document.activeElement !== el) (el as HTMLElement).focus();
+      });
+      await this.page.keyboard.type(digits);
+      await sleep(150);
+      typed.push(part);
+      digitsTyped.push(digits);
+    }
+    await this.page.keyboard.press("Tab");
+    const shown: string[] = [];
+    for (const part of typed) {
+      const display = await this.frame.$(
+        `${box} [data-automation-id='${part}-display']`,
+      );
+      shown.push(
+        (await display
+          ?.evaluate((el) => (el.textContent ?? "").trim())
+          .catch(() => "")) ?? "",
+      );
+    }
+    const text = shown.join("/");
+    const same =
+      shown.length === typed.length &&
+      shown.every(
+        (s, i) => /^\d+$/.test(s) && Number(s) === Number(digitsTyped[i]),
+      );
+    return same
+      ? { ok: true, result: `set to ${text}` }
+      : { ok: false, reason: `Date shows "${text || "empty"}"` };
   }
 
   /** Clicks Add in each section until it has as many entries as asked for. */

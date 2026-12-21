@@ -654,3 +654,41 @@ describe("POST /plans/:jobId/choose", () => {
     });
   });
 });
+
+describe("Workday questionnaire dates", () => {
+  // A required "When are you available to start?" with Month / Day / Year spin buttons was left
+  // out of the plan (only work history and education dates were planned), so the page refused
+  // "Required and still empty: Month, Day, Year" and the application was held.
+  const withStart = new Map([...bank, ["work.earliest_start_date", "2099-03-15"]]);
+  const questions = (required: boolean): WorkdayPage => ({
+    step: "Application Questions",
+    fields: [
+      {
+        ref: "primaryQuestionnaire--q1",
+        key: "q1",
+        label: "When are you available to start?",
+        kind: "date",
+        required,
+        options: [],
+      },
+    ],
+  });
+  const planned = (page: WorkdayPage) =>
+    buildPlan({
+      schema: parseWorkdayPage(page, "Engineer"),
+      resume: resumeFacts(fakeDesignResume),
+      bank: withStart,
+    }).entries[0];
+
+  it("a required date question is planned from your answer bank, as a full date", () => {
+    expect(planned(questions(true))).toMatchObject({
+      status: "fill",
+      value: "2099-03-15",
+      source: "bank:work.earliest_start_date",
+    });
+  });
+
+  it("an optional date question is still left alone", () => {
+    expect(planned(questions(false))?.status).toBe("skip");
+  });
+});
