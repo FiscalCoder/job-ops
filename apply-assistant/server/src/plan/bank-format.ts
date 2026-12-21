@@ -39,6 +39,9 @@ function formatDays(stored: string, field: FormField): Formatted {
   }
   if (/\b(in days|days\)|\(days|no\.? of days|number of days)\b/.test(label))
     return plain(String(days));
+  // "Notice Period (Days required to Join)", "Notice period (days)": the \b above never holds
+  // beside a bracket, and the numbers-only box these come in dropped "Immediate" to "".
+  if (/\(\s*days\b|\bdays\s*\)/.test(label)) return plain(String(days));
   if (days === 0) return plain("Immediate");
   return plain(`${days} days`);
 }

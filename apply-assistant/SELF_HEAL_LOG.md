@@ -92,3 +92,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The site's framework keeps a 1px hidden alert box that holds the new page's title (or its address) after it navigates, and `problems()` in `trusted.ts` counted any visible alert text as an error, so the filled form was held at review; three held jobs on two sites show exactly the title or the addres
 - Fix: Before alert texts are counted as problems, any that are a navigation announcement (inside the Next.js or Gatsby announcer element, or equal to the page title, its first heading or its address, also after "Navigated to") are skipped; nothing existing was changed or removed.
 - Files: `apply-assistant/extension/src/fill/trusted.ts`, `apply-assistant/extension/test/route-announcer-problems.test.ts`
+
+## 2026-12-21
+- Problem: held: The page says: Error: The field Notice Period (Days required to <employer>) is required and must have a value.
+- Cause: The planner wrote the saved "0 days" as "Immediate" because its "asks in days" check can't match a bracketed "(Days …)" label, and the site's digits-only box dropped "Immediate" to empty, so all three runs got stuck on that field. Still open: the "0" Claude typed in the end was shown but refused whe
+- Fix: Notice-period questions whose label has "(days" or "days)" now get the bare number of days ("0", "30") instead of "Immediate" or "30 days"; everything else is unchanged.
+- Files: `apply-assistant/server/src/plan/bank-format.ts`, `apply-assistant/server/test/plan-days-parenthesis.test.ts`
