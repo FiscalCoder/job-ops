@@ -104,3 +104,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The server only plans Workday dates that are part of work history or education, so a required questionnaire date ("When are you available to start?", Month/Day/Year spin buttons) was hidden and never filled, and the page refused to continue. The driver also could only type month and year, so a full 
 - Fix: Required Workday dates outside history are now planned (start dates come from the saved earliest start date), and the driver types full dates into the Month, Day and Year spin buttons by name, falling back to month and year when there is no day box.
 - Files: `apply-assistant/extension/src/fill/workday-driver.ts`, `apply-assistant/extension/test/workday-full-date.test.ts`, `apply-assistant/server/src/plan/workday-schema.ts`, `apply-assistant/server/test/plan-workday.test.ts`
+
+## 2026-12-22
+- Problem: held: The page says: Profile successfully imported.The Country field is required. The Degree field is required. The Full Name field is required.
+- Cause: The portal writes what the resume import found into a screen-reader-only alert box (clipped to 1px, outside the form) and never clears it, and `problems()` counts any alert box that passes the browser's visibility check, which this one does. So the stale notice counted as the page refusing, either o
+- Fix: In `extension/src/fill/trusted.ts`, `problems()` now remembers, per page, the text of alert boxes that are clipped to 1px or less. When such a box still says exactly what it said at an earlier read, that text is skipped; a first reading, or anything new it says, still counts. The new test is `extens
+- Files: `apply-assistant/extension/src/fill/trusted.ts`, `apply-assistant/extension/test/hidden-announcement-problems.test.ts`

@@ -443,9 +443,37 @@ export abstract class TrustedDriver implements FormDriver {
         const announcesPage = (el: Element) =>
           !!el.closest("#__next-route-announcer__, next-route-announcer, #gatsby-announcer") ||
           pageNames.has(squash(el.textContent).replace(/^navigated to /i, ""));
+        // A screen-reader-only alert box (clipped to a pixel: no one sees it) that still says what
+        // it said at an earlier read is an old announcement the site never clears (a resume
+        // import's "X is required", kept on every later step of a one-page wizard), not the page
+        // refusing anything now. Its first reading counts as before, and so does anything new it says.
+        const onlyForScreenReaders = (el: Element) => {
+          for (let at: Element | null = el; at && at !== document.body; at = at.parentElement) {
+            const s = getComputedStyle(at);
+            if (s.position !== "absolute" && s.position !== "fixed") continue;
+            const clip = (s.clip ?? "").startsWith("rect") ? (s.clip.match(/-?[\d.]+/g) ?? []).map(Number) : [];
+            if (
+              (parseFloat(s.width) <= 1 && parseFloat(s.height) <= 1) ||
+              (clip.length === 4 && clip.every((n) => n <= 1)) ||
+              /^inset\(\s*50%/.test(s.clipPath ?? "")
+            )
+              return true;
+          }
+          return false;
+        };
+        const memory = window as unknown as { __acHeardAnnouncements?: string[] };
+        const heard = (memory.__acHeardAnnouncements ??= []);
+        const oldAnnouncement = (el: Element) => {
+          const text = squash(el.textContent);
+          if (!text || !onlyForScreenReaders(el)) return false;
+          if (heard.includes(text)) return true;
+          heard.push(text);
+          return false;
+        };
         const errors = [...document.querySelectorAll(errorSelector)]
           .filter((el) => el.checkVisibility({ visibilityProperty: true }))
           .filter((el) => !announcesPage(el))
+          .filter((el) => !oldAnnouncement(el))
           .map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim())
           .filter(
             (text) =>
