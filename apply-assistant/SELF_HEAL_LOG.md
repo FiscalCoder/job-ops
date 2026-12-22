@@ -164,3 +164,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: On a form embedded from another site, the emailed code was found and typed and its Submit clicked, but the page stayed exactly as it was, with no request and no message. It is still open whether the typing didn't land or the click was lost (for example under a banner on the company's page), because 
 - Fix: Just before a hold that comes after Submit, while a code page still shows, the controller writes a `code-page` trace event. It gives how many boxes are typed in out of the total, the button and whether it is greyed out, and what a click on it reaches inside the form and on the page around it, never 
 - Files: `apply-assistant/extension/src/fill/code-page.ts`, `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/test/code-page-trace.test.ts`
+
+## 2026-12-22
+- Problem: held: Claude: The only Apply now link already failed. It changed nothing and returned to this posting page. The only other link goes to the <employer> list.
+- Cause: The navigator remembers tried buttons by their words on every page. After the employer page's "Apply now" opened the posting page, the posting's own "Apply now" counted as tried, so Claude was asked and called it stuck because "Apply now" had already failed.
+- Fix: When Claude is stuck and the page has an Apply button whose words were only clicked on other pages, plain code clicks it once on this page; otherwise the job is held as before.
+- Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-same-words-new-page.test.ts`

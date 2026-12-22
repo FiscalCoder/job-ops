@@ -327,6 +327,8 @@ async function walk(
   let tabId = startTabId;
   const history: string[] = [];
   const triedTexts = new Set<string>();
+  /** Each text clicked, with the pages (pathOf) it was clicked on. */
+  const clickedOn = new Map<string, Set<string>>();
   /** The last click changed nothing. */
   let nothingHappened = false;
   let clickedAt = new Date();
@@ -441,10 +443,27 @@ async function walk(
         if (answer.action === "login" && !info.login && (await asksEmailOnly(page))) return { kind: "form", tabId, url: info.url };
         // Unattended: the sign-in it opens is got past like any other (passWall, next page).
         const toSignIn = answer.action === "login" && answer.ref !== "" && deps.passWall !== undefined;
-        if (answer.action !== "click" && !toSignIn)
+        // Claude is stuck, but this page's Apply was never clicked: only the same words, on another
+        // page (a careers list's "Apply now" opened this posting, which has its own). Clicked once here.
+        const here = pathOf(info.url);
+        const retry =
+          answer.action === "stuck"
+            ? info.apply.find((a) => {
+                const pages = clickedOn.get(a.text.toLowerCase());
+                return pages !== undefined && !pages.has(here);
+              })
+            : undefined;
+        // Once per page, even when it turns out it can't be clicked.
+        if (retry) clickedOn.get(retry.text.toLowerCase())?.add(here);
+        const again = retry?.ref ?? "";
+        if (answer.action !== "click" && !toSignIn && !again)
           return { kind: answer.action, tabId, url: info.url, reason: `Claude: ${answer.why}` };
-        ref = answer.ref;
-        by = toSignIn ? `Claude, to sign in (${answer.why})` : `Claude (${answer.why})`;
+        ref = again || answer.ref;
+        by = again
+          ? "plain code: its words were clicked on another page only"
+          : toSignIn
+            ? `Claude, to sign in (${answer.why})`
+            : `Claude (${answer.why})`;
       }
       const at = locate(frames, ref);
       const target = at ? await at.frame.evaluate(describe, at.mark).catch(() => null) : null;
@@ -453,6 +472,7 @@ async function walk(
         continue;
       }
       triedTexts.add(target.text.toLowerCase());
+      clickedOn.set(target.text.toLowerCase(), (clickedOn.get(target.text.toLowerCase()) ?? new Set<string>()).add(pathOf(info.url)));
       clicks.push({ host, text: target.text, saved: Boolean(known) && ref === known });
       const before = await allTabIds();
       clickedAt = new Date();
