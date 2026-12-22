@@ -458,7 +458,38 @@ export class WorkdayDriver extends TrustedDriver {
           .slice(0, MAX_OPTIONS),
       });
     }
+    await this.readEmptyAgain(fields);
     return { step: page.step, fields, sections: page.sections };
+  }
+
+  /**
+   * Dropdowns whose list showed nothing in time, read once more after the others, reopened as a
+   * fill does (scrolled into view, then from the keyboard). A questionnaire read right after it
+   * appeared gave no choices at all, so a background-check consent found no 'agree' choice and
+   * held the application; the same lists opened at the first click when filled.
+   */
+  private async readEmptyAgain(fields: WorkdayField[]): Promise<void> {
+    for (const [i, field] of fields.entries()) {
+      if (field.kind !== "dropdown" || field.options.length) continue;
+      const button = await this.frame.$(
+        `[data-fkit-id="${clean(field.ref)}"] button[aria-haspopup='listbox']`,
+      );
+      if (!button) continue;
+      this.own = boxOf(field.ref);
+      await this.closeLists();
+      await this.reopen(button);
+      const options = (await this.openChoices())?.labels ?? [];
+      await this.page.keyboard.press("Escape");
+      await sleep(POLL_MS);
+      await this.closeLists();
+      fields[i] = {
+        ...field,
+        options: options
+          .filter((o) => !PLACEHOLDER.test(o))
+          .map((o) => o.slice(0, 300))
+          .slice(0, MAX_OPTIONS),
+      };
+    }
   }
 
   /** The field being read or filled: another field's list is never taken for its own. */

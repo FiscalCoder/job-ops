@@ -152,3 +152,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The Workday planner always hides the Local Given/Family Name fields as optional extras, even when the site marks them required. So this required field got no answer, Claude's repair step couldn't see it, and the page refused it.
 - Fix: A required Local Given Name(s) or Local Family Name text field is now planned and filled from the person's own given or family name. Optional Local names, the middle name and the other extras are still left alone.
 - Files: `apply-assistant/server/src/plan/workday-schema.ts`, `apply-assistant/server/test/plan-workday.test.ts`
+
+## 2026-12-22
+- Problem: held: "…" needs you: No 'agree' choice found
+- Cause: The Workday reader opens each dropdown once to read its choices and gives up after 5 s, with no retry, unlike filling. On this questionnaire the lists didn't show in time, so the consent had no choice to agree with and the run was held. Why the lists didn't open at read time but did on the first cli
+- Fix: After the first pass, `readPage` reads each dropdown that came back empty once more, re-opening it as filling does, so the planner gets the real choices.
+- Files: `apply-assistant/extension/src/fill/workday-driver.ts`, `apply-assistant/extension/test/workday-read-empty-list.test.ts`
