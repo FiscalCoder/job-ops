@@ -134,3 +134,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The page reader planned the "Already registered?" sign-in form's Email box as an application field. Once filled, that form counted as part of the application, so the review held the job on its empty Password; on other hosts the same box wouldn't take a value and Claude gave up after several tries. T
 - Fix: In `readGenericPage`, a field inside a sign-in form that sits beside the application's own fields is no longer planned. The review's existing rule for untouched separate forms then leaves that form's Password alone, and the run goes on with the upload's Continue.
 - Files: `apply-assistant/extension/src/fill/generic-page.ts`, `apply-assistant/extension/test/signin-beside-application.test.ts`
+
+## 2026-12-22
+- Problem: held: The page says: Required and still empty: Given Name(s)
+- Cause: This site marks its name, address and phone boxes `one-time-code` only to block the browser's autofill. The page reader skips every box marked that way, so the required Given Name(s) and Family Name that appear after Country is picked were never read or filled, and the page refused to continue.
+- Fix: In `readGenericPage`, a `one-time-code` box whose label names a detail and has no code, passcode, PIN, OTP, token or verification words is read like any other field. Password boxes and one-character digit boxes are still skipped.
+- Files: `apply-assistant/extension/src/fill/generic-page.ts`, `apply-assistant/extension/test/autofill-off-code-boxes.test.ts`

@@ -419,6 +419,23 @@ export function readGenericPage(): GenericPage {
         (f.type === "file" || f.offsetParent !== null || f.getClientRects().length > 0),
     );
   };
+  // Some forms mark every box "one-time-code" only to keep the browser's autofill out: their
+  // Given Name(s), Family Name, address and phone shown once a country is picked were never read,
+  // stayed empty and held the application. Such a box is read when its label names an applicant's
+  // detail and nothing of a code; a real code box (code, passcode, PIN, OTP, one box per digit)
+  // is still skipped.
+  const DETAIL =
+    /\b(name|given|surname|address|street|city|town|state|province|county|region|postal|post ?code|zip|phone|mobile|telephone|extension|e-?mail)\b/i;
+  const CODE = /code|pass|\bpin\b|otp|token|verif|one.?time|digit/i;
+  const autofillOnly = (el: HTMLElement): boolean => {
+    if ((el as HTMLInputElement).type === "password" || (el as HTMLInputElement).maxLength === 1) return false;
+    const label = labelOf(el);
+    const said = `${label} ${el.getAttribute("name") ?? ""}`.replace(
+      /(post(al)?|zip|area|country|phone|dial(ling)?)[\s_-]?code/gi,
+      "",
+    );
+    return DETAIL.test(label) && !CODE.test(said);
+  };
   const consider = (el: HTMLElement, shadow: boolean): void => {
     const input = el as HTMLInputElement;
     const tag = el.tagName.toLowerCase();
@@ -427,7 +444,7 @@ export function readGenericPage(): GenericPage {
     if (signInBeside(el)) return;
     // A help chat's own inputs (Oracle's chatbot takes files): not the application.
     if (el.closest("[class*='chat' i], [id*='chat' i]")) return;
-    if (/one-time-code/i.test(el.getAttribute("autocomplete") ?? "")) return;
+    if (/one-time-code/i.test(el.getAttribute("autocomplete") ?? "") && !autofillOnly(el)) return;
     if (input.disabled) return;
     // Read-only, except a date picker's box (Keka's "Date of Joining"): set through its picker.
     const datePicker =
