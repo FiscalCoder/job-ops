@@ -387,11 +387,44 @@ export function readGenericPage(): GenericPage {
   const fields: GenericField[] = [];
   const seen = new Set<string>();
   const FIELD = "input, select, textarea, [role='combobox']:not(input)";
+  // A sign-in form beside the application's own fields ("Already registered?" with Email,
+  // Password and Log In next to "First time here?" and its upload): only for people with an
+  // account. Its email filled made the page ask for its password and held the application. A
+  // form with one (not new) password, one box to type in besides (a tick box like "Remember me"
+  // may be there too), words of signing in and no upload, while a field outside it isn't in the
+  // page's header, nav or footer; a page that is only a sign-in form is read as before.
+  const SIGN_IN_WORDS = /\b(log ?in|sign ?in|already registered|forgot (your )?password)\b/i;
+  const signInBeside = (el: HTMLElement): boolean => {
+    const form = (el as HTMLInputElement).form;
+    const passwords = form?.querySelectorAll("input[type='password']") ?? [];
+    if (!form || passwords.length !== 1 || /new-password/i.test(passwords[0]?.getAttribute("autocomplete") ?? ""))
+      return false;
+    // Its words one by one: a page written without spaces between tags reads "PasswordLog in".
+    const words: string[] = [];
+    const walk = document.createTreeWalker(form, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) words.push(walk.currentNode.textContent ?? "");
+    if (form.querySelector("input[type='file']") || !SIGN_IN_WORDS.test(words.join(" "))) return false;
+    const typed = [...form.elements].filter(
+      (f) =>
+        /^(input|select|textarea)$/i.test(f.tagName) &&
+        !SKIP.test((f as HTMLInputElement).type) &&
+        !/^(checkbox|radio)$/i.test((f as HTMLInputElement).type),
+    );
+    if (typed.length !== 1) return false;
+    return [...document.querySelectorAll<HTMLInputElement>("input, select, textarea")].some(
+      (f) =>
+        f.form !== form &&
+        !SKIP.test(f.type) &&
+        !f.closest("header, nav, footer, #ac-badge") &&
+        (f.type === "file" || f.offsetParent !== null || f.getClientRects().length > 0),
+    );
+  };
   const consider = (el: HTMLElement, shadow: boolean): void => {
     const input = el as HTMLInputElement;
     const tag = el.tagName.toLowerCase();
     if (tag === "input" && SKIP.test(input.type)) return;
     if (el.closest("header, nav, footer, #ac-badge")) return;
+    if (signInBeside(el)) return;
     // A help chat's own inputs (Oracle's chatbot takes files): not the application.
     if (el.closest("[class*='chat' i], [id*='chat' i]")) return;
     if (/one-time-code/i.test(el.getAttribute("autocomplete") ?? "")) return;

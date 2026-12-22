@@ -128,3 +128,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The site's cookie banner lay over Next, and its refuse button says "Opt Out", which the banner-closing code doesn't recognise, so the banner stayed up. Puppeteer's click goes to a point on the screen without checking what's there, so it landed on the banner and the page never moved.
 - Fix: When no Reject/Decline-style button is found, `refuseCookies()` now also clicks an "Opt out" button, or a button classed as the decline one, inside a fixed cookie banner, and never one worded like accepting.
 - Files: `apply-assistant/extension/src/fill/cookie-banner.ts`, `apply-assistant/extension/test/cookie-banner-opt-out.test.ts`
+
+## 2026-12-22
+- Problem: held: The page says: Required and still empty: Password
+- Cause: The page reader planned the "Already registered?" sign-in form's Email box as an application field. Once filled, that form counted as part of the application, so the review held the job on its empty Password; on other hosts the same box wouldn't take a value and Claude gave up after several tries. T
+- Fix: In `readGenericPage`, a field inside a sign-in form that sits beside the application's own fields is no longer planned. The review's existing rule for untouched separate forms then leaves that form's Password alone, and the run goes on with the upload's Continue.
+- Files: `apply-assistant/extension/src/fill/generic-page.ts`, `apply-assistant/extension/test/signin-beside-application.test.ts`
