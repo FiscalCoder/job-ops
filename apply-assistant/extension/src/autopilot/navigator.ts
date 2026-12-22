@@ -43,6 +43,12 @@ const CLICK_SETTLE_MS = 2_500;
 /** A page still drawing itself (Workday's) or checking your browser is read again this often. */
 const DRAW_TRIES = 8;
 const DRAW_WAIT_MS = 2_500;
+/**
+ * Claude stuck on a page with nothing to click yet (a single-page app's spinner, read moments
+ * after its route changed, which never sets the tab loading): watched this many times more, once per page.
+ */
+const LOADING_TRIES = 4;
+const LOADING_PAGES = 3;
 /** Where Workday sends you once the account is made, and from where back to the form. */
 const WORKDAY_LOGIN = /^https:\/\/[^/]+\.myworkday(jobs|site)\.com[^?#]*\/login\b/i;
 /** Below this, a screenshot is too small to read; above, it costs more than it tells. */
@@ -200,6 +206,16 @@ export async function readFrames(
   };
 }
 
+/** How long until the page read differently from `fingerprint` (ms); null when it didn't within LOADING_TRIES. */
+async function changedAfter(page: Pick<Page, "mainFrame">, fingerprint: string, stopped: () => boolean): Promise<number | null> {
+  for (let i = 1; i <= LOADING_TRIES && !stopped(); i++) {
+    await new Promise((r) => setTimeout(r, DRAW_WAIT_MS));
+    const now = await readFrames(page).catch(() => null);
+    if (now && now.info.fingerprint !== fingerprint) return i * DRAW_WAIT_MS;
+  }
+  return null;
+}
+
 /** "1:e4" → the frame and its mark; a bare "e4" is in the page itself. */
 function locate(frames: readonly Frame[], ref: string): { frame: Frame; mark: string } | null {
   const [index, mark] = ref.includes(":") ? ref.split(":") : ["0", ref];
@@ -333,6 +349,8 @@ async function walk(
   let nothingHappened = false;
   let clickedAt = new Date();
   let drawing = 0;
+  /** Pages (pathOf) watched for still drawing after Claude was stuck on them. */
+  const watched = new Set<string>();
   for (let hop = 0; hop <= MAX_HOPS; hop++) {
     if (deps.stopped()) return { kind: "stuck", tabId, url: "", reason: "You stopped it" };
     await waitForTabSettled(tabId);
@@ -456,8 +474,26 @@ async function walk(
         // Once per page, even when it turns out it can't be clicked.
         if (retry) clickedOn.get(retry.text.toLowerCase())?.add(here);
         const again = retry?.ref ?? "";
-        if (answer.action !== "click" && !toSignIn && !again)
+        if (answer.action !== "click" && !toSignIn && !again) {
+          // Nothing to click yet: the page may still be drawing. Read again once it changed.
+          if (answer.action === "stuck" && !info.apply.length && !watched.has(here) && watched.size < LOADING_PAGES) {
+            watched.add(here);
+            const waited = await changedAfter(page, info.fingerprint, deps.stopped);
+            deps.trace.event(
+              "navigate",
+              waited === null
+                ? `Claude was stuck on a page with nothing to click; it stayed the same for ${(LOADING_TRIES * DRAW_WAIT_MS) / 1000}s`
+                : `Claude was stuck on a page with nothing to click; it changed after ${waited / 1000}s, so it's read again`,
+              { data: { url: info.url, changedAfterMs: waited } },
+            );
+            if (waited !== null) {
+              history.push(`the page was still loading: it changed after ${waited / 1000}s`);
+              hop--;
+              continue;
+            }
+          }
           return { kind: answer.action, tabId, url: info.url, reason: `Claude: ${answer.why}` };
+        }
         ref = again || answer.ref;
         by = again
           ? "plain code: its words were clicked on another page only"

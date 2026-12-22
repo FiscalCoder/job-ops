@@ -176,3 +176,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The site keeps "This field is required" in a screen-reader-only alert box (class `screenReaderVisibility`) whenever the upload step is open, while the visible copy stays hidden, so the run counted words no person could see as an error and held before clicking Continue. The 22 December fix only spots
 - Fix: In `problems()`, an alert box that isn't clipped to one pixel but sits inside an element whose class names it as screen-reader text is now treated as screen-reader-only. Its first reading still counts, and only the same words read again are skipped.
 - Files: `apply-assistant/extension/src/fill/trusted.ts`, `apply-assistant/extension/test/screen-reader-class-problems.test.ts`
+
+## 2026-12-22
+- Problem: held: Claude: Apply page shows only a loading spinner; text is a generic open-application page, not this job's form. Wait and re-check.
+- Cause: The "Apply now" button changed the page's address by script, without a real page load, so the browser never reported the tab as loading. The autopilot read the new page after its fixed 1.5 s wait, while the site was still showing its loading spinner. Claude said "stuck… wait and re-check", and the c
+- Fix: When Claude is stuck and the page has no Apply button, the navigator reads the page again every 2.5 s, for up to 10 s, at most once per page and for at most 3 pages per job. If the page changed, it goes on from the new page without using up one of its clicks. If it didn't change, the job is held exa
+- Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-still-drawing.test.ts`
