@@ -8,15 +8,34 @@ export function refuseCookies(): boolean {
   const REFUSE =
     /^((reject|decline|refuse|deny)( all| optional| non-?essential)?( cookies)?|(use |accept |allow )?(only )?(strictly )?(necessary|essential)( cookies)?( only)?)$/i;
   const shows = (el: Element) => (el as HTMLElement).getClientRects().length > 0;
+  // Up through a web component's boundary too: an element at a shadow root's top, its host.
+  const up = (at: Element) => at.parentElement ?? ((at.getRootNode() as ShadowRoot).host ?? null);
   const inBanner = (el: Element) => {
-    for (let at: Element | null = el; at && at !== document.body; at = at.parentElement)
+    for (let at: Element | null = el; at && at !== document.body; at = up(at))
       if (/fixed|sticky/.test(getComputedStyle(at).position))
-        return /\bcookies?\b/i.test(at.textContent ?? "") && !at.querySelector("textarea, select, [type=email], [type=file]");
+        return /\bcookies?\b/i.test(`${at.textContent ?? ""} ${at.shadowRoot?.textContent ?? ""}`) && !at.querySelector("textarea, select, [type=email], [type=file]");
     return false;
   };
-  const button = [...document.querySelectorAll("button, [role='button'], a")].find(
-    (el) => REFUSE.test((el.textContent ?? "").replace(/\s+/g, " ").trim()) && shows(el) && inBanner(el),
-  );
+  const fits = (el: Element) =>
+    REFUSE.test((el.textContent ?? "").replace(/\s+/g, " ").trim()) && shows(el) && inBanner(el);
+  let button = [...document.querySelectorAll("button, [role='button'], a")].find(fits);
+  // Not on the page itself: a consent wall drawn inside a web component (an open shadow root,
+  // nested ones too), whose overlay takes every click and keystroke meant for the form.
+  if (!button) {
+    const roots: ShadowRoot[] = [];
+    const visit = (root: Document | ShadowRoot) => {
+      for (const el of root.querySelectorAll("*"))
+        if (el.shadowRoot) {
+          roots.push(el.shadowRoot);
+          visit(el.shadowRoot);
+        }
+    };
+    visit(document);
+    for (const root of roots) {
+      button = [...root.querySelectorAll("button, [role='button'], a")].find(fits);
+      if (button) break;
+    }
+  }
   (button as HTMLElement | undefined)?.click();
   return button !== undefined;
 }

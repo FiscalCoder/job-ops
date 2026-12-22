@@ -116,3 +116,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The run read the page's errors right after typing the e-signature name, before the site's delayed check removed its earlier "Full Name is required" message. That outdated message was kept through Claude's repair and became the reason to hold, though the page was already fine.
 - Fix: When the review read finds problems, the run waits 1 s, reads again, and keeps only those still shown. The second read still counts new screen-reader messages, and it keeps every problem if it can't read the page.
 - Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/fill/trusted.ts`, `apply-assistant/extension/test/late-check-problems.test.ts`
+
+## 2026-12-22
+- Problem: held: "…" needs you: Claude couldn't set it: Stopped after # turns
+- Cause: The site draws its cookie wall inside an open shadow root, and `refuseCookies()` only searched the page itself, so the wall stayed up and its overlay took every click and keystroke meant for the Email box. Claude's own click on "Reject Cookies" was then refused as a Submit button. The third job (Sal
+- Fix: When the plain search finds no refuse button, `refuseCookies()` also searches open shadow roots (nested too) and follows the button up through the component to check it is a fixed cookie banner; banners on the page itself are handled as before, and nothing is ever accepted.
+- Files: `apply-assistant/extension/src/fill/cookie-banner.ts`, `apply-assistant/extension/test/cookie-banner-shadow.test.ts`
