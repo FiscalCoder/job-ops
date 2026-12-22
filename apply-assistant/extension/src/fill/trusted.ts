@@ -43,7 +43,8 @@ export interface FormDriver {
   /** What the field shows now ("" when empty), to catch fields that were cleared again. */
   readBack(entry: PlanEntry): Promise<string>;
   /** Validation messages and visible CAPTCHAs: things a person has to look at. */
-  problems(): Promise<string[]>;
+  // `again`: a second look (see stillShown) that counts old screen-reader announcements as said and throws when it can't read.
+  problems(again?: boolean): Promise<string[]>;
   /** Why the page marks this field invalid (its own message), or null when it doesn't. */
   invalid?(ref: string): Promise<string | null>;
   /** True once the system shows its confirmation (you clicked Submit). */
@@ -99,6 +100,26 @@ export async function within<T>(read: () => Promise<T>, ms: number): Promise<T> 
     );
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/** How long a page gets to take back a message after its last field was typed. */
+export const SETTLE_MS = 1_000;
+
+/**
+ * Of the problems a page said at review, those it still says a moment later. Some forms check a
+ * field late (an e-signature's "Full Name is required", shown since it was empty, went ~0.1 s
+ * after the name was typed): read at once, it held a filled page. A message still there, a required
+ * field still empty, and anything when the second look fails all still count.
+ */
+export async function stillShown(
+  driver: Pick<FormDriver, "problems">,
+  said: readonly string[],
+  ms = SETTLE_MS,
+): Promise<string[]> {
+  if (!said.length) return [...said];
+  await sleep(ms);
+  const now = await driver.problems(true).catch(() => null);
+  return now ? said.filter((p) => now.includes(p)) : [...said];
 }
 
 const SUBMITTED_CHECK_MS = 3_000;
@@ -418,11 +439,11 @@ export abstract class TrustedDriver implements FormDriver {
     ).catch(() => false);
   }
 
-  async problems(): Promise<string[]> {
+  async problems(again = false): Promise<string[]> {
     // A frame that's gone (the page moved on) throws at once: none to report.
     return within(
       () =>
-        this.frame.evaluate((errorSelector) => {
+        this.frame.evaluate((errorSelector, again) => {
         // Hidden messages don't count (iCIMS always carries a hidden "Please Enable Cookies").
         // Status announcements in alert regions (Oracle: "You're all set, Bharghav!", "Saved",
         // "The form Address form loaded", "apply-flow.a11y.dependency-fields-loading") aren't
@@ -466,6 +487,7 @@ export abstract class TrustedDriver implements FormDriver {
         const oldAnnouncement = (el: Element) => {
           const text = squash(el.textContent);
           if (!text || !onlyForScreenReaders(el)) return false;
+          if (again) return false;
           if (heard.includes(text)) return true;
           heard.push(text);
           return false;
@@ -596,9 +618,12 @@ export abstract class TrustedDriver implements FormDriver {
         return challenge
           ? [...found, "CAPTCHA on the page: solve it there"]
           : found;
-      }, this.errorSelector),
+      }, this.errorSelector, again),
       READ_MS,
-    ).catch(() => []);
+    ).catch((error: unknown) => {
+      if (again) throw error;
+      return [];
+    });
   }
 
   dom(): Promise<DomCapture> {

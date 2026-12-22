@@ -65,6 +65,7 @@ import {
   type FormDriver,
   type ResumeFile,
   sleep,
+  stillShown,
   TrustedDriver,
 } from "./trusted";
 import { WorkdayDriver } from "./workday-driver";
@@ -748,7 +749,11 @@ export class RunController {
               : "Apply Copilot: review the form, then click Submit yourself",
         );
         this.problems = [
-          ...(await this.driver.problems()).filter((p) => !this.answeredProblems.includes(p)),
+          // Only what the page still says a moment later: a late check takes back its message.
+          ...(await stillShown(
+            this.driver,
+            (await this.driver.problems()).filter((p) => !this.answeredProblems.includes(p)),
+          )),
           ...(await this.emptiedFields()),
         ];
         if (!this.reviewTraced) {

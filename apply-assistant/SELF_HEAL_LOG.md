@@ -110,3 +110,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The portal writes what the resume import found into a screen-reader-only alert box (clipped to 1px, outside the form) and never clears it, and `problems()` counts any alert box that passes the browser's visibility check, which this one does. So the stale notice counted as the page refusing, either o
 - Fix: In `extension/src/fill/trusted.ts`, `problems()` now remembers, per page, the text of alert boxes that are clipped to 1px or less. When such a box still says exactly what it said at an earlier read, that text is skipped; a first reading, or anything new it says, still counts. The new test is `extens
 - Files: `apply-assistant/extension/src/fill/trusted.ts`, `apply-assistant/extension/test/hidden-announcement-problems.test.ts`
+
+## 2026-12-22
+- Problem: held: The page says: The Full Name field is required.
+- Cause: The run read the page's errors right after typing the e-signature name, before the site's delayed check removed its earlier "Full Name is required" message. That outdated message was kept through Claude's repair and became the reason to hold, though the page was already fine.
+- Fix: When the review read finds problems, the run waits 1 s, reads again, and keeps only those still shown. The second read still counts new screen-reader messages, and it keeps every problem if it can't read the page.
+- Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/fill/trusted.ts`, `apply-assistant/extension/test/late-check-problems.test.ts`
