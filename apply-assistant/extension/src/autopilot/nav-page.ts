@@ -43,6 +43,14 @@ export const CLOSED =
 export const MISSING =
   /\b(position|posting|opening|vacancy|requisition) (was )?(not|could ?n[o']?t be|can ?n[o']?t be) found/i;
 
+/**
+ * The same in the page's own language: a careers site opened in another locale (Workday's
+ * "/es/..." link) says its posting is gone in that language. Tried only when CLOSED and MISSING
+ * find nothing.
+ */
+export const CLOSED_ELSEWHERE =
+  /p[áa]gina[^.·!?]{0,40}?\b(no|não|non) (existe|esiste)|page[^.·!?]{0,40}?n['’]existe (pas|plus)|seite[^.·!?]{0,30}?existiert nicht|(oferta|vacante|puesto|empleo|vaga|offre|poste|stelle|stellenanzeige|posizione|annuncio)[^.·!?]{0,30}?(ya no est[áa]|não est[áa] mais|n['’]est plus|ist nicht mehr|non è più) (dispon|verf[üu]gbar)/i;
+
 /** Worded like Apply. */
 export const APPLY =
   /^(apply( now| today| here| online| manually| for (this|the) (job|position|role|opening))?|apply on (the )?(company|employer)('?s)? (site|website)|start (your |an )?application|i'?m interested|submit (your )?(cv|resume|interest))$/i;
@@ -60,6 +68,8 @@ export function readNavPage(): NavPage {
     /no longer (available|accepting|open|active|exists)|(job|position|posting|vacancy|role|requisition|opening) (has been|is|was) (closed|filled|removed|expired|deleted|unpublished)|(has|have) (expired|been filled)|not accepting (new )?applications|applications (are|have) closed|page (you are looking for )?(not found|doesn'?t exist|cannot be found)|job not found|(posting|job) (is )?(no longer|not) available|\b(404|410)\b.*(not found|gone)|this job is unavailable|(can'?t|cannot|unable to) view this (job|position|posting)|no (job |current )?(openings?|vacanc(y|ies)) found/i;
   const MISSING_IN =
     /\b(position|posting|opening|vacancy|requisition) (was )?(not|could ?n[o']?t be|can ?n[o']?t be) found/i;
+  const CLOSED_ELSEWHERE_IN =
+    /p[áa]gina[^.·!?]{0,40}?\b(no|não|non) (existe|esiste)|page[^.·!?]{0,40}?n['’]existe (pas|plus)|seite[^.·!?]{0,30}?existiert nicht|(oferta|vacante|puesto|empleo|vaga|offre|poste|stelle|stellenanzeige|posizione|annuncio)[^.·!?]{0,30}?(ya no est[áa]|não est[áa] mais|n['’]est plus|ist nicht mehr|non è più) (dispon|verf[üu]gbar)/i;
   const APPLY_IN =
     /^(apply( now| today| here| online| manually| for (this|the) (job|position|role|opening))?|apply on (the )?(company|employer)('?s)? (site|website)|start (your |an )?application|i'?m interested|submit (your )?(cv|resume|interest))$/i;
   const NEVER_IN =
@@ -85,7 +95,18 @@ export function readNavPage(): NavPage {
   const missingMatch = closedMatch
     ? null
     : `${document.title} · ${headings} · ${text.slice(0, 1_200)}`.match(MISSING_IN);
-  const closed = closedMatch ? closedMatch[0] : missingMatch ? missingMatch[0] : null;
+  // Neither: the same words in the page's own language (a careers site opened in another locale).
+  const elsewhereMatch =
+    closedMatch || missingMatch
+      ? null
+      : `${document.title} · ${headings} · ${text.slice(0, 1_200)}`.match(CLOSED_ELSEWHERE_IN);
+  const closed = closedMatch
+    ? closedMatch[0]
+    : missingMatch
+      ? missingMatch[0]
+      : elsewhereMatch
+        ? elsewhereMatch[0]
+        : null;
 
   const inputs = [
     ...document.querySelectorAll<HTMLInputElement>("input, select, textarea"),

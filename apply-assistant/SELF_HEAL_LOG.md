@@ -140,3 +140,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: This site marks its name, address and phone boxes `one-time-code` only to block the browser's autofill. The page reader skips every box marked that way, so the required Given Name(s) and Family Name that appear after Country is picked were never read or filled, and the page refused to continue.
 - Fix: In `readGenericPage`, a `one-time-code` box whose label names a detail and has no code, passcode, PIN, OTP, token or verification words is read like any other field. Password boxes and one-character digit boxes are still skipped.
 - Files: `apply-assistant/extension/src/fill/generic-page.ts`, `apply-assistant/extension/test/autofill-off-code-boxes.test.ts`
+
+## 2026-12-22
+- Problem: held: Claude: Page says "…" (the page you are looking for does not exist); the posting is not found.
+- Cause: The page-reading check (`extension/src/autopilot/nav-page.ts`) only knows … closed-posting wording, so a Workday site opened in Spanish that said its page doesn't exist went to Claude, whose "closed" verdict is held, not expired. One thing I can't check without internet is whether the posting was re
+- Fix: A new set of closed-posting phrases in other languages (`CLOSED_ELSEWHERE` in `nav-page.ts`) is tried only when the … wording and the "Position not found" fallback both find nothing, and only near the top of the page like the others; such a page now counts as the page's own words, so the job expires
+- Files: `apply-assistant/extension/src/autopilot/nav-page.ts`, `apply-assistant/extension/test/nav-closed-other-language.test.ts`
