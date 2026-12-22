@@ -170,3 +170,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The navigator remembers tried buttons by their words on every page. After the employer page's "Apply now" opened the posting page, the posting's own "Apply now" counted as tried, so Claude was asked and called it stuck because "Apply now" had already failed.
 - Fix: When Claude is stuck and the page has an Apply button whose words were only clicked on other pages, plain code clicks it once on this page; otherwise the job is held as before.
 - Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-same-words-new-page.test.ts`
+
+## 2026-12-22
+- Problem: held: The page says: This field is required
+- Cause: The site keeps "This field is required" in a screen-reader-only alert box (class `screenReaderVisibility`) whenever the upload step is open, while the visible copy stays hidden, so the run counted words no person could see as an error and held before clicking Continue. The 22 December fix only spots
+- Fix: In `problems()`, an alert box that isn't clipped to one pixel but sits inside an element whose class names it as screen-reader text is now treated as screen-reader-only. Its first reading still counts, and only the same words read again are skipped.
+- Files: `apply-assistant/extension/src/fill/trusted.ts`, `apply-assistant/extension/test/screen-reader-class-problems.test.ts`

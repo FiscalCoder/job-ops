@@ -480,6 +480,14 @@ export abstract class TrustedDriver implements FormDriver {
             )
               return true;
           }
+          // Hidden some other way (moved off the page): its class names it as screen-reader text
+          // ("screenReaderVisibility" beside the visible, hidden "(!) This field is required").
+          if (
+            el.closest(
+              "[class*='sr-only' i], [class*='screenreader' i], [class*='screen-reader' i], [class*='visually-hidden' i], [class*='visuallyhidden' i], [class*='hidden--visually' i]",
+            )
+          )
+            return true;
           return false;
         };
         const memory = window as unknown as { __acHeardAnnouncements?: string[] };
