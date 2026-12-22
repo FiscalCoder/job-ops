@@ -692,3 +692,37 @@ describe("Workday questionnaire dates", () => {
     expect(planned(questions(false))?.status).toBe("skip");
   });
 });
+
+describe("Workday local names", () => {
+  // A tenant marked "Local Given Name(s)" required; local names were always left out of the
+  // plan, so the page refused "Required and still empty: Local Given Name(s)" and it was held.
+  const names = (required: boolean): WorkdayPage => ({
+    step: "My Information",
+    fields: [
+      field("legalName--firstName", "Given Name(s)", "text", { required: true }),
+      field("legalName--lastName", "Family Name", "text", { required: true }),
+      field("legalName--firstNameLocal", "Local Given Name(s)", "text", { required }),
+      field("legalName--middleNameLocal", "Local Middle Name", "text"),
+      field("legalName--lastNameLocal", "Local Family Name", "text", { required }),
+    ],
+  });
+
+  it("a required local given and family name are filled with your name", () => {
+    const plan = planOf(names(true));
+    expect(entry(plan, "legalName--firstNameLocal")).toMatchObject({
+      status: "fill",
+      value: "Sam",
+    });
+    expect(entry(plan, "legalName--lastNameLocal")).toMatchObject({
+      status: "fill",
+      value: "T",
+    });
+    expect(entry(plan, "legalName--middleNameLocal")?.status).toBe("skip");
+  });
+
+  it("optional local names are still left alone", () => {
+    const plan = planOf(names(false));
+    for (const key of ["legalName--firstNameLocal", "legalName--lastNameLocal"])
+      expect(entry(plan, key)?.status).toBe("skip");
+  });
+});

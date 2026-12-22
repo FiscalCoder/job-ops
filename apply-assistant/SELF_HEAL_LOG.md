@@ -146,3 +146,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The page-reading check (`extension/src/autopilot/nav-page.ts`) only knows … closed-posting wording, so a Workday site opened in Spanish that said its page doesn't exist went to Claude, whose "closed" verdict is held, not expired. One thing I can't check without internet is whether the posting was re
 - Fix: A new set of closed-posting phrases in other languages (`CLOSED_ELSEWHERE` in `nav-page.ts`) is tried only when the … wording and the "Position not found" fallback both find nothing, and only near the top of the page like the others; such a page now counts as the page's own words, so the job expires
 - Files: `apply-assistant/extension/src/autopilot/nav-page.ts`, `apply-assistant/extension/test/nav-closed-other-language.test.ts`
+
+## 2026-12-22
+- Problem: held: The page says: Required and still empty: Local Given Name(s)
+- Cause: The Workday planner always hides the Local Given/Family Name fields as optional extras, even when the site marks them required. So this required field got no answer, Claude's repair step couldn't see it, and the page refused it.
+- Fix: A required Local Given Name(s) or Local Family Name text field is now planned and filled from the person's own given or family name. Optional Local names, the middle name and the other extras are still left alone.
+- Files: `apply-assistant/server/src/plan/workday-schema.ts`, `apply-assistant/server/test/plan-workday.test.ts`

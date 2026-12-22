@@ -120,6 +120,16 @@ const CANONICAL: Record<string, string> = {
 /** Optional extras, left to you. */
 const LEFT_ALONE =
   /^(legalName--\w+Local|legalName--middleName|preferredCheck|extension|websites?|url|certification\w*|language\w*)$/;
+/**
+ * Local-script names a tenant made required ("Local Given Name(s)"): your own name, as the
+ * page refuses them empty. Optional ones are still left alone.
+ */
+const REQUIRED_LOCAL_NAME: Record<string, string> = {
+  "legalName--firstNameLocal": "first_name",
+  "legalName--lastNameLocal": "last_name",
+};
+const requiredLocalName = (field: PageField): string | undefined =>
+  field.required ? REQUIRED_LOCAL_NAME[field.key] : undefined;
 
 /**
  * Work history and education entries ("workExperience-129--jobTitle"): the n-th entry on the
@@ -157,6 +167,7 @@ function typeOf(field: PageField, history: boolean): FieldType {
   // A required one elsewhere ("When are you available to start?") is planned too: left out,
   // the page refuses it ("Required and still empty: Month / Day / Year").
   if (field.kind === "date") return history || field.required ? "text" : "hidden";
+  if (!history && field.kind === "text" && requiredLocalName(field)) return "text";
   if (!history && LEFT_ALONE.test(field.key) && !CANONICAL[field.key])
     return "hidden";
   if (field.key === "skills") return "multiselect";
@@ -188,7 +199,10 @@ export function parseWorkdayPage(page: WorkdayPage, title: string): FormSchema {
       f.kind === "file"
         ? "resume"
         : // Claude's page map only where Workday's own keys say nothing.
-          (history.get(f.ref) ?? CANONICAL[f.key] ?? mappedMeaning(f));
+          (history.get(f.ref) ??
+          CANONICAL[f.key] ??
+          (f.kind === "text" ? requiredLocalName(f) : undefined) ??
+          mappedMeaning(f));
     return {
       ref: f.ref,
       ...(canonical ? { canonical } : {}),
