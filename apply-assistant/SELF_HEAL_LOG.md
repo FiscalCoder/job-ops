@@ -182,3 +182,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The "Apply now" button changed the page's address by script, without a real page load, so the browser never reported the tab as loading. The autopilot read the new page after its fixed 1.5 s wait, while the site was still showing its loading spinner. Claude said "stuck… wait and re-check", and the c
 - Fix: When Claude is stuck and the page has no Apply button, the navigator reads the page again every 2.5 s, for up to 10 s, at most once per page and for at most 3 pages per job. If the page changed, it goes on from the new page without using up one of its clicks. If it didn't change, the job is held exa
 - Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-still-drawing.test.ts`
+
+## 2026-12-22
+- Problem: held: "…" needs you: Claude couldn't set it: This is the login field for existing <employer>. The saved answers have no username or email, so I left it empty.
+- Cause: The run held because the page's login box for existing users was planned as an application field; the 12-22 reader fix (which this run predates) skips such a box when it sits in its own form, and does so on this platform's page. What stays open is why this page still reported the login box as requir
+- Fix: The run's trace now writes a `page-loaded` event ("Page loaded anew: <address without query>; what was typed or attached before is gone") whenever the page loads a new document, so a reload can be told apart from a history-only change; nothing about filling changes.
+- Files: `apply-assistant/extension/src/fill/run-trace.ts`, `apply-assistant/extension/test/run-trace-page-loaded.test.ts`

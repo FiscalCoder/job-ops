@@ -80,11 +80,22 @@ export function watchPage(page: Page, recorder: TraceRecorder): () => void {
       { status: response.status(), type: request.resourceType() },
     );
   };
+  // "Page is now" is also said for a change of the page's history alone (pushState): a new
+  // document (a reload, whose fields start again empty and lose an attached file) is said apart.
+  const onLoaded = () => {
+    recorder.event(
+      "page-loaded",
+      `Page loaded anew: ${plainUrl(page.url())} (a new document; what was typed or attached before is gone)`,
+      { source: "page" },
+    );
+  };
   page.on("framenavigated", onNavigated);
+  page.on("domcontentloaded", onLoaded);
   page.on("console", onConsole);
   page.on("requestfailed", onRequestFailed);
   page.on("response", onResponse);
   return () => {
+    page.off("domcontentloaded", onLoaded);
     page.off("framenavigated", onNavigated);
     page.off("console", onConsole);
     page.off("requestfailed", onRequestFailed);
