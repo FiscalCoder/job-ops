@@ -122,3 +122,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The site draws its cookie wall inside an open shadow root, and `refuseCookies()` only searched the page itself, so the wall stayed up and its overlay took every click and keystroke meant for the Email box. Claude's own click on "Reject Cookies" was then refused as a Submit button. The third job (Sal
 - Fix: When the plain search finds no refuse button, `refuseCookies()` also searches open shadow roots (nested too) and follows the button up through the component to check it is a fixed cookie banner; banners on the page itself are handled as before, and nothing is ever accepted.
 - Files: `apply-assistant/extension/src/fill/cookie-banner.ts`, `apply-assistant/extension/test/cookie-banner-shadow.test.ts`
+
+## 2026-12-22
+- Problem: held: Next didn't move the page on
+- Cause: The site's cookie banner lay over Next, and its refuse button says "Opt Out", which the banner-closing code doesn't recognise, so the banner stayed up. Puppeteer's click goes to a point on the screen without checking what's there, so it landed on the banner and the page never moved.
+- Fix: When no Reject/Decline-style button is found, `refuseCookies()` now also clicks an "Opt out" button, or a button classed as the decline one, inside a fixed cookie banner, and never one worded like accepting.
+- Files: `apply-assistant/extension/src/fill/cookie-banner.ts`, `apply-assistant/extension/test/cookie-banner-opt-out.test.ts`

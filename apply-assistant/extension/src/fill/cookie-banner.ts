@@ -36,6 +36,20 @@ export function refuseCookies(): boolean {
       if (button) break;
     }
   }
+  // Still none: a banner that words its refuse button "Opt Out", or the site's own words on a
+  // button the consent widget marks as its decline one by class (left up, it lay over Next and
+  // took its click, 2026-12-22). A button that says it accepts is never clicked.
+  if (!button) {
+    const OPT_OUT = /^opt[- ]?out( of)?( all| optional| non-?essential)?( cookies)?$/i;
+    const MARKED = /(^|[\s_-])(decline|reject|refuse|deny)([\s_-]|$)/i;
+    const ACCEPTS = /accept|allow|agree|got it|okay|^ok\b|consent|continue/i;
+    const optsOut = (el: Element) => {
+      const text = (el.textContent ?? "").replace(/\s+/g, " ").trim();
+      const marked = MARKED.test(el.getAttribute("class") ?? "") && text !== "" && !ACCEPTS.test(text);
+      return (OPT_OUT.test(text) || marked) && shows(el) && inBanner(el);
+    };
+    button = [...document.querySelectorAll("button, [role='button'], a")].find(optsOut);
+  }
   (button as HTMLElement | undefined)?.click();
   return button !== undefined;
 }
