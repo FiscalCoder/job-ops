@@ -158,3 +158,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The Workday reader opens each dropdown once to read its choices and gives up after 5 s, with no retry, unlike filling. On this questionnaire the lists didn't show in time, so the consent had no choice to agree with and the run was held. Why the lists didn't open at read time but did on the first cli
 - Fix: After the first pass, `readPage` reads each dropdown that came back empty once more, re-opening it as filling does, so the planner gets the real choices.
 - Files: `apply-assistant/extension/src/fill/workday-driver.ts`, `apply-assistant/extension/test/workday-read-empty-list.test.ts`
+
+## 2026-12-22
+- Problem: unconfirmed: The code the site emailed didn't arrive
+- Cause: On a form embedded from another site, the emailed code was found and typed and its Submit clicked, but the page stayed exactly as it was, with no request and no message. It is still open whether the typing didn't land or the click was lost (for example under a banner on the company's page), because 
+- Fix: Just before a hold that comes after Submit, while a code page still shows, the controller writes a `code-page` trace event. It gives how many boxes are typed in out of the total, the button and whether it is greyed out, and what a click on it reaches inside the form and on the page around it, never 
+- Files: `apply-assistant/extension/src/fill/code-page.ts`, `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/test/code-page-trace.test.ts`

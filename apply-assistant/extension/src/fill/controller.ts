@@ -43,6 +43,7 @@ import type { UnattendedHelp } from "../unattended/helper";
 import { type Onward, readOnward } from "../unattended/page-parts";
 import { captchaShowing, unsolvedCaptcha } from "../unattended/wall";
 import { challengeAfterSubmit, imageCaptchaShowing } from "./challenge";
+import { describeCodePage, readCodePage } from "./code-page";
 import { recipeHost, unlearn } from "./site-help";
 import { refuseCookies } from "./cookie-banner";
 import { takeoverSkipped } from "./takeover-policy";
@@ -993,6 +994,15 @@ export class RunController {
     }
   }
 
+  /**
+   * Before a hold on what came after the click (a sign-in, a code): an emailed code's page still
+   * showing is told first, its boxes, its button and what a click on it reaches (never the code).
+   */
+  private async traceCodePage(): Promise<void> {
+    const code = await readCodePage(this.page).catch(() => null);
+    if (code) this.trace.event("code-page", describeCodePage(code), { data: code });
+  }
+
   /** What the click led to: the confirmation, a code to enter, the next page, or a refusal. */
   private async afterOnward(
     help: UnattendedHelp,
@@ -1021,6 +1031,7 @@ export class RunController {
         codeOnly: kind === "submit",
       });
       if (stopped()) return;
+      if (wall.kind === "held") await this.traceCodePage();
       if (wall.kind === "held") return this.hold(wall.reason);
       if (wall.kind === "passed") {
         clicked = Date.now();
@@ -1036,6 +1047,7 @@ export class RunController {
         if (stopped()) return;
         const late = await help.pass(this.page, this.trace, { since, stopped, codeOnly: kind === "submit" });
         if (stopped()) return;
+        if (late.kind === "held") await this.traceCodePage();
         if (late.kind === "held") return this.hold(late.reason);
         if (late.kind === "passed") {
           clicked = Date.now();
