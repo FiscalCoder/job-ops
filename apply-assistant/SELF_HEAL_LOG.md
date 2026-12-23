@@ -218,3 +218,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The job was held because the tab's title read "404 Page not found" 1.5 s after loading. That check runs before the page is read and saves nothing, so whether the posting was removed, the page was still drawing, or the link redirected can't be told from the recordings, and that stays open until the n
 - Fix: When a link is held as broken by its title alone, the navigator first records one event (where the tab ended, the job's link, whether it redirected, the title, the page's text) and a snapshot of the page and screenshot, then holds exactly as before.
 - Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-broken-title-trace.test.ts`
+
+## 2026-12-23
+- Problem: held: Claude: A page with its screenshot and outline is needed
+- Cause: The extension's history line for a click on a link worded as its own full address, plus where it led, was 311 characters, over the 300 the server allows per line. The server refused the whole request as "A page with its screenshot and outline is needed" before asking Claude, so the job was held on t
+- Fix: When the request is refused, the server cuts each history line to 300 characters, keeps the last 12, and checks again; anything else wrong (no screenshot, for example) is still refused with the same message.
+- Files: `apply-assistant/server/src/claude/navigate.ts`, `apply-assistant/server/src/http/navigate-routes.ts`, `apply-assistant/server/test/navigate-long-history.test.ts`

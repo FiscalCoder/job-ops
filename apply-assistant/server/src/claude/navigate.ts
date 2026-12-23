@@ -48,6 +48,21 @@ export const navigateRequest = z.object({
 });
 export type NavigateRequest = z.infer<typeof navigateRequest>;
 
+/**
+ * For a request `navigateRequest` refused: its history cut to fit (each step's line to 300
+ * characters, the last 12 steps), since a click on a link worded as its whole address, followed by
+ * where it led, runs past 300. Tried only after a refusal; anything else wrong is still refused.
+ */
+export function fitHistory(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const { history } = raw as { history?: unknown };
+  if (!Array.isArray(history)) return raw;
+  return {
+    ...raw,
+    history: history.slice(-12).map((h: unknown) => (typeof h === "string" ? h.slice(0, 300) : h)),
+  };
+}
+
 export const NAVIGATE_SCHEMA = {
   type: "object",
   properties: {

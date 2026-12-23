@@ -2,6 +2,7 @@ import { type Response, Router } from "express";
 import { z } from "zod";
 import type { QuestionAnswerer } from "../claude/answerer.js";
 import {
+  fitHistory,
   NavigateLimitError,
   type Navigator,
   navigateRequest,
@@ -46,7 +47,9 @@ export function createNavigateRoutes(deps: {
   router.post(
     "/plans/:jobId/navigate",
     async (req: AuthedRequest, res: Response) => {
-      const body = navigateRequest.safeParse(req.body);
+      let body = navigateRequest.safeParse(req.body);
+      // Refused: its history cut to fit (lines of 300, the last 12) and read again; else still refused.
+      if (!body.success) body = navigateRequest.safeParse(fitHistory(req.body));
       if (!body.success) {
         sendError(res, 400, "INVALID_REQUEST", "A page with its screenshot and outline is needed");
         return;
