@@ -1,5 +1,6 @@
 import type { Page } from "puppeteer-core/lib/puppeteer/puppeteer-core-browser.js";
 import { openForm } from "../fill/controller";
+import { stuckTabOf } from "../fill/run-tab";
 import type { ApplyClient, QueueItem } from "../lib/api";
 import { errorText, TraceRecorder } from "../trace/recorder";
 import { pagedFill } from "../track/job-match";
@@ -272,7 +273,15 @@ export class Autopilot {
       return;
     }
     status("finding the form");
-    const tab = await openForm(link);
+    const tab = await openForm(link).catch(async (error: unknown) => {
+      // The only record of which link it was and what its tab showed when it was given up on.
+      const failed = new TraceRecorder(this.deps.client, item.jobId);
+      failed.event("error", `Couldn't open ${link}: ${errorText(error)}`, {
+        data: { link, tab: stuckTabOf(error) ?? null },
+      });
+      await failed.flush().catch(() => {});
+      throw error;
+    });
     if (tab.id === undefined) return;
     const trace = new TraceRecorder(this.deps.client, item.jobId);
     const help = this.deps.unattended?.help(item.jobId);

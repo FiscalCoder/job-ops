@@ -29,12 +29,39 @@ async function readable(tabId: number, before: string): Promise<boolean> {
   return /^https?:/.test(url) && url !== before;
 }
 
+/**
+ * What a tab showed when its load was given up on, kept on the error: a server that hadn't
+ * answered (no `url`, a `pendingUrl`), a page sending you on to one that hadn't (both), or a
+ * download Chrome closed the tab for (`closed`) all end in the same "took too long".
+ */
+export interface StuckTab {
+  readonly closed: boolean;
+  readonly status?: string;
+  readonly url?: string;
+  readonly pendingUrl?: string;
+  readonly shown?: string;
+  readonly title?: string;
+}
+
+async function stuckTab(tabId: number): Promise<StuckTab> {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab) return { closed: true };
+  const { status, url, pendingUrl, title } = tab;
+  return { closed: false, status, url, pendingUrl, shown: await shownUrl(tabId), title };
+}
+
+/** The tab's state kept on a "took too long to load" error; undefined on any other. */
+export const stuckTabOf = (error: unknown): StuckTab | undefined =>
+  (error as { stuckTab?: StuckTab } | null)?.stuckTab;
+
 function waitForTabLoad(tabId: number, before = ""): Promise<void> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       chrome.tabs.onUpdated.removeListener(listener);
-      void readable(tabId, before).then((ok) =>
-        ok ? resolve() : reject(new Error("The posting took too long to load")),
+      void readable(tabId, before).then(async (ok) =>
+        ok
+          ? resolve()
+          : reject(Object.assign(new Error("The posting took too long to load"), { stuckTab: await stuckTab(tabId) })),
       );
     }, TAB_LOAD_TIMEOUT_MS);
     const listener = (id: number, info: { status?: string }) => {

@@ -224,3 +224,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The extension's history line for a click on a link worded as its own full address, plus where it led, was 311 characters, over the 300 the server allows per line. The server refused the whole request as "A page with its screenshot and outline is needed" before asking Claude, so the job was held on t
 - Fix: When the request is refused, the server cuts each history line to 300 characters, keeps the last 12, and checks again; anything else wrong (no screenshot, for example) is still refused with the same message.
 - Files: `apply-assistant/server/src/claude/navigate.ts`, `apply-assistant/server/src/http/navigate-routes.ts`, `apply-assistant/server/test/navigate-long-history.test.ts`
+
+## 2026-12-23
+- Problem: held: Something went wrong: The posting took too long to load
+- Cause: The posting's tab hadn't shown a usable page 30 s after opening, so the run held the job. The reason can't be known yet, because nothing records the link or the tab's state at that moment. In the lab a server answering after 30 s, a page sending you on to a slow server, and a download (Chrome closes
+- Fix: The "took too long to load" error now carries what the tab showed: closed or not, its status, address, the address it was on its way to, the address on screen, and title. The runner writes this, with the link, as an `error` trace event before the job is held.
+- Files: `apply-assistant/extension/src/autopilot/runner.ts`, `apply-assistant/extension/src/fill/run-tab.ts`, `apply-assistant/extension/test/open-form-stuck-trace.test.ts`
