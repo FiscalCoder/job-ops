@@ -227,6 +227,39 @@ export function readGenericPage(): GenericPage {
     el.setAttribute("data-ac-ref", mark);
     return `[data-ac-ref="${mark}"]`;
   };
+  /**
+   * A Yes/No group whose question is a <span> or <p> beside its choices, not a legend or label:
+   * it was read as "Yes", not required, left out as optional, and the page refused it. The
+   * words before its first choice in the nearest block holding only its choices (not their
+   * own labels), a few levels up at most.
+   */
+  const groupQuestion = (members: HTMLInputElement[]): string => {
+    const first = members[0];
+    if (!first) return "";
+    const theirs = (node: Node) =>
+      members.some(
+        (m) => [...(m.labels ?? [])].some((l) => l.contains(node)) || !!m.closest("label")?.contains(node),
+      );
+    let box = first.parentElement;
+    while (box && !members.every((m) => box?.contains(m))) box = box.parentElement;
+    for (let depth = 0; box && depth < 4; depth++, box = box.parentElement) {
+      const others = [
+        ...box.querySelectorAll("input:not([type=hidden]), select, textarea, [role='combobox']"),
+      ].some((f) => !members.includes(f as HTMLInputElement));
+      if (others) return "";
+      const words: string[] = [];
+      const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) {
+        const node = walk.currentNode;
+        if (!(node.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING)) break;
+        if (!theirs(node) && !node.parentElement?.closest("script, style"))
+          words.push(node.textContent ?? "");
+      }
+      const said = meaningful(words.join(" ").replace(/\s+/g, " ").trim());
+      if (said) return said.slice(0, 300);
+    }
+    return "";
+  };
   const optionLabel = (input: HTMLInputElement) =>
     text(input.labels?.[0]) ||
     text(input.closest("label")) ||
@@ -501,7 +534,13 @@ export function readGenericPage(): GenericPage {
     )
       kind = "search";
     else kind = "text";
-    const label = labelOf(el);
+    const read = labelOf(el);
+    // A group of choices named only by one of its own choices ("Yes"): its question is read
+    // from the words before its first choice instead (a "*" there still says it's required).
+    const label =
+      group && members.length > 1 && options.includes(read.replace(/\s*\*\s*$/, "").trim())
+        ? groupQuestion(members) || read
+        : read;
     const required =
       members.some((m) => m.required) ||
       el.getAttribute("aria-required") === "true" ||

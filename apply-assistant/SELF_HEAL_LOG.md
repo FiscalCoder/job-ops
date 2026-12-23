@@ -248,3 +248,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: After Submit, the code check reads only the page and its first five direct frames, but this form sat in a frame it didn't read (after other frames, inside another frame, or under a company page with its own sign-in box). Greenhouse's emailed code was never entered and the run held on the empty Secur
 - Fix: When the check after a click finds nothing and the form is in a frame, the same check runs again starting at that frame (`passInForm` with `fromFrame` in `controller.ts` and `code-page.ts`). It can only enter an emailed code, and it records a `code-frame` event saying where the frame sat.
 - Files: `apply-assistant/extension/src/fill/code-page.ts`, `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/test/code-in-form-frame.test.ts`
+
+## 2026-12-23
+- Problem: held: The page says: Please enter all required fields:Please enter all required fields:Please Select
+- Cause: On these sites a required Yes/No radio question keeps its words in a plain text element next to the choices, so the reader named the group after its first choice ("Yes") and marked it not required; the planner then skipped it as optional and the site refused Next. Job 4cd32abd has nothing recorded, 
+- Fix: When a radio or checkbox group's label is just one of its choices, the reader takes the text before its first choice, inside the nearest block holding only those choices, as the question; a "*" there marks it required, and groups read correctly before don't change.
+- Files: `apply-assistant/extension/src/fill/generic-page.ts`, `apply-assistant/extension/test/radio-group-question.test.ts`
