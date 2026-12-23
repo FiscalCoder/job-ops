@@ -224,6 +224,65 @@ export function readWall(): Wall {
   };
 }
 
+/** Something on a sign-in page worded like a way to make an account. */
+export interface SignupHint {
+  readonly tag: string;
+  readonly words: string;
+  /** A link with an address (`a[href]`). */
+  readonly link: boolean;
+  readonly role: string;
+  /** It names another screen to switch to, or a click handler of its own. */
+  readonly switches: boolean;
+  readonly shown: boolean;
+  /** readWall clicks it as the sign-up: a button or link it reads, worded as one. */
+  readonly read: boolean;
+}
+
+/**
+ * For the trace, when a sign-in held with no way to make an account found: what on the page is
+ * worded like one, and why readWall didn't take it (its words, not a button or link, not shown).
+ * Self-contained like readWall; its sign-up words and its buttons are copied from there.
+ */
+export function readSignupHints(): { readonly passwords: number; readonly hints: readonly SignupHint[] } {
+  const LIMIT = 12;
+  const squash = (t: string | null | undefined) => (t ?? "").replace(/\s+/g, " ").trim();
+  const shown = (el: Element) => {
+    const box = el.getBoundingClientRect();
+    return box.width > 1 && box.height > 1 && getComputedStyle(el).visibility !== "hidden";
+  };
+  const BUTTONS =
+    "button, [role='button'], input[type='submit'], input[type='button'], a[href], [role='link'], [role='tab']";
+  const SIGN_UP =
+    /^(create (an |my |your |new )*(candidate )?(account|profile)|sign ?up( now)?|register( now)?|new user\??)$/i;
+  const ACCOUNT = /account|regist|sign ?up|create|join|new (user|candidate)|first time|profile/i;
+  const COOKIE = /cookie/i;
+  const wordsOf = (el: HTMLElement) =>
+    squash(el.innerText || el.textContent || el.getAttribute("aria-label") || (el as HTMLInputElement).value);
+  const hits: SignupHint[] = [];
+  for (const el of document.body?.querySelectorAll<HTMLElement>("*") ?? []) {
+    if (/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT|SELECT|OPTION|svg)$/i.test(el.tagName)) continue;
+    const words = wordsOf(el);
+    if (words.length < 2 || words.length > 80 || !ACCOUNT.test(words) || COOKIE.test(words)) continue;
+    // The innermost element so worded, unless it's the button or link itself.
+    const clickable = el.matches(BUTTONS);
+    if (!clickable && [...el.children].some((c) => ACCOUNT.test(wordsOf(c as HTMLElement)))) continue;
+    const on = shown(el);
+    hits.push({
+      tag: el.tagName.toLowerCase(),
+      words: words.slice(0, 80),
+      link: el.matches("a[href]"),
+      role: el.getAttribute("role") ?? "",
+      switches: [...el.attributes].some((a) => /^(onclick|data-.*(screen|switch|target|toggle|action).*)$/i.test(a.name)),
+      shown: on,
+      read: on && clickable && SIGN_UP.test(words),
+    });
+  }
+  // What's shown first: a hidden screen's own words come only after.
+  hits.sort((a, b) => Number(b.shown) - Number(a.shown));
+  const passwords = [...document.querySelectorAll<HTMLInputElement>("input[type='password']")].filter(shown).length;
+  return { passwords, hints: hits.slice(0, LIMIT) };
+}
+
 export interface Onward {
   readonly kind: "submit" | "next";
   readonly text: string;

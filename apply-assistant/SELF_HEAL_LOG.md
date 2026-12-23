@@ -206,3 +206,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The job's page was read 1.5 s after it loaded and held as soon as Claude was stuck, while it showed only a home link; the same early read held 5 jobs on 4 sites. Since this failure, a 10-second re-read fallback has shipped, but nothing saved the held page, so it's still open whether this site was ju
 - Fix: When the navigator holds a job because Claude is stuck, it now saves the page's HTML and a screenshot ("Claude stuck: …") before letting the tab go, waiting at most 20 s for it. Nothing about navigating or holding changes.
 - Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-stuck-keeps-page.test.ts`
+
+## 2026-12-23
+- Problem: held: <employer>.successfactors.eu wants a sign-in and shows no way to make an account
+- Cause: The site's sign-in page also held a hidden registration screen, but no control to switch to it matched what `readWall` reads as a sign-up (a button or link worded exactly like "Create an account", "Sign up" or "Register"), so it held at once. Still open: which of these it was (other wording, an elem
+- Fix: When a sign-in holds with "shows no way to make an account", the navigator now adds one trace event, after the snapshot, listing every frame's elements worded like a way to make an account. For each one it gives the tag, the words, whether it has a link address, its role, a screen-switch attribute, 
+- Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/src/unattended/page-parts.ts`, `apply-assistant/extension/test/nav-held-signup-hints.test.ts`

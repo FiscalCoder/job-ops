@@ -8,6 +8,7 @@ import {
 import { waitForTabSettled } from "../fill/controller";
 import { keepDrawn } from "../fill/run-tab";
 import { answerDialogs } from "../unattended/dialogs";
+import { readSignupHints, type SignupHint } from "../unattended/page-parts";
 import { labelKey, recipeHost } from "../fill/site-help";
 import { endedOnHomePage, notOurs } from "../../../server/src/links";
 import type { ApplyClient } from "../lib/api";
@@ -97,6 +98,32 @@ export function heldSignInCapture(page: Pick<Page, "mainFrame" | "url" | "screen
       screenshot: typeof screenshot === "string" ? screenshot : null,
     };
   };
+}
+
+/** The hold that found a sign-in but nothing it reads as a way to make an account (wall.ts). */
+const NO_SIGNUP = /shows no way to make an account$/;
+
+/**
+ * For that hold, one event with what each frame shows worded like a way to make an account, and
+ * why it wasn't taken: the page's snapshot doesn't always reach the recordings, events do.
+ */
+export async function traceSignupHints(page: Pick<Page, "mainFrame">, trace: Pick<TraceRecorder, "event">): Promise<void> {
+  const main = page.mainFrame();
+  const frames: { url: string; passwords: number; hints: readonly SignupHint[] }[] = [];
+  for (const frame of [main, ...main.childFrames()].slice(0, 6)) {
+    const read = await atMost(frame.evaluate(readSignupHints), HELD_READ_MS);
+    if (read) frames.push({ url: frame.url().slice(0, 200), ...read });
+  }
+  const said = frames.flatMap((f) =>
+    f.hints.map(
+      (h) => `"${h.words}" (${h.tag}${h.link ? " link" : ""}${h.role ? ` role=${h.role}` : ""}${h.switches ? " switches" : ""}${h.shown ? "" : " hidden"}${h.read ? " read" : ""})`,
+    ),
+  );
+  trace.event(
+    "navigate",
+    `Ways to make an account on the sign-in it held on: ${said.length ? said.slice(0, 8).join(", ") : "nothing worded as one"}`.slice(0, 600),
+    { data: { frames } },
+  );
 }
 
 interface Deps {
@@ -414,6 +441,7 @@ async function walk(
       if (wall?.kind === "held") {
         // Kept before the tab is let go: the only record of what the sign-in showed.
         await atMost(deps.trace.snapshot(`sign-in held: ${wall.reason}`.slice(0, 200), heldSignInCapture(page)), HELD_SNAPSHOT_MS);
+        if (NO_SIGNUP.test(wall.reason)) await atMost(traceSignupHints(page, deps.trace), HELD_SNAPSHOT_MS);
         return { kind: "login", tabId, url: info.url, reason: wall.reason };
       }
       if (wall?.kind === "passed") {
