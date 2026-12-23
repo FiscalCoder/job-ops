@@ -194,3 +194,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The posting's page showed only "Apply By 18 December 2026" (and "Apply By 11 December 2026" on the other job), with no Apply button. The extension's page reader doesn't treat a past deadline as closed, so it asked Claude. Claude correctly said "closed", but the runner only expires a job on the page'
 - Fix: Only when no closed wording is found anywhere and no frame has anything like Apply, `readFrames` now looks for a stated deadline ("Apply by/before", "Closing date", "Applications close", "Application deadline" and similar, with a written, ISO or numeric date). If every deadline found is at least two
 - Files: `apply-assistant/extension/src/autopilot/nav-page.ts`, `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-deadline-past.test.ts`
+
+## 2026-12-23
+- Problem: held: Claude: Page is still loading (spinner over faded job description). No Apply button or form is available yet; only footer and navigation links.
+- Cause: The page was read about 1.5 s after a script-driven move to the job page, while it still showed a spinner over the faded description, so Claude said "stuck" and the job was held at once. The 10 s recheck added on 22 Dec compares a fingerprint built from the length and first 200 characters of the tex
+- Fix: In `changedAfter` (`extension/src/autopilot/navigator.ts`), when the fingerprint is unchanged but the reread page now has an Apply button, a form, a sign-in or a closed notice, it counts as changed, so the navigator reads the page again and goes on instead of holding.
+- Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-still-drawing-apply-late.test.ts`

@@ -217,6 +217,10 @@ async function changedAfter(page: Pick<Page, "mainFrame">, fingerprint: string, 
     await new Promise((r) => setTimeout(r, DRAW_WAIT_MS));
     const now = await readFrames(page).catch(() => null);
     if (now && now.info.fingerprint !== fingerprint) return i * DRAW_WAIT_MS;
+    // The same fingerprint, yet what was missing appeared: a long posting drawn under a spinner
+    // keeps its cut text's length and first words when its Apply button (or a form, a sign-in, a
+    // closed notice) shows up further down.
+    if (now && (now.info.apply.length > 0 || now.info.form || now.info.login || now.info.closed)) return i * DRAW_WAIT_MS;
   }
   return null;
 }
