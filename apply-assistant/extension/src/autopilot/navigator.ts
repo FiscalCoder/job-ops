@@ -15,7 +15,7 @@ import { captureDom, MAX_DOM_CHARS } from "../trace/dom";
 import { type Capture, errorText, type TraceRecorder } from "../trace/recorder";
 import { isWorkdayApply } from "../track/job-match";
 import type { WallResult } from "../unattended/wall";
-import { NEVER, type NavPage, readNavPage, SECURITY_CHECK } from "./nav-page";
+import { NEVER, type NavPage, pastDeadline, readNavPage, SECURITY_CHECK } from "./nav-page";
 
 /**
  * Autopilot (AUTOPILOT_PLAN.md §C): from a job's link to its application form, in your visible
@@ -185,7 +185,12 @@ export async function readFrames(
       login: parts.some(({ r }) => r.login),
       // The company's page says nothing and nothing anywhere looks like Apply: the posting's
       // own frame (a hosted careers widget embedded in the company's page) may say it's gone.
-      closed: main.closed ?? (apply.length ? null : (parts.find(({ r }) => r.closed)?.r.closed ?? null)),
+      // Still nothing: an application deadline the page states as already past ("Apply By …").
+      closed:
+        main.closed ??
+        (apply.length
+          ? null
+          : (parts.find(({ r }) => r.closed)?.r.closed ?? pastDeadline(parts.map(({ r }) => r.text).join(" · ")))),
       apply,
       outline: parts
         .flatMap(({ r, i }) =>

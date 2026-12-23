@@ -188,3 +188,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The run held because the page's login box for existing users was planned as an application field; the 12-22 reader fix (which this run predates) skips such a box when it sits in its own form, and does so on this platform's page. What stays open is why this page still reported the login box as requir
 - Fix: The run's trace now writes a `page-loaded` event ("Page loaded anew: <address without query>; what was typed or attached before is gone") whenever the page loads a new document, so a reload can be told apart from a history-only change; nothing about filling changes.
 - Files: `apply-assistant/extension/src/fill/run-trace.ts`, `apply-assistant/extension/test/run-trace-page-loaded.test.ts`
+
+## 2026-12-23
+- Problem: held: Claude: Apply By date was # December #, already past (today is # December #), and no Apply button appears on the page.
+- Cause: The posting's page showed only "Apply By 18 December 2026" (and "Apply By 11 December 2026" on the other job), with no Apply button. The extension's page reader doesn't treat a past deadline as closed, so it asked Claude. Claude correctly said "closed", but the runner only expires a job on the page'
+- Fix: Only when no closed wording is found anywhere and no frame has anything like Apply, `readFrames` now looks for a stated deadline ("Apply by/before", "Closing date", "Applications close", "Application deadline" and similar, with a written, ISO or numeric date). If every deadline found is at least two
+- Files: `apply-assistant/extension/src/autopilot/nav-page.ts`, `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-deadline-past.test.ts`

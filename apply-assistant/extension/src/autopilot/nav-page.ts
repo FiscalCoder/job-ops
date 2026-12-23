@@ -51,6 +51,52 @@ export const MISSING =
 export const CLOSED_ELSEWHERE =
   /p[áa]gina[^.·!?]{0,40}?\b(no|não|non) (existe|esiste)|page[^.·!?]{0,40}?n['’]existe (pas|plus)|seite[^.·!?]{0,30}?existiert nicht|(oferta|vacante|puesto|empleo|vaga|offre|poste|stelle|stellenanzeige|posizione|annuncio)[^.·!?]{0,30}?(ya no est[áa]|não est[áa] mais|n['’]est plus|ist nicht mehr|non è più) (dispon|verf[üu]gbar)/i;
 
+/**
+ * A stated application deadline with its date ("Apply By 18 December 2026", "Closing date:
+ * 2026-12-18"). Read only when no closed wording was found and nothing looks like Apply.
+ */
+export const DEADLINE =
+  /\b(?:apply (?:by|before|no later than)|closing date|closes on|applications? (?:close[sd]?|deadline|due)(?: on| by)?|(?:application|posting) end date|deadline (?:to|for) appl(?:y|ications?))\b[\s:–-]*(?:on\s+)?(\d{1,2}(?:st|nd|rd|th)?\s+[a-z]{3,9}\.?,?\s+\d{4}|[a-z]{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}[/.]\d{1,2}[/.]\d{4})/i;
+
+const MONTH_NAMES = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+const DAY_MS = 86_400_000;
+
+/** The latest day (UTC midnight, ms) a written date can mean; null when it isn't one. */
+function latestDay(date: string): number | null {
+  const day = (y: number, m: number, d: number) =>
+    m >= 1 && m <= 12 && d >= 1 && d <= 31 ? Date.UTC(y, m - 1, d) : null;
+  const iso = date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (iso) return day(+iso[1]!, +iso[2]!, +iso[3]!);
+  const numeric = date.match(/^(\d{1,2})[/.](\d{1,2})[/.](\d{4})$/);
+  if (numeric) {
+    // 03/04/2026 is 3 April or 4 March: the later of the two, so it's past only if both are.
+    const both = [day(+numeric[3]!, +numeric[2]!, +numeric[1]!), day(+numeric[3]!, +numeric[1]!, +numeric[2]!)];
+    const valid = both.filter((d): d is number => d !== null);
+    return valid.length ? Math.max(...valid) : null;
+  }
+  const word = date.toLowerCase().match(/[a-z]{3,}/)?.[0] ?? "";
+  const month = MONTH_NAMES.findIndex((name) => name.startsWith(word)) + 1;
+  const year = date.match(/\d{4}/)?.[0];
+  const dayOf = date.replace(/\d{4}/, "").match(/\d{1,2}/)?.[0];
+  return month && year && dayOf ? day(+year, month, +dayOf) : null;
+}
+
+/**
+ * The page's own words of a deadline already past ("Apply By 18 December 2026"), or null. Two
+ * days after the date, so the page's time zone can't make an open posting look past; any stated
+ * deadline not yet past keeps it open.
+ */
+export function pastDeadline(text: string, now: Date = new Date()): string | null {
+  let past: string | null = null;
+  for (const match of text.matchAll(new RegExp(DEADLINE.source, "gi"))) {
+    const last = latestDay(match[1]!.replace(/(\d)(st|nd|rd|th)/i, "$1"));
+    if (last === null) continue;
+    if (last + 2 * DAY_MS > now.getTime()) return null;
+    past ??= match[0].replace(/\s+/g, " ").trim();
+  }
+  return past;
+}
+
 /** Worded like Apply. */
 export const APPLY =
   /^(apply( now| today| here| online| manually| for (this|the) (job|position|role|opening))?|apply on (the )?(company|employer)('?s)? (site|website)|start (your |an )?application|i'?m interested|submit (your )?(cv|resume|interest))$/i;
