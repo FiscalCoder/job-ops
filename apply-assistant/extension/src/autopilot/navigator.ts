@@ -501,6 +501,15 @@ async function walk(
               continue;
             }
           }
+          // Kept before the tab is let go: nothing else shows what Claude was stuck on (a blank
+          // page, a spinner, a notice), so a slow page can be told from a removed posting.
+          if (answer.action === "stuck")
+            await atMost(
+              Promise.resolve().then(() =>
+                deps.trace.snapshot(`Claude stuck: ${answer.why}`.slice(0, 200), heldSignInCapture(page)),
+              ),
+              HELD_SNAPSHOT_MS,
+            );
           return { kind: answer.action, tabId, url: info.url, reason: `Claude: ${answer.why}` };
         }
         ref = again || answer.ref;

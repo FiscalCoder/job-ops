@@ -200,3 +200,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The page was read about 1.5 s after a script-driven move to the job page, while it still showed a spinner over the faded description, so Claude said "stuck" and the job was held at once. The 10 s recheck added on 22 Dec compares a fingerprint built from the length and first 200 characters of the tex
 - Fix: In `changedAfter` (`extension/src/autopilot/navigator.ts`), when the fingerprint is unchanged but the reread page now has an Apply button, a form, a sign-in or a closed notice, it counts as changed, so the navigator reads the page again and goes on instead of holding.
 - Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-still-drawing-apply-late.test.ts`
+
+## 2026-12-23
+- Problem: held: Claude: Page is blank with no job text or Apply button. The only link goes to the general <employer> home, so it may not have loaded.
+- Cause: The job's page was read 1.5 s after it loaded and held as soon as Claude was stuck, while it showed only a home link; the same early read held 5 jobs on 4 sites. Since this failure, a 10-second re-read fallback has shipped, but nothing saved the held page, so it's still open whether this site was ju
+- Fix: When the navigator holds a job because Claude is stuck, it now saves the page's HTML and a screenshot ("Claude stuck: …") before letting the tab go, waiting at most 20 s for it. Nothing about navigating or holding changes.
+- Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-stuck-keeps-page.test.ts`
