@@ -295,10 +295,19 @@ export const locationSettles = (
   bank: PlanInput["bank"],
 ): boolean => locatedIn(place, bank) !== null;
 
+/** "…of the country you are applying to?", "…in which this job is based?": the job's own country. */
+const JOB_COUNTRY_ASKED =
+  /\bcountry (?:(?:that|which|where|in which) )?(?:you(?:'re| are)? (?:currently )?apply(?:ing)?\b|(?:this|the) (?:job|role|position|vacancy) is (?:based|located)\b)/i;
+
 /** Yes or No from your saved citizenship; null when it can't settle the question. */
-export function citizenOf(label: string, bank: PlanInput["bank"]): "Yes" | "No" | null {
+export function citizenOf(label: string, bank: PlanInput["bank"], jobCountry?: string | null): "Yes" | "No" | null {
   const mine = countryOf(bank.get("identity.citizenship") ?? "");
-  const asked = citizenshipsIn(label);
+  const named = citizenshipsIn(label);
+  // No country named, but the job's ("a citizen of the country you are applying to?").
+  const asked =
+    !named.size && jobCountry && JOB_COUNTRY_ASKED.test(label.replace(/’/g, "'"))
+      ? new Set([jobCountry])
+      : named;
   if (!mine || !asked.size || asked.has("European Union")) return null;
   if (asked.has(mine)) return "Yes";
   // The right to work there could be a green card: that one is yours to answer.
@@ -715,7 +724,7 @@ function resolveRule(
     case "located-in":
       return resolveLocatedIn(rule.place, field, input, jobCountry);
     case "citizen-of": {
-      const value = citizenOf(field.label, input.bank);
+      const value = citizenOf(field.label, input.bank, jobCountry);
       return value ? { value, source: "bank:identity.citizenship" } : resolveClaude(field, input, jobCountry);
     }
     case "question":

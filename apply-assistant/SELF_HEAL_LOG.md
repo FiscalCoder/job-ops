@@ -230,3 +230,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The posting's tab hadn't shown a usable page 30 s after opening, so the run held the job. The reason can't be known yet, because nothing records the link or the tab's state at that moment. In the lab a server answering after 30 s, a page sending you on to a slow server, and a download (Chrome closes
 - Fix: The "took too long to load" error now carries what the tab showed: closed or not, its status, address, the address it was on its way to, the address on screen, and title. The runner writes this, with the link, as an `error` trace event before the job is held.
 - Files: `apply-assistant/extension/src/autopilot/runner.ts`, `apply-assistant/extension/src/fill/run-tab.ts`, `apply-assistant/extension/test/open-form-stuck-trace.test.ts`
+
+## 2026-12-23
+- Problem: held: "…" needs you: Your saved answer "…" doesn't answer this yes/no question
+- Cause: The citizenship rule only answers when the question names a country, so "Are you a Citizen of the country you are applying to?" went to Claude, which returned the saved citizenship (a country name) instead of Yes/No. The planner then marked it as needing you, and the unattended gate, which never let
+- Fix: citizenOf` takes the job's country and uses it when the question names no country but refers to the job's (applying to/for, the job is based/located in). It answers Yes when that is your citizenship, No when you may not work there, and otherwise leaves it for you as before.
+- Files: `apply-assistant/server/src/plan/planner.ts`, `apply-assistant/server/test/plan-citizen-of-job-country.test.ts`
