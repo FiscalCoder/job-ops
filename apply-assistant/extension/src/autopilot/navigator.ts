@@ -363,6 +363,38 @@ async function remember(outcome: NavOutcome, clicks: readonly Click[], deps: Dep
   }
 }
 
+/**
+ * A link held as broken by its tab's title alone ("404 Page not found") left only that title: a
+ * removed posting couldn't be told from a page still drawing itself or a link that went elsewhere.
+ * One event with where the tab ended and what the page says (events reach the recordings), then
+ * the page's snapshot. Nothing here changes the hold.
+ */
+async function traceBrokenTitle(tabId: number, title: string, url: string, deps: Deps): Promise<void> {
+  // Not cut short: one let go of before it connected would stay on the tab.
+  const attached = await attach(tabId, deps).catch(() => null);
+  try {
+    const page = attached?.page ?? null;
+    const text = page
+      ? await atMost(
+          page.evaluate(() => (document.body?.innerText ?? "").replace(/\s+/g, " ").trim().slice(0, 400)),
+          HELD_READ_MS,
+        )
+      : null;
+    deps.trace.event("navigate", `Held as a broken link by its title "${title.slice(0, 80)}" on ${url.slice(0, 140)}`, {
+      data: {
+        url,
+        link: deps.link ?? null,
+        redirected: Boolean(deps.link) && pathOf(deps.link ?? "") !== pathOf(url),
+        title,
+        text: typeof text === "string" ? text : null,
+      },
+    });
+    if (page) await deps.trace.snapshot(`broken link: ${title}`.slice(0, 200), heldSignInCapture(page));
+  } finally {
+    await attached?.browser.disconnect().catch(() => {});
+  }
+}
+
 export async function findForm(startTabId: number, deps: Deps): Promise<NavOutcome> {
   const clicks: Click[] = [];
   const outcome = await walk(startTabId, deps, clicks, savedWays(deps.client));
@@ -395,7 +427,8 @@ async function walk(
     if (!tab) return { kind: "stuck", tabId, url, reason: "The tab was closed" };
     if (notOurs(url))
       return { kind: "stuck", tabId, url, reason: "It leads to LinkedIn or a job board: not opened automatically" };
-    if (BROKEN.test(url) || BROKEN_TITLE.test(tab.title ?? ""))
+    if (BROKEN.test(url) || BROKEN_TITLE.test(tab.title ?? "")) {
+      if (!BROKEN.test(url)) await atMost(traceBrokenTitle(tabId, tab.title ?? "", url, deps), HELD_SNAPSHOT_MS);
       return {
         kind: "closed",
         tabId,
@@ -403,6 +436,7 @@ async function walk(
         reason: `The link is broken (${(tab.title ?? url).slice(0, 80)})`,
         ...(BROKEN.test(url) ? { unreachable: true } : {}),
       };
+    }
     const { browser, page } = await attach(tabId, deps);
     try {
       if (!page) return { kind: "stuck", tabId, url, reason: "No page in the tab" };
