@@ -92,8 +92,29 @@ export function bestOption(
     ranked[0]?.index ??
     bestCountryOption(labels, wanted) ??
     bestEquivalentOption(labels, wanted) ??
-    bestRange(labels, wanted)
+    bestRange(labels, wanted) ??
+    lookalikeOption(labels, wanted)
   );
+}
+
+/** Capital I as small l, then lower case: "LinkedIn" and "Linkedln" become the same. */
+const lookalike = (text: string) =>
+  text.replace(/I/g, "l").toLowerCase().replace(/\s+/g, " ").trim();
+
+/**
+ * The same wording but for a capital I typed as a small l, or the other way round: the two look
+ * the same in most fonts, so a list typed by hand mixes them up ("Linkedln" for "LinkedIn").
+ * The whole wording only; a small i is never an l ("Mail" isn't "Mall").
+ */
+export function sameButLookalike(label: string, wanted: string): boolean {
+  const w = lookalike(wanted);
+  return w !== "" && lookalike(label) === w;
+}
+
+/** Last of all, when nothing else matched: the option that is your answer but for I and l. */
+function lookalikeOption(labels: readonly string[], wanted: string): number | null {
+  const at = labels.findIndex((label) => sameButLookalike(label, wanted));
+  return at >= 0 ? at : null;
 }
 
 /**
@@ -124,6 +145,10 @@ export function bestOptionAmong(
       bestEquivalentOption(labels, candidate) ??
       bestRange(labels, candidate);
     if (other !== null) return other;
+  }
+  for (const candidate of tried) {
+    const alike = lookalikeOption(labels, candidate);
+    if (alike !== null) return alike;
   }
   return null;
 }
@@ -230,6 +255,8 @@ export function selectionMatches(shown: string, picked: string): boolean {
     // Its name twice (a flag's and the text's): "IndiaIndia".
     a === b + b ||
     // A phone field's country picker shows "+91" or "IN" for "India".
-    showsCountry(shown, picked)
+    showsCountry(shown, picked) ||
+    // The list's own wording of it, with I and l mixed up: "Linkedln" shows "LinkedIn".
+    sameButLookalike(shown, picked)
   );
 }

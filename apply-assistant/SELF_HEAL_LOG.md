@@ -236,3 +236,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The citizenship rule only answers when the question names a country, so "Are you a Citizen of the country you are applying to?" went to Claude, which returned the saved citizenship (a country name) instead of Yes/No. The planner then marked it as needing you, and the unattended gate, which never let
 - Fix: citizenOf` takes the job's country and uses it when the question names no country but refers to the job's (applying to/for, the job is based/located in). It answers Yes when that is your citizenship, No when you may not work there, and otherwise leaves it for you as before.
 - Files: `apply-assistant/server/src/plan/planner.ts`, `apply-assistant/server/test/plan-citizen-of-job-country.test.ts`
+
+## 2026-12-23
+- Problem: held: "…" needs you: Claude couldn't set it: The field already shows a <misc.heard_about> chip, so I'm finishing.
+- Cause: The site's list writes the answer with a small l instead of a capital I ("Linkedln" for "…"), and both the option matcher and the check after filling require the same letters. So the pick step found nothing, and when Claude clicked the right option, the field showing "Linkedln" was counted as a fail
+- Fix: options.ts` gets a check that treats a capital I and a small l as the same letter, whole wording only; a small i never matches an l. It is the last fallback in `bestOption` and `bestOptionAmong`, and the last alternative in `selectionMatches`, which the field's read-back uses. The new test is `exten
+- Files: `apply-assistant/extension/src/fill/options.ts`, `apply-assistant/extension/test/lookalike-letters.test.ts`
