@@ -43,7 +43,8 @@ import type { UnattendedHelp } from "../unattended/helper";
 import { type Onward, readOnward } from "../unattended/page-parts";
 import { captchaShowing, unsolvedCaptcha } from "../unattended/wall";
 import { challengeAfterSubmit, imageCaptchaShowing } from "./challenge";
-import { describeCodePage, readCodePage } from "./code-page";
+import { describeCodePage, frameSpot, fromFrame, readCodePage } from "./code-page";
+import type { WallResult } from "../unattended/wall";
 import { recipeHost, unlearn } from "./site-help";
 import { refuseCookies } from "./cookie-banner";
 import { takeoverSkipped } from "./takeover-policy";
@@ -1003,6 +1004,32 @@ export class RunController {
     if (code) this.trace.event("code-page", describeCodePage(code), { data: code });
   }
 
+  /**
+   * Tried only when the page-wide look found nothing: an emailed code in the form's own frame.
+   * That look reads the page and its first five frames, so a form embedded deeper (in a frame
+   * inside a frame, after the page's other frames) or under a company page with a sign-in box of
+   * its own showed its code unseen, and Submit was held as refused. Only a code is passed here.
+   */
+  private async passInForm(
+    help: UnattendedHelp,
+    since: Date,
+    stopped: () => boolean,
+    first: WallResult,
+  ): Promise<WallResult> {
+    if (first.kind !== "none" || stopped()) return first;
+    const frame = (this.driver as Partial<TrustedDriver>).where?.().frame;
+    if (!frame || frame.detached || frame === this.page.mainFrame()) return first;
+    const spot = frameSpot(this.page, frame);
+    const wall = await help.pass(fromFrame(this.page, frame), this.trace, { since, stopped, codeOnly: true });
+    if (wall.kind !== "none")
+      this.trace.event(
+        "code-frame",
+        `The code was asked for in the form's own frame (${spot.depth} frame(s) deep, ${spot.siblings} frame(s) on the page${spot.read ? "" : ", not read by the page-wide look"})`,
+        { data: spot },
+      );
+    return wall;
+  }
+
   /** What the click led to: the confirmation, a code to enter, the next page, or a refusal. */
   private async afterOnward(
     help: UnattendedHelp,
@@ -1025,11 +1052,11 @@ export class RunController {
         this.onward = null;
         return this.loop();
       }
-      const wall = await help.pass(this.page, this.trace, {
+      const wall = await this.passInForm(help, since, stopped, await help.pass(this.page, this.trace, {
         since,
         stopped,
         codeOnly: kind === "submit",
-      });
+      }));
       if (stopped()) return;
       if (wall.kind === "held") await this.traceCodePage();
       if (wall.kind === "held") return this.hold(wall.reason);
@@ -1045,7 +1072,12 @@ export class RunController {
         // moment later): a code or sign-in is passed first, never taken for questions.
         await sleep(PAGE_SETTLE_MS);
         if (stopped()) return;
-        const late = await help.pass(this.page, this.trace, { since, stopped, codeOnly: kind === "submit" });
+        const late = await this.passInForm(
+          help,
+          since,
+          stopped,
+          await help.pass(this.page, this.trace, { since, stopped, codeOnly: kind === "submit" }),
+        );
         if (stopped()) return;
         if (late.kind === "held") await this.traceCodePage();
         if (late.kind === "held") return this.hold(late.reason);

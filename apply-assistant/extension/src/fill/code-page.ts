@@ -114,6 +114,31 @@ export async function readCodePage(page: Page): Promise<CodePage | null> {
   return null;
 }
 
+/**
+ * The page as the wall's look sees it from the form's own frame on: that look reads the page and
+ * its first five frames only, so a form in a frame inside a frame, after the page's other frames,
+ * or under a company page with a sign-in box of its own, wasn't read there. Everything else is
+ * the page's own (its keyboard, its address).
+ */
+export function fromFrame(page: Page, frame: Frame): Page {
+  return new Proxy(page, {
+    get(target, key) {
+      if (key === "mainFrame") return () => frame;
+      const value: unknown = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+/** Where the form's frame sits, for the trace: frames above it, and whether the wall's look reads it. */
+export function frameSpot(page: Page, frame: Frame): { depth: number; siblings: number; read: boolean } {
+  let depth = 0;
+  for (let up = frame.parentFrame(); up; up = up.parentFrame()) depth++;
+  const main = page.mainFrame();
+  const children = main.childFrames();
+  return { depth, siblings: children.length, read: [main, ...children].slice(0, 6).includes(frame) };
+}
+
 /** One line for the trace. */
 export function describeCodePage(state: CodePage): string {
   const where = state.embedded ? `a form embedded in the page, from ${state.host}` : state.host;

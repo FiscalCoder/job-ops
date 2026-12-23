@@ -242,3 +242,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The site's list writes the answer with a small l instead of a capital I ("Linkedln" for "…"), and both the option matcher and the check after filling require the same letters. So the pick step found nothing, and when Claude clicked the right option, the field showing "Linkedln" was counted as a fail
 - Fix: options.ts` gets a check that treats a capital I and a small l as the same letter, whole wording only; a small i never matches an l. It is the last fallback in `bestOption` and `bestOptionAmong`, and the last alternative in `selectionMatches`, which the field's read-back uses. The new test is `exten
 - Files: `apply-assistant/extension/src/fill/options.ts`, `apply-assistant/extension/test/lookalike-letters.test.ts`
+
+## 2026-12-23
+- Problem: unconfirmed: The site refused the page: Required and still empty: Security code
+- Cause: After Submit, the code check reads only the page and its first five direct frames, but this form sat in a frame it didn't read (after other frames, inside another frame, or under a company page with its own sign-in box). Greenhouse's emailed code was never entered and the run held on the empty Secur
+- Fix: When the check after a click finds nothing and the form is in a frame, the same check runs again starting at that frame (`passInForm` with `fromFrame` in `controller.ts` and `code-page.ts`). It can only enter an emailed code, and it records a `code-frame` event saying where the frame sat.
+- Files: `apply-assistant/extension/src/fill/code-page.ts`, `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/test/code-in-form-frame.test.ts`
