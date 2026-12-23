@@ -50,6 +50,31 @@ export function refuseCookies(): boolean {
     };
     button = [...document.querySelectorAll("button, [role='button'], a")].find(optsOut);
   }
+  // What was clicked, kept for the run's trace (refusedControl): a refusal followed by the page
+  // loading anew lost an attached resume, and the trace couldn't say if a link or a script did it.
+  // Never in the way of the click: an address that can't be read is told as none.
+  if (button) {
+    const link = button.closest("a[href]") as HTMLAnchorElement | null;
+    let href: string | null = null;
+    try {
+      const at = link ? new URL(link.href, location.href) : null;
+      if (at && /^https?:$/.test(at.protocol)) href = `${at.origin}${at.pathname}${at.hash ? "#" : ""}`;
+    } catch {}
+    (window as unknown as { __acRefusedCookies?: RefusedControl }).__acRefusedCookies = {
+      tag: button.tagName.toLowerCase(),
+      text: (button.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 60),
+      href,
+      inForm: !!button.closest("form"),
+    };
+  }
   (button as HTMLElement | undefined)?.click();
   return button !== undefined;
+}
+
+/** The control refuseCookies clicked: its tag, words, link target (no query) and whether a form holds it. */
+export type RefusedControl = { tag: string; text: string; href: string | null; inForm: boolean };
+
+/** Runs inside the page right after refuseCookies: what it clicked, or null. */
+export function refusedControl(): RefusedControl | null {
+  return (window as unknown as { __acRefusedCookies?: RefusedControl }).__acRefusedCookies ?? null;
 }

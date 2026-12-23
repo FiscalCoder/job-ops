@@ -46,7 +46,7 @@ import { challengeAfterSubmit, imageCaptchaShowing } from "./challenge";
 import { describeCodePage, frameSpot, fromFrame, readCodePage } from "./code-page";
 import type { WallResult } from "../unattended/wall";
 import { recipeHost, unlearn } from "./site-help";
-import { refuseCookies } from "./cookie-banner";
+import { refusedControl, refuseCookies } from "./cookie-banner";
 import { takeoverSkipped } from "./takeover-policy";
 import { isListPick, pickToForget } from "./pick-memory";
 import {
@@ -1869,7 +1869,12 @@ export class RunController {
   /** A cookie banner over the form is closed before anything under it is clicked. */
   private async clearCookieBanner(): Promise<void> {
     if (!(await this.page.evaluate(refuseCookies).catch(() => false))) return;
-    this.trace.event("decision", "Closed the site's cookie banner (only the needed cookies)");
+    // What was clicked (a link, a form's button, a script's button): a page that loads anew
+    // after the refusal loses what was filled, and this tells why. Gone at once: the page moved on.
+    const control = await this.page.evaluate(refusedControl).catch(() => "the page moved on at once");
+    this.trace.event("decision", "Closed the site's cookie banner (only the needed cookies)", {
+      data: { control },
+    });
     await sleep(BANNER_CLOSE_MS);
   }
 

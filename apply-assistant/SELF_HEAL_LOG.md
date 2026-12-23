@@ -254,3 +254,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: On these sites a required Yes/No radio question keeps its words in a plain text element next to the choices, so the reader named the group after its first choice ("Yes") and marked it not required; the planner then skipped it as optional and the site refused Next. Job 4cd32abd has nothing recorded, 
 - Fix: When a radio or checkbox group's label is just one of its choices, the reader takes the text before its first choice, inside the nearest block holding only those choices, as the question; a "*" there marks it required, and groups read correctly before don't change.
 - Files: `apply-assistant/extension/src/fill/generic-page.ts`, `apply-assistant/extension/test/radio-group-question.test.ts`
+
+## 2026-12-23
+- Problem: held: "…" needs you: Claude couldn't set it: This is the <employer> field for existing <employer>. The saved answers have no username or email, so I left it emp
+- Cause: The login box for existing users was planned as an application field; the 12-22 reader fix now skips it. Still open: refusing the cookie banner was followed twice by a navigation about 2.2 s later, after which the attached resume no longer counted. That fits a page that reloads when you refuse cooki
+- Fix: The "Closed the site's cookie banner" event now carries what was clicked: its tag, its words, a link's address without the query (or none when it can't be read), and whether a form holds it. If the page moved on at once, it says so. The click and its true/false result are unchanged.
+- Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/fill/cookie-banner.ts`, `apply-assistant/extension/test/cookie-banner-what-was-clicked.test.ts`
