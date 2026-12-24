@@ -103,6 +103,22 @@ export function heldSignInCapture(page: Pick<Page, "mainFrame" | "url" | "screen
 /** The hold that found a sign-in but nothing it reads as a way to make an account (wall.ts). */
 const NO_SIGNUP = /shows no way to make an account$/;
 
+/** The hold of a sign-up that typed your email and password but found no button of its own (wall.ts). */
+const NO_ONWARD = /^No button to go on with\b/;
+/** The most boxes an account alone asks for: email and password, each typed twice. */
+const ACCOUNT_BOXES = 4;
+
+/**
+ * The account is made on the application form itself: its email and two password boxes sit among
+ * the questions, with one Apply button for all. The sign-up typed the email and password, found no
+ * button worded like making an account, and held. Tried only after that hold, on a page read as a
+ * sign-in that has an Apply button and more boxes than an account needs: the form's run fills the
+ * rest (it never touches a password box) and clicks Apply once, like any form.
+ */
+export function accountInForm(info: NavPage, reason: string): boolean {
+  return NO_ONWARD.test(reason) && info.login && !info.closed && info.apply.length > 0 && (info.fields ?? 0) > ACCOUNT_BOXES;
+}
+
 /**
  * For that hold, one event with what each frame shows worded like a way to make an account, and
  * why it wasn't taken: the page's snapshot doesn't always reach the recordings, events do.
@@ -472,6 +488,14 @@ async function walk(
       const applyFirst =
         !info.login && info.apply.length > 0 && (nothingHappened || info.apply.some((a) => !triedTexts.has(a.text.toLowerCase())));
       const wall = applyFirst ? undefined : await deps.passWall?.(page, clickedAt);
+      if (wall?.kind === "held" && accountInForm(info, wall.reason)) {
+        deps.trace.event(
+          "navigate",
+          `The account is made on the application form itself (${info.fields} fields, "${info.apply[0]?.text}"): its email and password are typed, the form's run fills the rest`,
+          { data: { url: info.url, reason: wall.reason, fields: info.fields, apply: info.apply.slice(0, 3) } },
+        );
+        return { kind: "form", tabId, url: info.url };
+      }
       if (wall?.kind === "held") {
         // Kept before the tab is let go: the only record of what the sign-in showed.
         await atMost(deps.trace.snapshot(`sign-in held: ${wall.reason}`.slice(0, 200), heldSignInCapture(page)), HELD_SNAPSHOT_MS);

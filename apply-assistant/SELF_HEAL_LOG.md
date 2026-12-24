@@ -260,3 +260,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The login box for existing users was planned as an application field; the 12-22 reader fix now skips it. Still open: refusing the cookie banner was followed twice by a navigation about 2.2 s later, after which the attached resume no longer counted. That fits a page that reloads when you refuse cooki
 - Fix: The "Closed the site's cookie banner" event now carries what was clicked: its tag, its words, a link's address without the query (or none when it can't be read), and whether a form holds it. If the page moved on at once, it says so. The click and its true/false result are unchanged.
 - Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/fill/cookie-banner.ts`, `apply-assistant/extension/test/cookie-banner-what-was-clicked.test.ts`
+
+## 2026-12-24
+- Problem: held: No button to go on with on <employer>.successfactors.eu
+- Cause: The site makes the new account inside the application form (email, password typed twice, then the questions, one "Apply" button). The navigator reads that page as a sign-in, and the sign-in step types the email and password but only recognises buttons worded like "Create account" or "Next", so it he
+- Fix: After "No button to go on with", on a page read as a sign-in that has an Apply button and more than the four account boxes, the navigator hands the page as it is to the normal form fill. That fills the rest and clicks Apply once, and one trace event records the hand-off; every other hold is unchange
+- Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-account-in-form.test.ts`
