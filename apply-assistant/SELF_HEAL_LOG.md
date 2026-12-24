@@ -296,3 +296,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The employer's site was temporarily down: after the click on "APPLY NOW" it said the career site was currently unavailable, and the same host worked hours later. Claude rightly answered "stuck", but that hold reason isn't one that self-heal's daily retry recognises, so the job was held for a person 
 - Fix: When Claude is stuck or says closed and the page or Claude says the site itself is down for now, the job is held as "The site says it's down for now, so it couldn't be reached" with a trace event, so self-heal's daily release puts it back after a day. Every other answer is held as before.
 - Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-site-down.test.ts`
+
+## 2026-12-24
+- Problem: held: Claude: Page says "…" The posting is no longer listed.
+- Cause: The closed-posting check didn't know the platform's wording "The job you are searching for is not available", so the page went to Claude, and a Claude "closed" is always held, never expired. I reproduced that wording being missed in Chromium; whether the real notice sat inside the top 1,200 characte
+- Fix: Adds a fallback pattern (job/position/posting… "you are searching/looking for" + not available/unavailable/no longer active/doesn't exist), tried only when the other closed-wording patterns find nothing and over the same top-of-page area, so such a page now expires the job.
+- Files: `apply-assistant/extension/src/autopilot/nav-page.ts`, `apply-assistant/extension/test/nav-closed-sought.test.ts`

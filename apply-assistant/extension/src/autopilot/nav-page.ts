@@ -52,6 +52,14 @@ export const CLOSED_ELSEWHERE =
   /p[áa]gina[^.·!?]{0,40}?\b(no|não|non) (existe|esiste)|page[^.·!?]{0,40}?n['’]existe (pas|plus)|seite[^.·!?]{0,30}?existiert nicht|(oferta|vacante|puesto|empleo|vaga|offre|poste|stelle|stellenanzeige|posizione|annuncio)[^.·!?]{0,30}?(ya no est[áa]|não est[áa] mais|n['’]est plus|ist nicht mehr|non è più) (dispon|verf[üu]gbar)/i;
 
 /**
+ * A removed posting worded as the one you're looking for ("The job you are searching for is not
+ * available.", a hosted careers platform's page for a posting taken down, at the posting's own
+ * address). Tried only when CLOSED, MISSING and CLOSED_ELSEWHERE find nothing.
+ */
+export const SOUGHT_GONE =
+  /\b(job|position|posting|opening|vacancy|requisition|role) (that )?you(['’]re| are) (searching|looking) for (is|was) (currently )?(unavailable|(not|no longer) (available|active|open))|\b(job|position|posting|opening|vacancy|requisition|role) (that )?you(['’]re| are) (searching|looking) for (does not|doesn['’]t|no longer) exists?\b/i;
+
+/**
  * A stated application deadline with its date ("Apply By 18 December 2026", "Closing date:
  * 2026-12-18"). Read only when no closed wording was found and nothing looks like Apply.
  */
@@ -116,6 +124,8 @@ export function readNavPage(): NavPage {
     /\b(position|posting|opening|vacancy|requisition) (was )?(not|could ?n[o']?t be|can ?n[o']?t be) found/i;
   const CLOSED_ELSEWHERE_IN =
     /p[áa]gina[^.·!?]{0,40}?\b(no|não|non) (existe|esiste)|page[^.·!?]{0,40}?n['’]existe (pas|plus)|seite[^.·!?]{0,30}?existiert nicht|(oferta|vacante|puesto|empleo|vaga|offre|poste|stelle|stellenanzeige|posizione|annuncio)[^.·!?]{0,30}?(ya no est[áa]|não est[áa] mais|n['’]est plus|ist nicht mehr|non è più) (dispon|verf[üu]gbar)/i;
+  const SOUGHT_GONE_IN =
+    /\b(job|position|posting|opening|vacancy|requisition|role) (that )?you(['’]re| are) (searching|looking) for (is|was) (currently )?(unavailable|(not|no longer) (available|active|open))|\b(job|position|posting|opening|vacancy|requisition|role) (that )?you(['’]re| are) (searching|looking) for (does not|doesn['’]t|no longer) exists?\b/i;
   const APPLY_IN =
     /^(apply( now| today| here| online| manually| for (this|the) (job|position|role|opening))?|apply on (the )?(company|employer)('?s)? (site|website)|start (your |an )?application|i'?m interested|submit (your )?(cv|resume|interest))$/i;
   const NEVER_IN =
@@ -146,13 +156,20 @@ export function readNavPage(): NavPage {
     closedMatch || missingMatch
       ? null
       : `${document.title} · ${headings} · ${text.slice(0, 1_200)}`.match(CLOSED_ELSEWHERE_IN);
+  // None of those: the posting worded as the one you're looking for, gone (near the top too).
+  const soughtMatch =
+    closedMatch || missingMatch || elsewhereMatch
+      ? null
+      : `${document.title} · ${headings} · ${text.slice(0, 1_200)}`.match(SOUGHT_GONE_IN);
   const closed = closedMatch
     ? closedMatch[0]
     : missingMatch
       ? missingMatch[0]
       : elsewhereMatch
         ? elsewhereMatch[0]
-        : null;
+        : soughtMatch
+          ? soughtMatch[0]
+          : null;
 
   const inputs = [
     ...document.querySelectorAll<HTMLInputElement>("input, select, textarea"),
