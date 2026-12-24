@@ -314,3 +314,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The job's only usable stored link was the employer's bare home page, which has no posting, so Claude rightly called it closed and the job was held. Still open: whether that link was the job's application link with a better job page link left unused, because the recordings only keep the link that was
 - Fix: The "Autopilot opened" event now records which of the job's links it opened, and the job page link when it opened the application link instead; nothing else changes.
 - Files: `apply-assistant/extension/src/autopilot/runner.ts`, `apply-assistant/extension/test/autopilot-opened-from.test.ts`
+
+## 2026-12-24
+- Problem: held: "…" needs you: Your answer "…" matches none of the form's choices
+- Cause: The form had a required Yes/No field titled like a text field ("Expected Salary"), and Claude mapped it to the saved salary amount, which matches neither choice. The second ask that should work out Yes or No from the saved answers never ran, because it only spotted yes/no fields by question wording 
+- Fix: cantTake` now also returns true when a field's only choices are Yes and No and the saved answer is neither, so the planner asks Claude once more for a Yes or No worked out from the saved answers (still checked by the unchanged pay gate). Nothing else changes.
+- Files: `apply-assistant/server/src/plan/planner.ts`, `apply-assistant/server/test/yes-no-misfit.test.ts`

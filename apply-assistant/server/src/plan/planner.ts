@@ -1024,7 +1024,10 @@ export function cantTake(label: string, choices: readonly string[], key: string,
   const yesNo = !YES_OR_NO.test(saved) && YES_NO_QUESTION.test(label) && !ASKS_MORE.test(label);
   if (!choices.length) return yesNo;
   // Amounts, dates and lists are matched to choices by their own rules.
-  return yesNo ? choices.some((c) => YES_OR_NO.test(c)) : bankKeyDef(key)?.kind === "text";
+  if (yesNo ? choices.some((c) => YES_OR_NO.test(c)) : bankKeyDef(key)?.kind === "text") return true;
+  // A field whose only choices are Yes and No, however it's worded ("Expected Salary"): no saved
+  // answer but a yes or a no fits it, so it's worked out from them.
+  return !YES_OR_NO.test(saved) && choices.every((c) => YES_OR_NO.test(c));
 }
 
 /**
