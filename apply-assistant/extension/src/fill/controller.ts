@@ -516,6 +516,8 @@ export class RunController {
 
   /** The page's whole plan (not just the steps of a "Fill from" or "Fix a field" pass). */
   private pageEntries: readonly PlanEntry[] = [];
+  /** What the page's plan left out (skipped as optional): the page's repair may still need it. */
+  private pageSkipped: readonly PlanEntry[] = [];
 
   private get wizard(): PagedDriver | null {
     return isPaged(this.driver) ? this.driver : null;
@@ -852,6 +854,7 @@ export class RunController {
     const asked = this.pageEntries.filter(
       (e) => e.type !== "file" && e.actionClass !== "protected" && !Array.isArray(e.value),
     ).slice(0, MAX_REPAIR_FIELDS);
+    asked.push(...(await this.skippedForRepair(asked)));
     if (!asked.length) return false;
     try {
       const fields = [];
@@ -885,13 +888,47 @@ export class RunController {
       const fixed = new Map(entries.map((e) => [e.ref, e]));
       await this.nextPage(this.pageStep, undefined, false, undefined, {
         entries,
-        all: this.pageEntries.map((e) => fixed.get(e.ref) ?? e),
+        all: [
+          ...this.pageEntries.map((e) => fixed.get(e.ref) ?? e),
+          ...entries.filter((e) => !this.pageEntries.some((p) => p.ref === e.ref)),
+        ],
       });
       return true;
     } catch (error) {
       this.trace.event("error", `Claude couldn't work out this page's problem: ${errorText(error)}`);
       return false;
     }
+  }
+
+  /**
+   * A field the plan skipped as optional may be the one the site refuses the page for: a
+   * required Yes/No question the reader named by its own first choice ("Yes", not required).
+   * Left out of the repair's list, Claude found "no ref to fix" and the application was held.
+   * The skipped fields still on the page (not hidden ones, uploads or protected ones) are
+   * offered after the rest, with the choices the page shows now.
+   */
+  private async skippedForRepair(asked: readonly PlanEntry[]): Promise<PlanEntry[]> {
+    const have = new Set(asked.map((e) => e.ref));
+    const skipped = this.pageSkipped.filter(
+      (e) =>
+        !have.has(e.ref) && e.source !== "hidden" && e.type !== "file" && e.actionClass !== "protected",
+    );
+    const room = MAX_REPAIR_FIELDS - asked.length;
+    if (!skipped.length || room <= 0 || !this.wizard) return [];
+    const read: readonly { readonly ref: string; readonly options: readonly string[] }[] =
+      (await this.wizard.readPage().catch(() => null))?.fields ?? [];
+    const there = skipped.flatMap((e) => {
+      const field = read.find((f) => f.ref === e.ref);
+      if (!field) return [];
+      return [{ ...e, optionValues: field.options.length ? [...field.options] : e.optionValues }];
+    });
+    if (there.length)
+      this.trace.event(
+        "decision",
+        `The site refused the page: ${there.length} field(s) the plan skipped are asked about too (${there.map((e) => `"${e.label}"`).join(", ").slice(0, 200)})`,
+        { data: { refs: there.map((e) => e.ref) } },
+      );
+    return there.slice(0, room);
   }
 
   /** Autopilot gave up on this run (it stopped responding): nothing more is filled or sent. */
@@ -1701,6 +1738,7 @@ export class RunController {
         ? preplanned.all.filter((e) => !this.leftAlone.has(e.ref))
         : kept;
       if (whole.length) this.pageEntries = inFillOrder(whole, true);
+      if (whole.length) this.pageSkipped = whole.filter((e) => e.status === "skip");
       this.state = begin(entries);
       if (!this.state.paused) this.shownAtPause = null;
       this.claudeTakes(choice);

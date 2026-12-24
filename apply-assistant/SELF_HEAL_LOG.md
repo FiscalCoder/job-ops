@@ -272,3 +272,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The job link reached a CDN's "504 Gateway Timeout" error page. The navigator only recognises the browser's own error pages, so it read the page once, gave it to Claude, Claude called it closed, and the job was held without the page ever being loaded again. It happened twice, on two days, both on the
 - Fix: On such a page the navigator records an event, waits 15, 30, then 45 seconds, and opens the same address again, up to three times; this is a plain page load, so no form is ever sent twice. If the error page is still there, it records that and goes on to Claude as before, so the recordings now show w
 - Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-server-error-reload.test.ts`
+
+## 2026-12-24
+- Problem: held: The page says: Please enter all required fields:Please enter all required fields:This is a required field
+- Cause: A required Yes/No question was read as an optional field named "Yes", so the plan skipped it. When the site refused Next, the page repair was given only the fields being filled, so Claude had no field to fix and the application was held.
+- Fix: The controller keeps the page's skipped plan entries. When the site refuses the page, the repair is also offered those still on the page (not hidden, uploads or protected), after the usual ones and with their choices as shown now, and a trace event names them; a field Claude fixes is filled like any
+- Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/test/repair-skipped-field.test.ts`
