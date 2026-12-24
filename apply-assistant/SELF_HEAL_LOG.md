@@ -302,3 +302,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The closed-posting check didn't know the platform's wording "The job you are searching for is not available", so the page went to Claude, and a Claude "closed" is always held, never expired. I reproduced that wording being missed in Chromium; whether the real notice sat inside the top 1,200 characte
 - Fix: Adds a fallback pattern (job/position/posting… "you are searching/looking for" + not available/unavailable/no longer active/doesn't exist), tried only when the other closed-wording patterns find nothing and over the same top-of-page area, so such a page now expires the job.
 - Files: `apply-assistant/extension/src/autopilot/nav-page.ts`, `apply-assistant/extension/test/nav-closed-sought.test.ts`
+
+## 2026-12-24
+- Problem: held: "…" needs you: Claude couldn't set it: The consent checkbox is already checked in the outline and screenshot, so I made no changes.
+- Cause: On forms built the Rails way, a hidden input with the checkbox's name and the value "0" comes first, so the name ref found it instead of the box. Clicking it threw "not clickable", and every check read "0", so a box Claude had really ticked still counted as unset and the run was held.
+- Fix: When a fill fails and the ref's first match is a hidden input, the fill is tried again on the same ref with hidden inputs left out. Reading back such a ref reads the real field instead of the hidden "0", and a hidden input on its own still reads its own value.
+- Files: `apply-assistant/extension/src/fill/generic-driver.ts`, `apply-assistant/extension/test/hidden-twin-checkbox.test.ts`

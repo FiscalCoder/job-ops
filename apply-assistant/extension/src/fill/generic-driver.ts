@@ -410,6 +410,53 @@ export class GenericDriver extends TrustedDriver {
     value: string | readonly string[] | null,
     resume?: ResumeFile,
   ): Promise<FillOutcome> {
+    const outcome = await this.fillOnce(entry, value, resume);
+    if (outcome.ok || value === null) return outcome;
+    // The ref found a hidden input first (Rails' twin of a checkbox): the field it stands beside.
+    const twin = await this.shownTwin(entry.ref);
+    if (!twin) return outcome;
+    const again = await this.fillOnce({ ...entry, ref: twin }, value, resume);
+    return again.ok
+      ? again
+      : { ok: false, reason: `${outcome.reason}; the field beside its hidden input: ${again.reason}` };
+  }
+
+  /**
+   * Rails' check_box (and forms built the same way) puts a hidden input with the box's name just
+   * before it, so an unticked box still sends "0". A ref by that name (the page reader's own for
+   * a checkbox, or Claude's) finds the hidden one first: it can't be clicked or typed into, and
+   * it reads "0" whether the box is ticked or not. Then: the same ref without hidden inputs, when
+   * that finds a field. Null otherwise.
+   */
+  private shownTwin(ref: string): Promise<string | null> {
+    if (ref.includes(">>>") || ref.startsWith("pierce/")) return Promise.resolve(null);
+    const twin = `:is(${ref}):not([type="hidden"])`;
+    return this.frame
+      .evaluate(
+        (ref, twin) => {
+          try {
+            const first = document.querySelector(ref);
+            return (
+              first?.tagName === "INPUT" &&
+              (first as HTMLInputElement).type === "hidden" &&
+              document.querySelector(twin) !== null
+            );
+          } catch {
+            return false;
+          }
+        },
+        ref,
+        twin,
+      )
+      .then((found) => (found ? twin : null))
+      .catch(() => null);
+  }
+
+  private async fillOnce(
+    entry: PlanEntry,
+    value: string | readonly string[] | null,
+    resume?: ResumeFile,
+  ): Promise<FillOutcome> {
     if (value === null) return { ok: false, reason: "Nothing to fill" };
     const wanted = Array.isArray(value) ? value : [value as string];
     try {
@@ -1279,8 +1326,11 @@ export class GenericDriver extends TrustedDriver {
         };
   }
 
-  private readBackRef(ref: string): Promise<string> {
-    return this.frame.evaluate(shownValue, ref).catch(() => "");
+  private async readBackRef(ref: string): Promise<string> {
+    const shown = await this.frame.evaluate(shownValue, ref).catch(() => "");
+    // A hidden input found first ("0" beside a Rails checkbox) shows nothing of the field itself.
+    const twin = await this.shownTwin(ref);
+    return twin ? this.frame.evaluate(shownValue, twin).catch(() => "") : shown;
   }
 
   async readBack(entry: PlanEntry): Promise<string> {
