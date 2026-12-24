@@ -82,6 +82,16 @@ export function serverErrorOf(info: Pick<NavPage, "title" | "text" | "form" | "c
   return (info.text.slice(0, 300).match(SERVER_ERROR) ?? info.title.match(SERVER_ERROR))?.[0] ?? null;
 }
 
+/**
+ * The careers site itself says it's down for now, often still showing the posting and its Apply
+ * (a notice after Apply: "the career site is currently unavailable"; an "Unplanned Outage" page;
+ * maintenance). It says nothing about the posting.
+ */
+export const SITE_DOWN =
+  /\b(?:career ?site|site|website|service|system|portal|server)s? (?:is |are )?(?:currently |temporarily )+(?:unavailable|down|offline)\b|\b(?:unplanned|planned|scheduled) (?:outage|maintenance)\b|\b(?:under|down for) maintenance\b/i;
+/** How such a hold starts. Its "couldn't be reached" makes release-holds --temporary put the job back a day later. */
+export const SITE_DOWN_HELD = "The site says it's down for now, so it couldn't be reached";
+
 /** How long a frame or the tab's picture is waited for when keeping the page a sign-in held on. */
 const HELD_READ_MS = 5_000;
 const HELD_SNAPSHOT_MS = 20_000;
@@ -682,6 +692,18 @@ async function walk(
               ),
               HELD_SNAPSHOT_MS,
             );
+          // Stuck or "closed" because the site says it's down for now: held as a site that couldn't
+          // be reached, so it's tried again a day later instead of waiting for a person.
+          const down =
+            answer.action === "stuck" || answer.action === "closed"
+              ? `${info.title} · ${info.text} · ${answer.why}`.match(SITE_DOWN)?.[0]
+              : undefined;
+          if (down) {
+            deps.trace.event("navigate", `The site says it's down for now ("${down}"): held to be tried again a day later`, {
+              data: { url: info.url, down, action: answer.action },
+            });
+            return { kind: "stuck", tabId, url: info.url, reason: `${SITE_DOWN_HELD} ("${down}"). Claude: ${answer.why}` };
+          }
           return { kind: answer.action, tabId, url: info.url, reason: `Claude: ${answer.why}` };
         }
         ref = again || answer.ref;

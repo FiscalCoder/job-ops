@@ -290,3 +290,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The page's reader found nothing clickable, so Claude could only name the button by its words ("Apply Now"), which the navigator can't click, and the job was held. Why the reader saw nothing is still open, because nothing of the page was kept: the page was built in open shadow roots, closed shadow ro
 - Fix: When the reader finds nothing clickable and Claude still answers "click" or "stuck", the navigator records one event per page. For each frame it gives buttons and links in the page and in open shadow roots, custom elements with no open root, window-sized canvases, iframes, the total frame count, the
 - Files: `apply-assistant/extension/src/autopilot/nav-makeup.ts`, `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-nothing-clickable-makeup.test.ts`
+
+## 2026-12-24
+- Problem: held: Claude: Page says the career site is currently unavailable. APPLY NOW already clicked with no change, and the posting isn't marked closed.
+- Cause: The employer's site was temporarily down: after the click on "APPLY NOW" it said the career site was currently unavailable, and the same host worked hours later. Claude rightly answered "stuck", but that hold reason isn't one that self-heal's daily retry recognises, so the job was held for a person 
+- Fix: When Claude is stuck or says closed and the page or Claude says the site itself is down for now, the job is held as "The site says it's down for now, so it couldn't be reached" with a trace event, so self-heal's daily release puts it back after a day. Every other answer is held as before.
+- Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-site-down.test.ts`
