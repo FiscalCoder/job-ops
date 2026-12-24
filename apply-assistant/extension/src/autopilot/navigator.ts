@@ -63,6 +63,24 @@ const BROKEN_TITLE = /can'?t be reached|isn'?t working|took too long to respond|
 const OFFLINE =
   /ERR_(INTERNET_DISCONNECTED|NETWORK_CHANGED|PROXY_\w+|TUNNEL_\w+|SOCKS_\w+|ADDRESS_UNREACHABLE|NETWORK_ACCESS_DENIED)/;
 
+/**
+ * The site's server, or the CDN in front of it, answered with its own error page ("504 Gateway
+ * Timeout", "The request could not be satisfied"): a moment's failure that says nothing about the
+ * posting. Only in the title or at the top of a page with no form, Apply or closed wording.
+ */
+export const SERVER_ERROR =
+  /\b50[234]\b[\s:–-]*(?:bad gateway|service (?:temporarily )?unavailable|gateway time-?out)|\b(?:bad gateway|gateway time-?out)\b|the request could not be satisfied/i;
+/** Such a page is loaded again this many times, waiting this long more each time (a CDN keeps its error ~10s). */
+const SERVER_ERROR_TRIES = 3;
+const SERVER_ERROR_WAIT_MS = 15_000;
+
+/** The page's words that make it the server's error page, or null. */
+export function serverErrorOf(info: Pick<NavPage, "title" | "text" | "form" | "closed" | "apply">): string | null {
+  if (info.form || info.closed || info.apply.length) return null;
+  // The page's top first: it usually gives the status ("504 Gateway Timeout"), the title only words.
+  return (info.text.slice(0, 300).match(SERVER_ERROR) ?? info.title.match(SERVER_ERROR))?.[0] ?? null;
+}
+
 /** How long a frame or the tab's picture is waited for when keeping the page a sign-in held on. */
 const HELD_READ_MS = 5_000;
 const HELD_SNAPSHOT_MS = 20_000;
@@ -435,6 +453,8 @@ async function walk(
   let drawing = 0;
   /** Pages (pathOf) watched for still drawing after Claude was stuck on them. */
   const watched = new Set<string>();
+  /** Times the server's error page was loaded again. */
+  let serverReloads = 0;
   for (let hop = 0; hop <= MAX_HOPS; hop++) {
     if (deps.stopped()) return { kind: "stuck", tabId, url: "", reason: "You stopped it" };
     await waitForTabSettled(tabId);
@@ -476,6 +496,29 @@ async function walk(
           reason: `${offline ? "No internet connection" : "The link is broken"} (${info.text.match(BROKEN_CODE)?.[0] ?? info.title.slice(0, 80)})`,
           unreachable: true,
         };
+      }
+      // The server's error page: loaded again (its address, never a form sent again) after a wait.
+      // Still there after the last try: on as before.
+      const serverError = serverErrorOf(info);
+      if (serverError && serverReloads < SERVER_ERROR_TRIES && !deps.stopped()) {
+        serverReloads++;
+        const wait = SERVER_ERROR_WAIT_MS * serverReloads;
+        deps.trace.event(
+          "navigate",
+          `The site answered with its error page ("${serverError}"): loading it again in ${wait / 1000}s (${serverReloads} of ${SERVER_ERROR_TRIES})`,
+          { data: { url: info.url, title: info.title, error: serverError, reload: serverReloads } },
+        );
+        history.push(`the site showed its error page "${serverError}", so the page was loaded again`);
+        await new Promise((r) => setTimeout(r, wait));
+        await chrome.tabs.update(tabId, { url: info.url });
+        hop--;
+        continue;
+      }
+      if (serverError && serverReloads === SERVER_ERROR_TRIES) {
+        serverReloads++;
+        deps.trace.event("navigate", `Still the site's error page ("${serverError}") after ${SERVER_ERROR_TRIES} loads again`, {
+          data: { url: info.url, title: info.title, error: serverError },
+        });
       }
       if (hop === 0 && deps.link && endedOnHomePage(deps.link, info.url))
         return { kind: "closed", tabId, url: info.url, reason: "The job's link ends on the company's home page: the posting is gone" };

@@ -266,3 +266,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The site makes the new account inside the application form (email, password typed twice, then the questions, one "Apply" button). The navigator reads that page as a sign-in, and the sign-in step types the email and password but only recognises buttons worded like "Create account" or "Next", so it he
 - Fix: After "No button to go on with", on a page read as a sign-in that has an Apply button and more than the four account boxes, the navigator hands the page as it is to the normal form fill. That fills the rest and clicks Apply once, and one trace event records the hand-off; every other hold is unchange
 - Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-account-in-form.test.ts`
+
+## 2026-12-24
+- Problem: held: Claude: Page shows "…" from CloudFront. It's an error page with no application elements.
+- Cause: The job link reached a CDN's "504 Gateway Timeout" error page. The navigator only recognises the browser's own error pages, so it read the page once, gave it to Claude, Claude called it closed, and the job was held without the page ever being loaded again. It happened twice, on two days, both on the
+- Fix: On such a page the navigator records an event, waits 15, 30, then 45 seconds, and opens the same address again, up to three times; this is a plain page load, so no form is ever sent twice. If the error page is still there, it records that and goes on to Claude as before, so the recordings now show w
+- Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-server-error-reload.test.ts`
