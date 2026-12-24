@@ -308,3 +308,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: On forms built the Rails way, a hidden input with the checkbox's name and the value "0" comes first, so the name ref found it instead of the box. Clicking it threw "not clickable", and every check read "0", so a box Claude had really ticked still counted as unset and the run was held.
 - Fix: When a fill fails and the ref's first match is a hidden input, the fill is tried again on the same ref with hidden inputs left out. Reading back such a ref reads the real field instead of the hidden "0", and a hidden input on its own still reads its own value.
 - Files: `apply-assistant/extension/src/fill/generic-driver.ts`, `apply-assistant/extension/test/hidden-twin-checkbox.test.ts`
+
+## 2026-12-24
+- Problem: held: Claude: The job link landed on the <employer> generic homepage, which sells golf simulators. It shows no job posting or apply option, so the posting was l
+- Cause: The job's only usable stored link was the employer's bare home page, which has no posting, so Claude rightly called it closed and the job was held. Still open: whether that link was the job's application link with a better job page link left unused, because the recordings only keep the link that was
+- Fix: The "Autopilot opened" event now records which of the job's links it opened, and the job page link when it opened the application link instead; nothing else changes.
+- Files: `apply-assistant/extension/src/autopilot/runner.ts`, `apply-assistant/extension/test/autopilot-opened-from.test.ts`

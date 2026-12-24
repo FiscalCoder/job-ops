@@ -285,7 +285,11 @@ export class Autopilot {
     if (tab.id === undefined) return;
     const trace = new TraceRecorder(this.deps.client, item.jobId);
     const help = this.deps.unattended?.help(item.jobId);
-    trace.event("autopilot", `Autopilot opened ${link}`, { data: { link, score: item.score } });
+    // Which of the job's links it was, and its job page when that's another: an application link
+    // that's only the company's home page says nothing of whether the job page showed the posting.
+    const from = ats ? "posting" : link === item.applicationLink ? "application link" : "job page";
+    const other = from === "application link" && item.jobUrl && item.jobUrl !== link ? { jobUrl: item.jobUrl } : {};
+    trace.event("autopilot", `Autopilot opened ${link}`, { data: { link, score: item.score, from, ...other } });
     const stopped = () =>
       this.stopped || this.skipping || this.givenUp.has(item.jobId);
     // Anything going wrong while looking is put to you, never skipped silently.
