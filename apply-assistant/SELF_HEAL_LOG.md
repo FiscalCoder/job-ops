@@ -284,3 +284,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: Puppeteer throws "Node is either not clickable or not an Element" when no part of the button is inside the window after it scrolls; the button-picker only checks size and visibility. The email and … fields were clicked the same way 200 ms earlier, which rules out a hidden tab or a zero-size window. 
 - Fix: When the Next or Submit click fails, the controller now logs an `unclickable` trace event, then holds as before. The event says whether the button has a box, whether it is outside the window and why (page scrolling off, fixed or clipped panel), what a click at its middle would hit, whether it is in 
 - Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/fill/unclickable.ts`, `apply-assistant/extension/test/onward-unclickable-trace.test.ts`
+
+## 2026-12-24
+- Problem: held: Claude: Screenshot shows an Apply Now button, but the outline lists no clickable elements. The earlier Apply Now <employer> failed, and no form is visible
+- Cause: The page's reader found nothing clickable, so Claude could only name the button by its words ("Apply Now"), which the navigator can't click, and the job was held. Why the reader saw nothing is still open, because nothing of the page was kept: the page was built in open shadow roots, closed shadow ro
+- Fix: When the reader finds nothing clickable and Claude still answers "click" or "stuck", the navigator records one event per page. For each frame it gives buttons and links in the page and in open shadow roots, custom elements with no open root, window-sized canvases, iframes, the total frame count, the
+- Files: `apply-assistant/extension/src/autopilot/nav-makeup.ts`, `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-nothing-clickable-makeup.test.ts`

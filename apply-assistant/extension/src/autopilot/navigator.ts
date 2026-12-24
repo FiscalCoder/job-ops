@@ -17,6 +17,7 @@ import { type Capture, errorText, type TraceRecorder } from "../trace/recorder";
 import { isWorkdayApply } from "../track/job-match";
 import type { WallResult } from "../unattended/wall";
 import { NEVER, type NavPage, pastDeadline, readNavPage, SECURITY_CHECK } from "./nav-page";
+import { type PageMakeup, readPageMakeup } from "./nav-makeup";
 
 /**
  * Autopilot (AUTOPILOT_PLAN.md §C): from a job's link to its application form, in your visible
@@ -157,6 +158,40 @@ export async function traceSignupHints(page: Pick<Page, "mainFrame">, trace: Pic
     "navigate",
     `Ways to make an account on the sign-in it held on: ${said.length ? said.slice(0, 8).join(", ") : "nothing worded as one"}`.slice(0, 600),
     { data: { frames } },
+  );
+}
+
+/** Frames looked into for that (readFrames reads the first 6 only: one past them is a cause too). */
+const MAKEUP_FRAMES = 12;
+
+/**
+ * Nothing read as clickable on a page where Claude still saw something to click (an "Apply Now"
+ * named by its words, no ref): one event with what each frame is made of, so the next such hold
+ * shows why (shadow roots, a canvas, a div with a handler, frames past those read). Nothing else
+ * changes.
+ */
+export async function traceNothingClickable(
+  page: Pick<Page, "mainFrame">,
+  url: string,
+  answer: { readonly action: string; readonly ref: string; readonly why: string },
+  trace: Pick<TraceRecorder, "event">,
+): Promise<void> {
+  const words = /^(\d+:)?e\d+$/.test(answer.ref) ? "" : answer.ref;
+  const main = page.mainFrame();
+  const all = [main, ...main.childFrames()];
+  const frames: ({ url: string } & PageMakeup)[] = [];
+  for (const frame of all.slice(0, MAKEUP_FRAMES)) {
+    const read = await atMost(frame.evaluate(readPageMakeup, words), HELD_READ_MS);
+    if (read) frames.push({ url: frame.url().slice(0, 200), ...read });
+  }
+  const said = frames.map(
+    (f, i) =>
+      `frame ${i}: ${f.shownClickables}/${f.clickables} clickables shown, ${f.openShadowRoots} open shadow roots with ${f.shadowClickables}, ${f.hostsWithoutRoot} custom elements without one, ${f.canvases} canvases, ${f.iframes} frames, text ${f.textLength}${f.worded.length ? `, "${words}": ${f.worded.map((w) => `${w.tag}${w.shadow ? " in shadow" : ""}${w.clickable ? " clickable" : ""}${w.pointer ? " pointer" : ""}${w.handler ? " onclick" : ""}${w.shown ? "" : " hidden"}`).join(", ")}` : ""}`,
+  );
+  trace.event(
+    "navigate",
+    `Nothing read as clickable on ${url.slice(0, 120)}, Claude said ${answer.action}${words ? ` "${words}"` : ""}: ${all.length} frame(s); ${said.join("; ")}`.slice(0, 600),
+    { data: { url, action: answer.action, words, why: answer.why, frameCount: all.length, frames } },
   );
 }
 
@@ -453,6 +488,8 @@ async function walk(
   let drawing = 0;
   /** Pages (pathOf) watched for still drawing after Claude was stuck on them. */
   const watched = new Set<string>();
+  /** Pages (pathOf) whose makeup was traced when nothing on them read as clickable. */
+  const madeUp = new Set<string>();
   /** Times the server's error page was loaded again. */
   let serverReloads = 0;
   for (let hop = 0; hop <= MAX_HOPS; hop++) {
@@ -594,6 +631,12 @@ async function walk(
             screenshot: { data: String(shot), mediaType: "image/jpeg" },
           })
           .catch((error: unknown) => ({ action: "stuck" as const, ref: "", why: errorText(error), cost: 0, spent: 0 }));
+        // Nothing read as clickable, yet Claude sees something to click or is stuck: what the
+        // page is made of is kept (once per page), so the cause shows next time.
+        if (!info.outline && (answer.action === "click" || answer.action === "stuck") && !madeUp.has(pathOf(info.url))) {
+          madeUp.add(pathOf(info.url));
+          await atMost(traceNothingClickable(page, info.url, answer, deps.trace), HELD_SNAPSHOT_MS);
+        }
         if (answer.action === "form") return { kind: "form", tabId, url: info.url };
         // Only an email to start with, no password: the form's first page, and its code comes after (Oracle).
         if (answer.action === "login" && !info.login && (await asksEmailOnly(page))) return { kind: "form", tabId, url: info.url };
