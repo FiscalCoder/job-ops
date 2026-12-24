@@ -70,6 +70,8 @@ import {
   stillShown,
   TrustedDriver,
 } from "./trusted";
+import { READ_MS, within } from "./trusted";
+import { describeUnclickable, readUnclickable, type Unclickable } from "./unclickable";
 import { WorkdayDriver } from "./workday-driver";
 
 // Kept importable from here, where they used to live.
@@ -1023,13 +1025,33 @@ export class RunController {
       if (this.closed || this.holding) return;
       this.answeredProblems = [];
       this.started.clear();
-      await frame.click("[data-ac-send]");
+      await frame.click("[data-ac-send]").catch(async (error: unknown) => {
+        await this.traceUnclickable(frame, button.text, error);
+        throw error;
+      });
       await this.afterOnward(help, button.kind, since);
     } catch (error) {
       await this.hold(`Something went wrong: ${errorText(error)}`);
     } finally {
       if (this.onward === turn) this.onward = null;
     }
+  }
+
+  /**
+   * The Next or Submit click threw before reaching the page ("not clickable"): what the button
+   * was like then is told before the hold, so the trace says if it was hidden, out of reach or
+   * behind a form opened over the page. Nothing is clicked here; a read that fails adds nothing.
+   */
+  private async traceUnclickable(
+    frame: { evaluate: (read: typeof readUnclickable) => Promise<Unclickable | null> },
+    text: string,
+    error: unknown,
+  ): Promise<void> {
+    const seen = await within(() => frame.evaluate(readUnclickable), READ_MS).catch(() => undefined);
+    if (seen === undefined) return;
+    this.trace.event("unclickable", describeUnclickable(seen, text), {
+      data: { ...seen, error: errorText(error) },
+    });
   }
 
   /**

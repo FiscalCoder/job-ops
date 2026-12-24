@@ -278,3 +278,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: A required Yes/No question was read as an optional field named "Yes", so the plan skipped it. When the site refused Next, the page repair was given only the fields being filled, so Claude had no field to fix and the application was held.
 - Fix: The controller keeps the page's skipped plan entries. When the site refuses the page, the repair is also offered those still on the page (not hidden, uploads or protected), after the usual ones and with their choices as shown now, and a trace event names them; a field Claude fixes is filled like any
 - Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/test/repair-skipped-field.test.ts`
+
+## 2026-12-24
+- Problem: unconfirmed: Something went wrong: Node is either not clickable or not an Element
+- Cause: Puppeteer throws "Node is either not clickable or not an Element" when no part of the button is inside the window after it scrolls; the button-picker only checks size and visibility. The email and … fields were clicked the same way 200 ms earlier, which rules out a hidden tab or a zero-size window. 
+- Fix: When the Next or Submit click fails, the controller now logs an `unclickable` trace event, then holds as before. The event says whether the button has a box, whether it is outside the window and why (page scrolling off, fixed or clipped panel), what a click at its middle would hit, whether it is in 
+- Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/fill/unclickable.ts`, `apply-assistant/extension/test/onward-unclickable-trace.test.ts`
