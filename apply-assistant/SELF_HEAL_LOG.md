@@ -344,3 +344,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The click-through link landed on a job board whose posting only offers the board's own log-in or sign-up, so Claude rightly held the job; the navigator saves the page on a "stuck" answer but not on a sign-in answer with nothing to click, so this held page was never saved.
 - Fix: When Claude says a sign-in is needed and gives nothing to click, the navigator now saves the page and screenshot (capped at 20 seconds, as for "stuck") before holding, with the same hold reason as before.
 - Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-board-sign-up.test.ts`
+
+## 2026-12-25
+- Problem: unconfirmed: "…" needs you: Claude couldn't set it: Stopped after # turns
+- Cause: When none of the saved cities is listed on a required "preferred work location" list, Claude answers "unknown", and the closest-choice fallback skips Claude's answers. So the field went to the on-page operator with no value, which used all its turns scrolling for a city that isn't there, and the app
+- Fix: When Claude leaves a required preferred-place choice list unanswered, Claude now picks the closest listed choice to the saved preferred cities (or current city) and country, and the pick is remembered. It's filled as an answer to confirm, flagged for review, and only if the pick is one of the listed
+- Files: `apply-assistant/server/src/plan/plans-service.ts`, `apply-assistant/server/test/plan-preferred-place.test.ts`

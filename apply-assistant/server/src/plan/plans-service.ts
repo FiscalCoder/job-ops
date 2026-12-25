@@ -32,6 +32,7 @@ import {
   locationSettles,
   citizenOf,
   type PlanInput,
+  type PlanEntry,
   summarise,
 } from "./planner.js";
 import {
@@ -120,6 +121,12 @@ const SCHOOL_FIELD =
 const NO_MATCH = "NO MATCH";
 /** The planner's reason when a saved answer is none of a dropdown's choices. */
 const NO_CHOICE_MATCH = /matches none of the form's choices/i;
+/** A preference among places ("What is your preferred work location?", "Preferred office"). */
+const PREFERRED_PLACE =
+  /\bprefer(red|ence)?\b.{0,30}\b(locations?|cit(y|ies)|offices?|hubs?|places?)\b|\b(locations?|cit(y|ies)|offices?|hubs?)\b.{0,30}\bprefer(red|ence)?\b/i;
+/** Whether you may work there: answered from your saved answers only, never picked by closeness. */
+const WORK_RIGHTS =
+  /\b(legal(ly)?|authori[sz]|permit|eligib|visa|sponsor|citizen|nationalit|right to work|residen)/i;
 /** Broader searches Claude may suggest for one answer. */
 const MAX_SEARCH_TERMS = 4;
 /** Applications whose form pages are remembered (multi-page forms), and pages per form. */
@@ -511,10 +518,64 @@ export function createPlans(deps: PlansDeps) {
   }
 
   /**
+   * A required "preferred work location" list none of your places is on (a remote role's hubs):
+   * Claude's question mapping says "unknown", and its takeover then scrolled the list for a city
+   * that isn't there until its turns ran out. Claude picks the closest listed place to your saved
+   * cities instead (remembered), to confirm. Never a question about the right to work there.
+   */
+  async function closestPlace(
+    claude: NonNullable<typeof answerer>,
+    jobId: string,
+    job: Awaited<ReturnType<JobOpsApi["getJob"]>>,
+    resume: ResumeFacts,
+    entry: PlanEntry,
+    field: FormSchema["fields"][number] | undefined,
+    savedOnly: boolean,
+  ): Promise<PlanEntry> {
+    if (
+      entry.status !== "needs-you" ||
+      !entry.source.startsWith("claude:") ||
+      entry.value !== null ||
+      !field?.required ||
+      !field.options.length ||
+      (field.type !== "select" && field.type !== "multiselect") ||
+      !PREFERRED_PLACE.test(field.label) ||
+      WORK_RIGHTS.test(field.label)
+    )
+      return entry;
+    const bank = bankMap();
+    const cities = bank.get("work.preferred_cities")?.trim() || bank.get("location.current_city")?.trim();
+    if (!cities) return entry;
+    const country = bank.get("location.current_country")?.trim();
+    const wanted = country ? `${cities} (${country})` : cities;
+    const answer = await closest(claude, jobId, job, resume, {
+      label: field.label,
+      wanted,
+      options: field.options.map((o) => o.label),
+      savedOnly,
+    }).catch((error: unknown) => {
+      if (error instanceof NeedsClaudeError) throw error;
+      return null;
+    });
+    const option = field.options.find((o) => o.label === answer?.value);
+    if (!option) return entry;
+    return {
+      ...entry,
+      status: "fill",
+      value: field.type === "multiselect" ? [option.label] : option.label,
+      optionValues: [option.value],
+      actionClass: "confirm",
+      reason: `Claude picked the closest to "${wanted}"`,
+      check: `None of your places is listed: "${option.label}" picked as the closest`,
+    };
+  }
+
+  /**
    * A dropdown answered from your resume (Degree) or your saved answers whose choices word it
    * differently ("B.com" vs "Bachelors of Commerce", "Immediately" vs "0-15 days"): Claude picks
    * the closest of the form's own choices (a fact only ever as itself or its broader category).
-   * Not for Claude's own answers: those were picked from the choices already.
+   * Not for Claude's own answers: those were picked from the choices already (a place you prefer
+   * that Claude left unanswered goes to closestPlace).
    */
   async function withClosestChoices(
     jobId: string,
@@ -539,7 +600,7 @@ export function createPlans(deps: PlansDeps) {
           !wanted.trim() ||
           !field?.options.length
         )
-          return entry;
+          return closestPlace(claude, jobId, job, resume, entry, field, savedOnly);
         const answer = await closest(claude, jobId, job, resume, {
           label: field.label,
           wanted,
