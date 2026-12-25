@@ -338,3 +338,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The job link reached the site's CDN, which spent about 10 seconds trying to reach the site's server and then showed its "504 Gateway Timeout" page; this happened on all four attempts at this site, the page was read once, and Claude called it closed, so the job was held. A fix from 12-24 now reloads 
 - Fix: When the server's error page is still there after the three reloads, the navigator returns Claude's answer as before plus the error's words, and the unattended run holds the job as "The site kept answering with its error page, so it couldn't be reached (…)", which release-holds puts back a day later
 - Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/src/autopilot/runner.ts`, `apply-assistant/extension/test/autopilot-server-error-held.test.ts`, `apply-assistant/extension/test/nav-server-error-stays.test.ts`
+
+## 2026-12-25
+- Problem: held: Claude: Built In requires logging in or signing up to apply; the "…" button opens sign-in. No application form is shown.
+- Cause: The click-through link landed on a job board whose posting only offers the board's own log-in or sign-up, so Claude rightly held the job; the navigator saves the page on a "stuck" answer but not on a sign-in answer with nothing to click, so this held page was never saved.
+- Fix: When Claude says a sign-in is needed and gives nothing to click, the navigator now saves the page and screenshot (capped at 20 seconds, as for "stuck") before holding, with the same hold reason as before.
+- Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-board-sign-up.test.ts`

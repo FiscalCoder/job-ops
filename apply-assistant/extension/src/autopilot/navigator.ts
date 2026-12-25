@@ -783,6 +783,15 @@ async function walk(
               ),
               HELD_SNAPSHOT_MS,
             );
+          // Claude's sign-in answer with nothing to click (a job board's own "Log in to apply"): kept
+          // the same way, since nothing else showed the page it was held on. The hold is unchanged.
+          if (answer.action !== "stuck" && answer.action !== "closed")
+            await atMost(
+              Promise.resolve().then(() =>
+                deps.trace.snapshot(`Claude: sign-in held: ${answer.why}`.slice(0, 200), heldSignInCapture(page)),
+              ),
+              HELD_SNAPSHOT_MS,
+            );
           // Stuck or "closed" because the site says it's down for now: held as a site that couldn't
           // be reached, so it's tried again a day later instead of waiting for a person.
           const down =
