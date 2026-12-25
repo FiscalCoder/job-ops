@@ -350,3 +350,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: When none of the saved cities is listed on a required "preferred work location" list, Claude answers "unknown", and the closest-choice fallback skips Claude's answers. So the field went to the on-page operator with no value, which used all its turns scrolling for a city that isn't there, and the app
 - Fix: When Claude leaves a required preferred-place choice list unanswered, Claude now picks the closest listed choice to the saved preferred cities (or current city) and country, and the pick is remembered. It's filled as an answer to confirm, flagged for review, and only if the pick is one of the listed
 - Files: `apply-assistant/server/src/plan/plans-service.ts`, `apply-assistant/server/test/plan-preferred-place.test.ts`
+
+## 2026-12-25
+- Problem: unconfirmed: No Next or Submit button found
+- Cause: On this site's application form, the button finder (`readOnward`) found no Next or Submit on every run that reached the end (4 of 4), even with the form fully filled; nothing recorded shows the button, so whether its wording is unknown, it sits in a header or nav, it isn't a button element, or it is
+- Fix: When no Next or Submit is found, the run now records a `no-onward` trace event listing the page's buttons (words, tag, type, shown, disabled, in a form with fields, in a header/nav/footer, after a filled field) plus counts of forms, dialogs and frames, then holds exactly as before.
+- Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/fill/no-onward.ts`, `apply-assistant/extension/test/no-onward-trace.test.ts`

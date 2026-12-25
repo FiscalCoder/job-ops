@@ -72,6 +72,7 @@ import {
 } from "./trusted";
 import { READ_MS, within } from "./trusted";
 import { describeUnclickable, readUnclickable, type Unclickable } from "./unclickable";
+import { describeNoOnward, type NoOnward, readNoOnward } from "./no-onward";
 import { WorkdayDriver } from "./workday-driver";
 
 // Kept importable from here, where they used to live.
@@ -999,6 +1000,7 @@ export class RunController {
         if (this.closed || this.holding) return;
         button = await frame.evaluate(readOnward);
       }
+      if (!button) await this.traceNoOnward(frame);
       if (!button) return await this.hold("No Next or Submit button found");
       if (button.disabled)
         return await this.hold(`"${button.text}" can't be clicked: the form isn't complete`);
@@ -1052,6 +1054,17 @@ export class RunController {
     this.trace.event("unclickable", describeUnclickable(seen, text), {
       data: { ...seen, error: errorText(error) },
     });
+  }
+
+  /**
+   * No Next or Submit found on a filled page: the page's buttons as the finder saw them are told
+   * before the hold, so the trace says what the send button was like (its words, where it sits,
+   * shown or not). Nothing is clicked here; a read that fails adds nothing.
+   */
+  private async traceNoOnward(frame: { evaluate: (read: typeof readNoOnward) => Promise<NoOnward> }): Promise<void> {
+    const seen = await within(() => frame.evaluate(readNoOnward), READ_MS).catch(() => undefined);
+    if (!seen || this.closed || this.holding) return;
+    this.trace.event("no-onward", describeNoOnward(seen), { data: seen });
   }
 
   /**
