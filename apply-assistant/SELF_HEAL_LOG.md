@@ -356,3 +356,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: On this site's application form, the button finder (`readOnward`) found no Next or Submit on every run that reached the end (4 of 4), even with the form fully filled; nothing recorded shows the button, so whether its wording is unknown, it sits in a header or nav, it isn't a button element, or it is
 - Fix: When no Next or Submit is found, the run now records a `no-onward` trace event listing the page's buttons (words, tag, type, shown, disabled, in a form with fields, in a header/nav/footer, after a filled field) plus counts of forms, dialogs and frames, then holds exactly as before.
 - Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/fill/no-onward.ts`, `apply-assistant/extension/test/no-onward-trace.test.ts`
+
+## 2026-12-25
+- Problem: held: "…" needs you: Field not found on the page; fill it yourself; no Claude steps: the field isn't on the page, so there's nothing for Claude to work
+- Cause: Claude's read of the page began before the site redrew the form with new counter-made ids. It came back after the run had already re-planned from the redrawn page, replaced that fresh plan with ids that no longer existed, and the run held at "Country code" because its one re-read per page was spent.
+- Fix: When Claude's read comes back, fields it names that match nothing on the page are swapped for the current plan's fields that are on the page and that Claude's read doesn't name, placed where the missing ones were. A trace event records which were swapped.
+- Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/test/claude-read-drawn-again.test.ts`

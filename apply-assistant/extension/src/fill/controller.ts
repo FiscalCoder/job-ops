@@ -1874,7 +1874,7 @@ export class RunController {
     }
     const same = (a: PlanEntry, b: PlanEntry) =>
       a.status === b.status && JSON.stringify(a.value) === JSON.stringify(b.value);
-    const all = early.entries.filter((e) => !this.leftAlone.has(e.ref));
+    const all = await this.drawnSinceRead(early.entries.filter((e) => !this.leftAlone.has(e.ref)));
     const todo = all.filter((e) => {
       const before = done.get(e.ref);
       return !before || (before.state !== "you-did-it" && !same(before.entry, e));
@@ -1897,6 +1897,52 @@ export class RunController {
     );
     await this.nextPage(early.step, undefined, false, undefined, { entries: todo, all });
     return true;
+  }
+
+  /**
+   * Claude read the page as it was drawn when its read began. A page drawn again meanwhile (a
+   * URL change, an upload: new generated ids like `#input-7`) and planned again from what's on
+   * screen leaves Claude's refs matching nothing, and taking them over the fresh plan sends the
+   * run to fields that aren't there. Only then: those refs give way to the plan in progress's
+   * fields still on the page that Claude's read doesn't name (the same fields, drawn again).
+   * Unchanged when every ref is still there or the plan in progress has nothing else.
+   */
+  private async drawnSinceRead(entries: PlanEntry[]): Promise<PlanEntry[]> {
+    if (!(this.wizard instanceof GenericDriver) || !entries.length) return entries;
+    const named = new Set(entries.map((e) => e.ref));
+    const current = this.pageEntries.filter((e) => !named.has(e.ref));
+    if (!current.length) return entries;
+    const there = new Set(
+      await this.wizard
+        .where()
+        .frame.evaluate(
+          (refs: string[]) =>
+            refs.filter((ref) => {
+              try {
+                return !!(
+                  document.querySelector(ref) ??
+                  (window as unknown as { __acDeep?: (s: string) => Element | null }).__acDeep?.(ref)
+                );
+              } catch {
+                return false;
+              }
+            }),
+          [...named, ...current.map((e) => e.ref)],
+        )
+        .catch(() => null) ?? [...named],
+    );
+    const gone = entries.filter((e) => !there.has(e.ref));
+    const instead = current.filter((e) => there.has(e.ref));
+    if (!gone.length || !instead.length) return entries;
+    this.trace.event(
+      "decision",
+      `Claude's read of the page is older than the page (it was drawn again): ${gone.length} field(s) it named aren't there any more, the plan in progress's ${instead.length} are taken instead`,
+      { data: { gone: gone.map((e) => e.ref).slice(0, 40), instead: instead.map((e) => e.ref).slice(0, 40) } },
+    );
+    // In Claude's order, where the first field that's gone was.
+    const at = entries.findIndex((e) => !there.has(e.ref));
+    const kept = entries.filter((e) => there.has(e.ref));
+    return [...kept.slice(0, at), ...instead, ...kept.slice(at)];
   }
 
   /**
