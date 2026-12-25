@@ -348,6 +348,38 @@ function describe(ref: string): { text: string; href: string } | null {
   };
 }
 
+/** A job search that found nothing ("No results found", "0 jobs found"). */
+export const NO_RESULTS =
+  /\bno (matching )?(search )?(results|jobs|job openings|positions|openings|opportunities|vacancies) (were |was )?found\b|\b0 (results|jobs|positions|openings|opportunities) found\b|\bno (jobs|positions|openings|results) match(es|ed)? your (search|criteria|filters)\b|\byour search (returned|produced) no (results|jobs|matches)\b/i;
+
+/**
+ * A hosted careers site sends a removed posting's link to its job search, filtered by the
+ * posting's id, which finds nothing ("No results found"). Before anything was clicked, on a page
+ * the link redirected to, with no closed wording, no Apply, form or sign-in: the search's words,
+ * when they still show after one more wait (a list still loading says it for a moment); else null.
+ */
+export async function emptySearchAfterRedirect(
+  page: Pick<Page, "mainFrame">,
+  info: NavPage,
+  deps: Pick<Deps, "link" | "trace" | "stopped">,
+): Promise<string | null> {
+  if (!deps.link || pathOf(deps.link) === pathOf(info.url) || info.closed || info.form || info.login || info.apply.length)
+    return null;
+  const said = info.text.match(NO_RESULTS)?.[0];
+  if (!said || deps.stopped()) return null;
+  await new Promise((r) => setTimeout(r, DRAW_WAIT_MS));
+  const again = (await readFrames(page).catch(() => null))?.info;
+  const still = again && !again.form && !again.login && !again.apply.length ? (again.text.match(NO_RESULTS)?.[0] ?? null) : null;
+  deps.trace.event(
+    "navigate",
+    still
+      ? `The job's link redirected to a job search that found nothing ("${still}"): the posting was taken down`
+      : `The job's link redirected to a job search that said "${said}", but not ${DRAW_WAIT_MS / 1000}s later: read as before`,
+    { data: { link: deps.link, url: info.url, said, still } },
+  );
+  return still;
+}
+
 /** The page shows a box for your email and none for a password. */
 async function asksEmailOnly(page: Page): Promise<boolean> {
   const main = page.mainFrame();
@@ -572,6 +604,10 @@ async function walk(
       if (info.form) return { kind: "form", tabId, url: info.url };
       if (info.closed)
         return { kind: "closed", tabId, url: info.url, reason: `${PAGE_SAYS} "${info.closed}"` };
+      // No closed wording, but the job's link sent you to a job search that found nothing.
+      const emptySearch = hop === 0 ? await emptySearchAfterRedirect(page, info, deps) : null;
+      if (emptySearch)
+        return { kind: "closed", tabId, url: info.url, reason: `${PAGE_SAYS} "${emptySearch}" on the job search the job's link redirected to` };
       // A known system's posting, open: its run finds the form itself.
       if (deps.checkOnly && !applyBeforeRun(info, deps, hop)) return { kind: "form", tabId, url: info.url };
       // With an Apply button not tried yet, an email box is the header's sign-in or job alerts (Cisco), not in the way.

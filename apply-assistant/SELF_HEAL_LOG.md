@@ -320,3 +320,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The form had a required Yes/No field titled like a text field ("Expected Salary"), and Claude mapped it to the saved salary amount, which matches neither choice. The second ask that should work out Yes or No from the saved answers never ran, because it only spotted yes/no fields by question wording 
 - Fix: cantTake` now also returns true when a field's only choices are Yes and No and the saved answer is neither, so the planner asks Claude once more for a Yes or No worked out from the saved answers (still checked by the unchanged pay gate). Nothing else changes.
 - Files: `apply-assistant/server/src/plan/planner.ts`, `apply-assistant/server/test/yes-no-misfit.test.ts`
+
+## 2026-12-25
+- Problem: held: Claude: The job link redirected to a <employer> <employer> search page that says "…" The posting was taken down.
+- Cause: The job's link redirected, before anything was clicked, to the site's job search filtered by the job's id, which said "No results found" (a removed posting). The plain-code reader doesn't know that wording, so the page went to Claude, and a "closed" from Claude is always held rather than expired.
+- Fix: When no closed wording is found, the job's link redirected before any click, and the page has no Apply, form or sign-in but says "No results found" (or "0 jobs found", "no jobs match your search", and similar), the navigator reads it again 2.5 s later. If it still says so, it returns closed in the p
+- Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-redirect-empty-search.test.ts`
