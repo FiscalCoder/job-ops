@@ -47,6 +47,8 @@ export type NavOutcome =
       readonly reason: string;
       /** The browser's own error page, which says nothing about the posting. */
       readonly unreachable?: boolean;
+      /** The site's server error page ("504 Gateway Timeout") stayed after every load again: its words. */
+      readonly serverError?: string;
     };
 
 /** How a closed posting's reason starts when the page itself said so. */
@@ -85,6 +87,8 @@ export const SERVER_ERROR =
 /** Such a page is loaded again this many times, waiting this long more each time (a CDN keeps its error ~10s). */
 const SERVER_ERROR_TRIES = 3;
 const SERVER_ERROR_WAIT_MS = 15_000;
+/** How the hold starts when it stayed. Its "couldn't be reached" makes release-holds --temporary put the job back a day later. */
+export const SERVER_ERROR_HELD = "The site kept answering with its error page, so it couldn't be reached";
 
 /** The page's words that make it the server's error page, or null. */
 export function serverErrorOf(info: Pick<NavPage, "title" | "text" | "form" | "closed" | "apply">): string | null {
@@ -582,6 +586,8 @@ async function walk(
   const madeUp = new Set<string>();
   /** Times the server's error page was loaded again. */
   let serverReloads = 0;
+  /** The server's error page that was still there after the last load again. */
+  let serverStayed: string | null = null;
   for (let hop = 0; hop <= MAX_HOPS; hop++) {
     if (deps.stopped()) return { kind: "stuck", tabId, url: "", reason: "You stopped it" };
     await waitForTabSettled(tabId);
@@ -643,6 +649,7 @@ async function walk(
       }
       if (serverError && serverReloads === SERVER_ERROR_TRIES) {
         serverReloads++;
+        serverStayed = serverError;
         deps.trace.event("navigate", `Still the site's error page ("${serverError}") after ${SERVER_ERROR_TRIES} loads again`, {
           data: { url: info.url, title: info.title, error: serverError },
         });
@@ -793,6 +800,10 @@ async function walk(
           const quoted =
             answer.action === "closed" ? await closedQuoteOnPage(page, info.url, answer.why, deps.trace) : null;
           if (quoted) return { kind: "closed", tabId, url: info.url, reason: `${PAGE_SAYS} "${quoted}"` };
+          // Still the server's error page after every load again: Claude's answer as before, with
+          // the page's words, so the run holds it as a site that couldn't be reached.
+          if (serverStayed && serverErrorOf(info))
+            return { kind: answer.action, tabId, url: info.url, reason: `Claude: ${answer.why}`, serverError: serverStayed };
           return { kind: answer.action, tabId, url: info.url, reason: `Claude: ${answer.why}` };
         }
         ref = again || answer.ref;

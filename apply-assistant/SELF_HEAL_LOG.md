@@ -332,3 +332,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The reader looks for closed wording only in the light-DOM text near the top of the page, so a notice inside a web component's shadow root or further down reads as nothing. Claude then sees it and says "closed", and a "closed" from Claude is always held. Which of the two placements happened on the re
 - Fix: When Claude answers "closed", the navigator takes the words Claude quoted that match the existing closed patterns and looks for them in every frame's full text and open shadow roots. If they're found, the job expires as "The page says …"; if not, it's held exactly as before. Either way one event rec
 - Files: `apply-assistant/extension/src/autopilot/nav-page.ts`, `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-closed-quoted.test.ts`
+
+## 2026-12-25
+- Problem: held: Claude: Page shows "…" No posting content or clickable elements are available.
+- Cause: The job link reached the site's CDN, which spent about 10 seconds trying to reach the site's server and then showed its "504 Gateway Timeout" page; this happened on all four attempts at this site, the page was read once, and Claude called it closed, so the job was held. A fix from 12-24 now reloads 
+- Fix: When the server's error page is still there after the three reloads, the navigator returns Claude's answer as before plus the error's words, and the unattended run holds the job as "The site kept answering with its error page, so it couldn't be reached (…)", which release-holds puts back a day later
+- Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/src/autopilot/runner.ts`, `apply-assistant/extension/test/autopilot-server-error-held.test.ts`, `apply-assistant/extension/test/nav-server-error-stays.test.ts`

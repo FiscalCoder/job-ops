@@ -7,7 +7,7 @@ import { pagedFill } from "../track/job-match";
 import { MAX_STARTS } from "../unattended/keep-alive";
 import type { UnattendedHelp } from "../unattended/helper";
 import { openLink, startLink } from "../../../server/src/links";
-import { findForm, type NavOutcome, PAGE_SAYS } from "./navigator";
+import { findForm, type NavOutcome, PAGE_SAYS, SERVER_ERROR_HELD } from "./navigator";
 
 export { openLink, startLink };
 
@@ -357,6 +357,16 @@ export class Autopilot {
         if (help && outcome.kind === "stuck" && outcome.unreachable) {
           trace.event("held", `Autopilot stopped: ${outcome.reason}`);
           return this.stop();
+        }
+        // The site's server kept answering with its error page, loaded again after waits: nothing
+        // about the posting, so it's held as a site that couldn't be reached and put back a day
+        // later (release-holds --temporary) instead of waiting for you. A look run holds as before.
+        if (help && !help.looking && outcome.serverError) {
+          const reason = `${SERVER_ERROR_HELD} ("${outcome.serverError}"). ${outcome.reason}`;
+          status("finding the form", `Held: ${reason}`);
+          trace.event("held", `Held, nothing sent: ${reason}`);
+          await help.attempt(NO_RUN, "held", reason);
+          return;
         }
         // Only the page's own words expire a job without you, never a dead link or a guess; a
         // look run (an emailed link of an application already sent) expires nothing.
