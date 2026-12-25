@@ -117,6 +117,38 @@ export const SECURITY_CHECK =
 export const NEVER =
   /linkedin|indeed|easy apply|with (google|facebook|seek)|^save|share|submit application|send application|refer a friend/i;
 
+/**
+ * Which of `quotes` the page shows, anywhere in its text or inside its open shadow roots (web
+ * components such as SmartRecruiters' spl-*, whose words body.innerText leaves out), and where.
+ * Self-contained: runs inside the page.
+ */
+export function findQuotesOnPage(
+  quotes: readonly string[],
+): { quote: string; shadow: boolean; at: number }[] {
+  const flat = (t: string | null | undefined) =>
+    (t ?? "").replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim().toLowerCase();
+  const textOf = (el: Element) => (el as HTMLElement).innerText ?? el.textContent;
+  const light = flat(`${document.title} · ${textOf(document.body ?? document.documentElement)}`);
+  const shadowParts: string[] = [];
+  const visit = (root: Document | ShadowRoot) => {
+    for (const el of root.querySelectorAll("*")) {
+      if (!el.shadowRoot) continue;
+      for (const child of el.shadowRoot.children)
+        if (!/^(script|style|template)$/i.test(child.tagName)) shadowParts.push(flat(textOf(child)));
+      visit(el.shadowRoot);
+    }
+  };
+  visit(document);
+  const shadow = shadowParts.join(" · ");
+  return quotes.flatMap((quote): { quote: string; shadow: boolean; at: number }[] => {
+    const wanted = flat(quote);
+    if (!wanted) return [];
+    const at = light.indexOf(wanted);
+    if (at >= 0) return [{ quote, shadow: false, at }];
+    return shadow.includes(wanted) ? [{ quote, shadow: true, at: -1 }] : [];
+  });
+}
+
 export function readNavPage(): NavPage {
   const CLOSED_IN =
     /no longer (available|accepting|open|active|exists)|(job|position|posting|vacancy|role|requisition|opening) (has been|is|was) (closed|filled|removed|expired|deleted|unpublished)|(has|have) (expired|been filled)|not accepting (new )?applications|applications (are|have) closed|page (you are looking for )?(not found|doesn'?t exist|cannot be found)|job not found|(posting|job) (is )?(no longer|not) available|\b(404|410)\b.*(not found|gone)|this job is unavailable|(can'?t|cannot|unable to) view this (job|position|posting)|no (job |current )?(openings?|vacanc(y|ies)) found/i;

@@ -16,7 +16,18 @@ import { captureDom, MAX_DOM_CHARS } from "../trace/dom";
 import { type Capture, errorText, type TraceRecorder } from "../trace/recorder";
 import { isWorkdayApply } from "../track/job-match";
 import type { WallResult } from "../unattended/wall";
-import { NEVER, type NavPage, pastDeadline, readNavPage, SECURITY_CHECK } from "./nav-page";
+import {
+  CLOSED,
+  CLOSED_ELSEWHERE,
+  findQuotesOnPage,
+  MISSING,
+  NEVER,
+  type NavPage,
+  pastDeadline,
+  readNavPage,
+  SECURITY_CHECK,
+  SOUGHT_GONE,
+} from "./nav-page";
 import { type PageMakeup, readPageMakeup } from "./nav-makeup";
 
 /**
@@ -506,6 +517,43 @@ async function traceBrokenTitle(tabId: number, title: string, url: string, deps:
   }
 }
 
+/** Words Claude quotes in its reason ("The page says \"…\""). */
+const QUOTED = /["“”«»]([^"“”«»]{3,200})["“”«»]/g;
+
+/**
+ * Claude called the posting closed, quoting the page, where plain code read no closed wording: a
+ * notice inside a web component's shadow root, or below the top of the page, which the reader
+ * leaves out. A quote that is known closed wording and that the page itself shows (any frame read,
+ * its whole text and open shadow roots) is the page's own words; else null. One event either way.
+ */
+export async function closedQuoteOnPage(
+  page: Pick<Page, "mainFrame">,
+  url: string,
+  why: string,
+  trace: Pick<TraceRecorder, "event">,
+): Promise<string | null> {
+  const quotes = [...why.matchAll(QUOTED)]
+    .map((m) => m[1]!.trim().replace(/[.!]+$/, ""))
+    .filter((q) => [CLOSED, MISSING, CLOSED_ELSEWHERE, SOUGHT_GONE].some((p) => p.test(q)));
+  if (!quotes.length) return null;
+  const main = page.mainFrame();
+  const frames = [main, ...main.childFrames()].slice(0, 6);
+  for (const [frame, i] of frames.map((f, n) => [f, n] as const)) {
+    const found = (await atMost(frame.evaluate(findQuotesOnPage, quotes), HELD_READ_MS))?.[0];
+    if (!found) continue;
+    trace.event(
+      "navigate",
+      `Claude called it closed quoting "${found.quote}", which the page shows (${found.shadow ? "inside a web component's shadow root" : `${found.at} characters into its text`}): expired in the page's own words`,
+      { data: { url, quote: found.quote, frame: i, shadow: found.shadow, at: found.at } },
+    );
+    return found.quote;
+  }
+  trace.event("navigate", `Claude called it closed quoting ${quotes.map((q) => `"${q}"`).join(", ")}, which no frame's text shows: held`, {
+    data: { url, quotes, frames: frames.length },
+  });
+  return null;
+}
+
 export async function findForm(startTabId: number, deps: Deps): Promise<NavOutcome> {
   const clicks: Click[] = [];
   const outcome = await walk(startTabId, deps, clicks, savedWays(deps.client));
@@ -740,6 +788,11 @@ async function walk(
             });
             return { kind: "stuck", tabId, url: info.url, reason: `${SITE_DOWN_HELD} ("${down}"). Claude: ${answer.why}` };
           }
+          // Closed in words plain code didn't read (a web component's shadow root, below the top):
+          // the page's own words when the page shows Claude's quote.
+          const quoted =
+            answer.action === "closed" ? await closedQuoteOnPage(page, info.url, answer.why, deps.trace) : null;
+          if (quoted) return { kind: "closed", tabId, url: info.url, reason: `${PAGE_SAYS} "${quoted}"` };
           return { kind: answer.action, tabId, url: info.url, reason: `Claude: ${answer.why}` };
         }
         ref = again || answer.ref;

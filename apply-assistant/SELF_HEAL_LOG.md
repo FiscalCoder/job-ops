@@ -326,3 +326,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The job's link redirected, before anything was clicked, to the site's job search filtered by the job's id, which said "No results found" (a removed posting). The plain-code reader doesn't know that wording, so the page went to Claude, and a "closed" from Claude is always held rather than expired.
 - Fix: When no closed wording is found, the job's link redirected before any click, and the page has no Apply, form or sign-in but says "No results found" (or "0 jobs found", "no jobs match your search", and similar), the navigator reads it again 2.5 s later. If it still says so, it returns closed in the p
 - Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-redirect-empty-search.test.ts`
+
+## 2026-12-25
+- Problem: held: Claude: The page says "…", so the posting is closed.
+- Cause: The reader looks for closed wording only in the light-DOM text near the top of the page, so a notice inside a web component's shadow root or further down reads as nothing. Claude then sees it and says "closed", and a "closed" from Claude is always held. Which of the two placements happened on the re
+- Fix: When Claude answers "closed", the navigator takes the words Claude quoted that match the existing closed patterns and looks for them in every frame's full text and open shadow roots. If they're found, the job expires as "The page says …"; if not, it's held exactly as before. Either way one event rec
+- Files: `apply-assistant/extension/src/autopilot/nav-page.ts`, `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-closed-quoted.test.ts`
