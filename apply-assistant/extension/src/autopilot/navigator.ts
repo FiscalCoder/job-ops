@@ -98,6 +98,52 @@ export function serverErrorOf(info: Pick<NavPage, "title" | "text" | "form" | "c
 }
 
 /**
+ * What a server error page that stayed tells about why: its status and how long the server took
+ * to answer (a CDN that couldn't reach the site waits ~10s; a kept error comes at once), and the
+ * cookies the browser sends to that address, counted only (never their names or values), with
+ * those set for the whole domain, which every site on it gets. Each is null when it can't be read.
+ */
+export interface ServerErrorFacts {
+  readonly status: number | null;
+  readonly waitMs: number | null;
+  readonly loadMs: number | null;
+  readonly cookies: { readonly count: number; readonly bytes: number; readonly largest: number; readonly shared: number } | null;
+}
+
+export async function serverErrorFacts(page: Pick<Page, "evaluate" | "cookies">, url: string): Promise<ServerErrorFacts> {
+  const timing = await atMost(
+    Promise.resolve().then(() =>
+      page.evaluate(() => {
+        const nav = performance.getEntriesByType("navigation")[0] as (PerformanceNavigationTiming & { responseStatus?: number }) | undefined;
+        if (!nav) return null;
+        return {
+          status: nav.responseStatus || null,
+          waitMs: Math.round(nav.responseStart - nav.requestStart),
+          loadMs: Math.round(nav.responseEnd - nav.startTime),
+        };
+      }),
+    ),
+    HELD_READ_MS,
+  );
+  // The page's own cookie read (the tab's debugger), not the browser's: nothing is sent anywhere.
+  const jar = await atMost(Promise.resolve().then(() => page.cookies(url)), HELD_READ_MS);
+  const sizes = (jar ?? []).map((c) => c.name.length + c.value.length);
+  return {
+    status: timing?.status ?? null,
+    waitMs: timing?.waitMs ?? null,
+    loadMs: timing?.loadMs ?? null,
+    cookies: jar
+      ? {
+          count: jar.length,
+          bytes: sizes.reduce((a, b) => a + b, 0),
+          largest: Math.max(0, ...sizes),
+          shared: jar.filter((c) => c.domain.startsWith(".")).length,
+        }
+      : null,
+  };
+}
+
+/**
  * The careers site itself says it's down for now, often still showing the posting and its Apply
  * (a notice after Apply: "the career site is currently unavailable"; an "Unplanned Outage" page;
  * maintenance). It says nothing about the posting.
@@ -650,8 +696,10 @@ async function walk(
       if (serverError && serverReloads === SERVER_ERROR_TRIES) {
         serverReloads++;
         serverStayed = serverError;
+        // What tells a site down for everyone from one that turns only this browser away.
+        const facts = await serverErrorFacts(page, info.url).catch(() => null);
         deps.trace.event("navigate", `Still the site's error page ("${serverError}") after ${SERVER_ERROR_TRIES} loads again`, {
-          data: { url: info.url, title: info.title, error: serverError },
+          data: { url: info.url, title: info.title, error: serverError, ...(facts ? { facts } : {}) },
         });
       }
       if (hop === 0 && deps.link && endedOnHomePage(deps.link, info.url))

@@ -362,3 +362,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: Claude's read of the page began before the site redrew the form with new counter-made ids. It came back after the run had already re-planned from the redrawn page, replaced that fresh plan with ids that no longer existed, and the run held at "Country code" because its one re-read per page was spent.
 - Fix: When Claude's read comes back, fields it names that match nothing on the page are swapped for the current plan's fields that are on the page and that Claude's read doesn't name, placed where the missing ones were. A trace event records which were swapped.
 - Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/test/claude-read-drawn-again.test.ts`
+
+## 2026-12-25
+- Problem: held: Claude: Page shows a # Gateway Timeout error from CloudFront: "…" The posting can't be loaded, and no elements are available to click.
+- Cause: The job's link hit a CDN "504 Gateway Timeout" page; the code at the time read it once, Claude called it closed, and the job was held for good (the 12-24 reload and 12-25 retry-a-day-later fixes now cover this). Still open, because it isn't recorded: why every load of this hiring system 504'd from 1
+- Fix: When the server's error page stays after the three reloads, its event now also carries the page's HTTP status, the server's wait, the total load time, and cookie counts and sizes for that address (never names or values); the hold is unchanged and nothing new is sent over the network.
+- Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-server-error-facts.test.ts`
