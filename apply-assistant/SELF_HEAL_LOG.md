@@ -386,3 +386,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The posting page's "email this job" box (a "Your name" field whose id contains both "email" and "name", plus a recipient email) met the page reader's name-and-email test for a form. So the navigator thought the application was already on screen, never clicked Apply Now, and the run stopped on the jo
 - Fix: The page reader now also says when only share or job-alert box fields make the page look like a form. In that case the navigator clicks the posting's untried Apply buttons first, logs a trace event saying so, and treats the page as the form only once every Apply has been tried, as before.
 - Files: `apply-assistant/extension/src/autopilot/nav-page.ts`, `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-share-job-box.test.ts`
+
+## 2026-12-26
+- Problem: held: "…" needs you: An opt-in, not just consent: your call
+- Cause: The Workday question describes the employer's background checks first and asks "Please acknowledge." only at the end. The rule for background-check consent only matches when the verb ("acknowledge", "agree"…) comes before "background check", and the words "disclose" and "complete" in the text sent i
+- Fix: In `server/src/plan/classify.ts`, a choice field that mentions a background check and whose last sentence only asks for an acknowledgement ("Please acknowledge.", "Do you acknowledge?") is treated as background-check consent. It is answered only when the saved answer is Yes. It still goes to the app
+- Files: `apply-assistant/server/src/plan/classify.ts`, `apply-assistant/server/test/plan-personal-facts.test.ts`

@@ -130,6 +130,25 @@ describe("where, how and on what terms you'll work", () => {
       expect(plan(field(label))?.status).toBe("needs-you");
   });
 
+  it("agrees to a background check described first and acknowledged last, only when you said so", () => {
+    const acknowledged = [
+      "If you are offered the role, we or our partners will carry out background checks before you join. We ask you to tell us early about any information that could lead to a negative result. Please acknowledge.",
+      "Our screening partner runs a background verification for every successful candidate. Do you acknowledge?",
+    ];
+    for (const label of acknowledged) {
+      expect(plan(field(label))).toMatchObject({ status: "fill", value: "Yes" });
+      expect(plan({ ...field(label), options: [{ label: "I acknowledge", value: "1" }] } as FormField)).toMatchObject({ status: "fill", value: "I acknowledge" });
+      expect(plan(field(label), bank)?.status).toBe("needs-you");
+    }
+    for (const label of [
+      "A background check will be run before any offer. Please list any criminal convictions. Please acknowledge.",
+      "Is there anything that would show up on a background check? Please acknowledge.",
+      "We keep background check results for future openings. Please acknowledge.",
+      "We run background checks on new hires. Have you ever been dismissed from a job?",
+    ])
+      expect(plan(field(label))?.status).toBe("needs-you");
+  });
+
   it("citizenship of any country is settled by yours and where you may work; else it's asked", () => {
     const us = "1. Are you any of the following:US Citizen,Permanent resident of the United States (Green Card), or,Protected person under 8 USC 1324b(a)(3) (including but not limited to refugees and asylees with certain restrictions)?";
     const said = (label: string, more: [string, string][] = []) => plan(field(label), new Map([...bank, ...more]))?.value ?? null;

@@ -123,6 +123,13 @@ const NOT_CONSENT =
 const BACKGROUND_CHECK =
   /\b(agree|consent|acknowledge|understand|willing|comfortable|authori[sz]e)\b.{0,160}\bbackground (check|verification|screening)/;
 const CHECK_FINDINGS = /reveal|disclos|anything|adverse|fail|criminal|convict/;
+/** A check told about first, only an acknowledgement asked last: "… will run background checks. Please acknowledge." */
+const CHECK_TOLD = /\bbackground (checks?|verifications?|screening)\b/;
+const ACK_LAST =
+  /(^|[.!:]\s+)(please |kindly )?(acknowledge|confirm (that )?you (understand|acknowledge|agree)|(do )?you (acknowledge|understand|agree)|i (acknowledge|understand|agree))( (this|that|the above))?\s*[.!?]?$/;
+/** …and nothing asked about what it would find. */
+const CHECK_ASKED =
+  /\?.|criminal|convict|offen[cs]e|arrest|reveal|anything|whether|futur|marketing|\b(do|have|has|did) you (have|had|ever|been)\b|\bis there\b/;
 /** Asks for a written answer, whatever words are in it ("data lineage and t-race-ability"). */
 const WRITING =
   /^(please )?(describe|explain|discuss|suppose|imagine|walk (us|me)|tell (us|me) (about|how|why|more)|share (an?|your) (example|experience|time|story)|give (us )?an example|why\b|outline)|\b(describe|explain) (a|an|the|how|your|in)\b|\bhow (did|do|would|have|has) you(r)?\b(?! (hear|find|learn|come across|know))|\bwhat (are|is|was|were|did|would|do|components|services) (you|your)\b.{0,40}\b(approach|preferred(?! (first |full )?name| pronouns?| location| city)|techniques?|process|proudest|biggest|greatest|consider)\b/;
@@ -351,6 +358,9 @@ function ruleFor(field: FormField): FieldRule {
     !CHECK_FINDINGS.test(label) &&
     !/futur|marketing/.test(label)
   )
+    return { kind: "consent", key: "work.background_check" };
+  // The same agreement asked after the check is described, still answered only from what you saved.
+  if (isChoice && CHECK_TOLD.test(label) && ACK_LAST.test(label) && !CHECK_ASKED.test(label))
     return { kind: "consent", key: "work.background_check" };
   if (field.type === "text" || field.type === "textarea") {
     const date = SIGN_DATE.test(label);
