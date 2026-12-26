@@ -380,3 +380,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The careers page at the job's address said "The page you are looking for does not exist." The plain-code reader only knows the "doesn't exist" spelling, so it read no closed wording. Claude's "closed" quote also matched none of the known patterns, so it was thrown out before the page was even checke
 - Fix: Adds `PAGE_GONE` ("the page you're looking/searching for does not exist / no longer exists / could not be found"). Both the page reader and the Claude-quote check try it only when the other closed patterns find nothing, so such a page expires in its own words without asking Claude.
 - Files: `apply-assistant/extension/src/autopilot/nav-page.ts`, `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-closed-page-gone.test.ts`
+
+## 2026-12-26
+- Problem: held: The page says: Required and still empty: Enter Email address (Required)
+- Cause: The posting page's "email this job" box (a "Your name" field whose id contains both "email" and "name", plus a recipient email) met the page reader's name-and-email test for a form. So the navigator thought the application was already on screen, never clicked Apply Now, and the run stopped on the jo
+- Fix: The page reader now also says when only share or job-alert box fields make the page look like a form. In that case the navigator clicks the posting's untried Apply buttons first, logs a trace event saying so, and treats the page as the form only once every Apply has been tried, as before.
+- Files: `apply-assistant/extension/src/autopilot/nav-page.ts`, `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-share-job-box.test.ts`

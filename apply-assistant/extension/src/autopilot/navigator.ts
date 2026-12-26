@@ -349,6 +349,7 @@ export async function readFrames(
     info: {
       ...main,
       form: parts.some(({ r }) => r.form),
+      widgetsOnly: parts.some(({ r }) => r.form) && parts.every(({ r }) => !r.form || r.widgetsOnly === true),
       fields: parts.reduce((n, { r }) => n + (r.fields ?? 0), 0),
       login: parts.some(({ r }) => r.login),
       // The company's page says nothing and nothing anywhere looks like Apply: the posting's
@@ -705,7 +706,19 @@ async function walk(
       }
       if (hop === 0 && deps.link && endedOnHomePage(deps.link, info.url))
         return { kind: "closed", tabId, url: info.url, reason: "The job's link ends on the company's home page: the posting is gone" };
-      if (info.form) return { kind: "form", tabId, url: info.url };
+      // Its only fields are the posting's own boxes (email the job to someone, job alerts) and an
+      // Apply isn't tried yet: that's clicked first. Once every Apply was tried, it's the form as before.
+      const behindApply =
+        info.form &&
+        info.widgetsOnly === true &&
+        !info.login &&
+        hop < MAX_HOPS &&
+        info.apply.some((a) => !triedTexts.has(a.text.toLowerCase()));
+      if (behindApply)
+        deps.trace.event("navigate", "Its fields are the posting's own boxes (sending the job, job alerts), not the application: Apply first", {
+          data: { url: info.url, fields: info.fields, apply: info.apply.slice(0, 3) },
+        });
+      if (info.form && !behindApply) return { kind: "form", tabId, url: info.url };
       if (info.closed)
         return { kind: "closed", tabId, url: info.url, reason: `${PAGE_SAYS} "${info.closed}"` };
       // No closed wording, but the job's link sent you to a job search that found nothing.

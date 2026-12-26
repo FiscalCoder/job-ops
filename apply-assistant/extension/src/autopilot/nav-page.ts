@@ -12,6 +12,11 @@ export interface NavPage {
   readonly closed: string | null;
   /** The application form is here. */
   readonly form: boolean;
+  /**
+   * It reads as the form only through the posting's own boxes (send the job to someone, job
+   * alerts): the application is behind its Apply.
+   */
+  readonly widgetsOnly?: boolean;
   /** Fields to fill on the page (a look run's emailed link may ask for only one). */
   readonly fields?: number;
   /** A sign-in or create-account wall is in the way. */
@@ -251,6 +256,21 @@ export function readNavPage(): NavPage {
   const workdayForm = step !== "" && !password && !/sign ?in|account/i.test(step);
   const form =
     workdayForm || (!login && inputs.length >= 3 && (file || (email && named)));
+  // A posting's box that emails the job to someone ("Your name", "Recipient Email") or signs you up
+  // for alerts is no application: with only its fields, the form still lies behind Apply.
+  const WIDGET_IN = /recipient|friend|colleague|e-?mail[-_ ]?(this[-_ ]?)?job|job[-_ ]?alert|notif(y|ied)[-_ ]?e-?mail/i;
+  const about = (i: HTMLInputElement) =>
+    `${i.name} ${i.id} ${i.getAttribute("aria-label") ?? ""} ${[...(i.labels ?? [])].map((l) => l.textContent).join(" ")}`;
+  // Only each box's own fields: never a whole form for one of its checkboxes ("Send me job alerts").
+  const own = inputs.filter((i) => !WIDGET_IN.test(about(i)));
+  const widgetsOnly =
+    form &&
+    !workdayForm &&
+    !file &&
+    !(
+      own.some((i) => i.type === "email" || /e-?mail/i.test(`${i.name} ${i.id} ${i.getAttribute("autocomplete") ?? ""}`)) &&
+      own.some((i) => /name/i.test(`${i.name} ${i.id} ${i.getAttribute("autocomplete") ?? ""}`))
+    );
 
   const clickables = [
     ...document.querySelectorAll<HTMLElement>(
@@ -288,6 +308,7 @@ export function readNavPage(): NavPage {
     title: document.title.slice(0, 200),
     closed,
     form,
+    widgetsOnly,
     fields: inputs.length,
     login,
     apply: apply.map(({ ref, text: t }) => ({ ref, text: t })),
