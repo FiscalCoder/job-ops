@@ -374,3 +374,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The hold message came from Oracle's screen-reader-only alert box, which builds up messages and never clears; the code running on Dec 18 counted it as a page error on every read, but code deployed by Dec 22 already reads it once and skips it (the Dec 22 runs on the same site show this). What still bl
 - Fix: At review, fields filled earlier that read empty again now get one `emptied` trace event per page: whether the reference still finds them, their tag, type and role, how much text their box holds, their list's option and picked counts, and the class names of parts beside them that show text, never a 
 - Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/fill/emptied.ts`, `apply-assistant/extension/test/emptied-trace.test.ts`
+
+## 2026-12-26
+- Problem: held: Claude: Page says "…" The job posting is gone or removed.
+- Cause: The careers page at the job's address said "The page you are looking for does not exist." The plain-code reader only knows the "doesn't exist" spelling, so it read no closed wording. Claude's "closed" quote also matched none of the known patterns, so it was thrown out before the page was even checke
+- Fix: Adds `PAGE_GONE` ("the page you're looking/searching for does not exist / no longer exists / could not be found"). Both the page reader and the Claude-quote check try it only when the other closed patterns find nothing, so such a page expires in its own words without asking Claude.
+- Files: `apply-assistant/extension/src/autopilot/nav-page.ts`, `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-closed-page-gone.test.ts`

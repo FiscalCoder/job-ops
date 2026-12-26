@@ -60,6 +60,14 @@ export const SOUGHT_GONE =
   /\b(job|position|posting|opening|vacancy|requisition|role) (that )?you(['’]re| are) (searching|looking) for (is|was) (currently )?(unavailable|(not|no longer) (available|active|open))|\b(job|position|posting|opening|vacancy|requisition|role) (that )?you(['’]re| are) (searching|looking) for (does not|doesn['’]t|no longer) exists?\b/i;
 
 /**
+ * The posting's own address answering with the site's "not found" page in words CLOSED doesn't
+ * spell ("The page you are looking for does not exist.", without the contraction CLOSED takes).
+ * Tried only when CLOSED, MISSING, CLOSED_ELSEWHERE and SOUGHT_GONE find nothing.
+ */
+export const PAGE_GONE =
+  /\bpage (that )?you(['’]re| are) (searching|looking) for (does not|no longer) exists?\b|\bpage (that )?you(['’]re| are) (searching|looking) for (could ?n[o']?t|can ?n[o']?t|can['’]t) be found\b/i;
+
+/**
  * A stated application deadline with its date ("Apply By 18 December 2026", "Closing date:
  * 2026-12-18"). Read only when no closed wording was found and nothing looks like Apply.
  */
@@ -158,6 +166,8 @@ export function readNavPage(): NavPage {
     /p[áa]gina[^.·!?]{0,40}?\b(no|não|non) (existe|esiste)|page[^.·!?]{0,40}?n['’]existe (pas|plus)|seite[^.·!?]{0,30}?existiert nicht|(oferta|vacante|puesto|empleo|vaga|offre|poste|stelle|stellenanzeige|posizione|annuncio)[^.·!?]{0,30}?(ya no est[áa]|não est[áa] mais|n['’]est plus|ist nicht mehr|non è più) (dispon|verf[üu]gbar)/i;
   const SOUGHT_GONE_IN =
     /\b(job|position|posting|opening|vacancy|requisition|role) (that )?you(['’]re| are) (searching|looking) for (is|was) (currently )?(unavailable|(not|no longer) (available|active|open))|\b(job|position|posting|opening|vacancy|requisition|role) (that )?you(['’]re| are) (searching|looking) for (does not|doesn['’]t|no longer) exists?\b/i;
+  const PAGE_GONE_IN =
+    /\bpage (that )?you(['’]re| are) (searching|looking) for (does not|no longer) exists?\b|\bpage (that )?you(['’]re| are) (searching|looking) for (could ?n[o']?t|can ?n[o']?t|can['’]t) be found\b/i;
   const APPLY_IN =
     /^(apply( now| today| here| online| manually| for (this|the) (job|position|role|opening))?|apply on (the )?(company|employer)('?s)? (site|website)|start (your |an )?application|i'?m interested|submit (your )?(cv|resume|interest))$/i;
   const NEVER_IN =
@@ -193,6 +203,11 @@ export function readNavPage(): NavPage {
     closedMatch || missingMatch || elsewhereMatch
       ? null
       : `${document.title} · ${headings} · ${text.slice(0, 1_200)}`.match(SOUGHT_GONE_IN);
+  // Still none: the site's own "not found" page at the posting's address (near the top too).
+  const pageGoneMatch =
+    closedMatch || missingMatch || elsewhereMatch || soughtMatch
+      ? null
+      : `${document.title} · ${headings} · ${text.slice(0, 1_200)}`.match(PAGE_GONE_IN);
   const closed = closedMatch
     ? closedMatch[0]
     : missingMatch
@@ -201,7 +216,9 @@ export function readNavPage(): NavPage {
         ? elsewhereMatch[0]
         : soughtMatch
           ? soughtMatch[0]
-          : null;
+          : pageGoneMatch
+            ? pageGoneMatch[0]
+            : null;
 
   const inputs = [
     ...document.querySelectorAll<HTMLInputElement>("input, select, textarea"),
