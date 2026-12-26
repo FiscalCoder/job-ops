@@ -368,3 +368,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The job's link hit a CDN "504 Gateway Timeout" page; the code at the time read it once, Claude called it closed, and the job was held for good (the 12-24 reload and 12-25 retry-a-day-later fixes now cover this). Still open, because it isn't recorded: why every load of this hiring system 504'd from 1
 - Fix: When the server's error page stays after the three reloads, its event now also carries the page's HTTP status, the server's wait, the total load time, and cookie counts and sizes for that address (never names or values); the hold is unchanged and nothing new is sent over the network.
 - Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-server-error-facts.test.ts`
+
+## 2026-12-26
+- Problem: held: The page says: Profile successfully imported.The Country field is required. This info is required. This info is required. This info is required. This info
+- Cause: The hold message came from Oracle's screen-reader-only alert box, which builds up messages and never clears; the code running on Dec 18 counted it as a page error on every read, but code deployed by Dec 22 already reads it once and skips it (the Dec 22 runs on the same site show this). What still bl
+- Fix: At review, fields filled earlier that read empty again now get one `emptied` trace event per page: whether the reference still finds them, their tag, type and role, how much text their box holds, their list's option and picked counts, and the class names of parts beside them that show text, never a 
+- Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/fill/emptied.ts`, `apply-assistant/extension/test/emptied-trace.test.ts`

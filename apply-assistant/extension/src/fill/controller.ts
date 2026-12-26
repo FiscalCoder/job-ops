@@ -73,6 +73,7 @@ import {
 import { READ_MS, within } from "./trusted";
 import { describeUnclickable, readUnclickable, type Unclickable } from "./unclickable";
 import { describeNoOnward, type NoOnward, readNoOnward } from "./no-onward";
+import { describeEmptied, type Emptied, readEmptied } from "./emptied";
 import { WorkdayDriver } from "./workday-driver";
 
 // Kept importable from here, where they used to live.
@@ -763,6 +764,7 @@ export class RunController {
           )),
           ...(await this.emptiedFields()),
         ];
+        await this.traceEmptied();
         if (!this.reviewTraced) {
           this.reviewTraced = true;
           this.trace.event(
@@ -1404,6 +1406,40 @@ export class RunController {
       if (!(await this.driver.readBack(step.entry)).trim())
         empty.push(`${step.entry.label} is empty again: check it on the page`);
     return empty;
+  }
+
+  /** Pages whose emptied fields were told in the trace: once each. */
+  private readonly emptiedTraced = new Set<string>();
+
+  /**
+   * At review, fields filled earlier that read empty again (an Oracle questionnaire's dropdowns,
+   * both "set to" their answer, held a filled page this way and nothing said why): what each is
+   * like now is told once per page. Whether its ref still finds it, what its box holds, its list's
+   * picks and where a pick may show beside it. Changes nothing; a read that fails adds nothing.
+   */
+  private async traceEmptied(): Promise<void> {
+    if (this.emptiedTraced.has(this.pageStep)) return;
+    const steps = this.state.steps.filter(
+      (s) =>
+        s.state === "done" &&
+        s.entry.type !== "file" &&
+        this.problems.includes(`${s.entry.label} is empty again: check it on the page`),
+    );
+    const driver = this.driver as Partial<TrustedDriver>;
+    if (!steps.length || typeof driver.where !== "function") return;
+    this.emptiedTraced.add(this.pageStep);
+    try {
+      const { frame } = driver.where();
+      const fields: { label: string; ref: string; seen: Emptied | null }[] = [];
+      for (const step of steps) {
+        const seen = await within(() => frame.evaluate(readEmptied, step.entry.ref), READ_MS).catch(() => null);
+        fields.push({ label: step.entry.label, ref: step.entry.ref, seen });
+      }
+      if (fields.every((f) => !f.seen)) return;
+      this.trace.event("emptied", describeEmptied(fields), { data: { page: this.pageStep, fields } });
+    } catch {
+      // The form's frame is gone: nothing to tell.
+    }
   }
 
   /** Page by page, before Workday's final page: you continue to the next page yourself. */
