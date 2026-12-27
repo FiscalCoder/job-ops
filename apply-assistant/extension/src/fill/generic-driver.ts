@@ -563,7 +563,7 @@ export class GenericDriver extends TrustedDriver {
         // A formatted text editor (a contenteditable box): typed into, not a list.
         if (entry.widget === "rich-text" || (await this.isEditable(entry.ref)))
           return this.richText(entry.ref, wanted.join(", "));
-        return this.custom(entry, wanted);
+        return this.orItsRadios(entry, wanted, await this.custom(entry, wanted));
       default: {
         const input = await this.frame.$(deep(entry.ref));
         if (!input) return { ok: false, reason: "Field not found on the page" };
@@ -603,6 +603,28 @@ export class GenericDriver extends TrustedDriver {
           : ((await this.chooseFromList(entry, wanted)) ?? typed);
       }
     }
+  }
+
+  /**
+   * A radio group found as one field (Claude's selector for role=radiogroup, its radios unseen by
+   * the reader) has no list to open: when the dropdown way failed, its own radio buttons, picked
+   * as radios are. Anything else, or a group of fewer than two radios: the dropdown's outcome.
+   */
+  private async orItsRadios(
+    entry: PlanEntry,
+    wanted: readonly string[],
+    used: FillOutcome,
+  ): Promise<FillOutcome> {
+    if (used.ok || entry.ref.startsWith("pierce/")) return used;
+    const group = await this.frame.$(deep(entry.ref)).catch(() => null);
+    const isGroup = group
+      ? await group
+          .evaluate((el) => el.getAttribute("role") === "radiogroup" && el.querySelectorAll("input[type=radio]").length > 1)
+          .catch(() => false)
+      : false;
+    if (!isGroup) return used;
+    const picked = await this.choose(`:is(${entry.ref}) input[type="radio"]`, wanted, entry.label);
+    return picked.ok ? picked : { ok: false, reason: `${used.reason}; its radio buttons: ${picked.reason}` };
   }
 
   /** A text box for a phone number, by its label or its own name, class or placeholder. */

@@ -416,3 +416,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: Apply was clicked about 2.5 s after the page loaded and nothing visibly changed; the button has no link and the navigator never clicks it twice, so Claude was stuck and the job was held. What is still open: whether the page's script wasn't ready yet, a modal opened that the change check can't see, o
 - Fix: Before each navigator click it reads the button and page, and when the click changed nothing and there's no link to open, it records one event right after the click's own event: time since load, whether a framework had the button, page changes after the click (not counting the navigator's own marks)
 - Files: `apply-assistant/extension/src/autopilot/nav-click-facts.ts`, `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-click-changed-nothing.test.ts`
+
+## 2026-12-27
+- Problem: held: "…" needs you: Claude couldn't set it: The "…" radio is already selected, so I made no changes.
+- Cause: A Yes/No question was drawn as a radio group whose radios the page reader missed, so the run filled the group container, and reading a container returns all its text ("YesNo") instead of the checked option. The dropdown attempt, Claude's steps and both takeovers were all refused although "No" was ch
+- Fix: A radio group containing radios now reads back as its checked option's label (empty when none), and when the dropdown attempt fails on such a group of two or more radios, the driver picks among its radios with the existing radio picker; everything else keeps its old behaviour.
+- Files: `apply-assistant/extension/src/fill/generic-driver.ts`, `apply-assistant/extension/src/fill/generic-page.ts`, `apply-assistant/extension/test/radiogroup-read-back.test.ts`

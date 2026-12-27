@@ -808,6 +808,18 @@ export function shownValue(selector: string): string {
     return [...(input.files ?? [])].map((f) => f.name).join(", ");
   // A dropdown showing its prompt ("— Make a Selection —") shows nothing picked (as PLACEHOLDER).
   if (el.tagName !== "INPUT" && el.tagName !== "TEXTAREA") {
+    // A radio group found as one field (Claude's selector for role=radiogroup): the label of the
+    // radio that's checked, "" when none is; never every choice's words ("YesNo").
+    const radios = el.getAttribute("role") === "radiogroup" ? [...el.querySelectorAll<HTMLElement>("input[type=radio], [role=radio]")] : [];
+    if (radios.length)
+      return radios
+        .filter((r) => (r instanceof HTMLInputElement ? r.checked : r.getAttribute("aria-checked") === "true"))
+        .map((r) =>
+          r instanceof HTMLInputElement
+            ? text(r.labels?.[0]) || text(r.closest("label")) || r.getAttribute("aria-label")?.trim() || text(r.nextElementSibling) || r.value
+            : r.getAttribute("aria-label")?.trim() || text(r),
+        )
+        .join(", ");
     // What it shows on screen when its own text is empty: a web component's button shows what
     // the page puts into its slots (SmartRecruiters' country code: a flag "India" and "+91").
     const rendered = (node: Node): string => {
