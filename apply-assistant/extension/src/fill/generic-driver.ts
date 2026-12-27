@@ -1250,6 +1250,10 @@ export class GenericDriver extends TrustedDriver {
       : `picked "${choice}"`;
     if (selectionMatches(shown, choice)) {
       await this.page.keyboard.press("Escape");
+      // Its own box showed the pick (a search select of a hosted careers site), and clearing the search above emptied it:
+      // the pick read only from the open list's mark, and the box stays empty once it closes.
+      if (!(await this.readBackRef(ref)).trim() && (await this.pickAgain(ref, choice)))
+        return { ok: true, result: `${how}; picked again, as clearing its search had emptied its box` };
       return { ok: true, result: `${how}; already selected` };
     }
     if (!(await pickOpenChoice(this.frame, choice))) {
@@ -1263,6 +1267,26 @@ export class GenericDriver extends TrustedDriver {
     return selectionMatches(await this.readBackRef(ref), choice)
       ? { ok: true, result: how }
       : { ok: false, reason: `"${choice}" wasn't selected` };
+  }
+
+  /**
+   * A single pick whose box reads empty after its list closed: its list opened again and the
+   * choice clicked, as a person would. Whether the box then shows it.
+   */
+  private async pickAgain(ref: string, choice: string): Promise<boolean> {
+    const handle = await this.frame.$(deep(ref));
+    if (!handle) return false;
+    await handle.click().catch(() => undefined);
+    if (!(await visibleChoices(this.frame, 1_500)).length) {
+      await this.page.keyboard.press("ArrowDown");
+      if (!(await visibleChoices(this.frame, 1_000)).length) return false;
+    }
+    if (!(await pickOpenChoice(this.frame, choice))) {
+      await this.page.keyboard.press("Escape");
+      return false;
+    }
+    await sleep(200);
+    return selectionMatches(await this.readBackRef(ref), choice);
   }
 
   /** Buttons clicked to show hidden fields, per page ("step|mark"): each once. */

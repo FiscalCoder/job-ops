@@ -422,3 +422,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: A Yes/No question was drawn as a radio group whose radios the page reader missed, so the run filled the group container, and reading a container returns all its text ("YesNo") instead of the checked option. The dropdown attempt, Claude's steps and both takeovers were all refused although "No" was ch
 - Fix: A radio group containing radios now reads back as its checked option's label (empty when none), and when the dropdown attempt fails on such a group of two or more radios, the driver picks among its radios with the existing radio picker; everything else keeps its old behaviour.
 - Files: `apply-assistant/extension/src/fill/generic-driver.ts`, `apply-assistant/extension/src/fill/generic-page.ts`, `apply-assistant/extension/test/radiogroup-read-back.test.ts`
+
+## 2026-12-27
+- Problem: held: The page says: Degree is empty again: check it on the page
+- Cause: On a second fill, clearing the dropdown's search box also empties the box that shows its pick. The "already selected" shortcut reads the pick from the open list's mark, presses Escape and reports success, leaving the box empty, so review holds the run as "empty again".
+- Fix: In `chooseFromList` (`extension/src/fill/generic-driver.ts`), if the field reads empty after the "already selected" Escape, a new `pickAgain` opens the list again, clicks the choice and checks the box shows it. If that fails, the old result is returned unchanged.
+- Files: `apply-assistant/extension/src/fill/generic-driver.ts`, `apply-assistant/extension/test/picked-box-emptied.test.ts`
