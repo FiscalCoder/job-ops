@@ -434,3 +434,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: On section 3, the review clicked Next while Claude's background read was re-filling "Employer Name" in the added job entry, so the site refused to save the entry and then refused the application at Submit. Still open: the recordings don't list the three issues, and the site landed back on section 2 
 - Fix: sendOn` in `extension/src/fill/controller.ts` now does nothing while a field is being filled, and records "Next or Submit waits"; the fill then returns to review and sends the page once. The test is `extension/test/onward-while-filling.test.ts`.
 - Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/test/onward-while-filling.test.ts`
+
+## 2026-12-27
+- Problem: unconfirmed: The site refused the page: Required and still empty: Password
+- Cause: After a guest submits, Workday sends them back to the career-site home with the new application's id in the address. On this site that page showed no wording the confirmation check knows, only an optional "create an account" box with a required Password field, which was read as the site refusing the
+- Fix: The Workday driver's confirmation check, only when the usual text and address checks say no, now counts the application as submitted when the address carries a non-empty `Job_Application_ID` and is no longer on the `/apply` pages.
+- Files: `apply-assistant/extension/src/fill/workday-driver.ts`, `apply-assistant/extension/test/workday-guest-submitted.test.ts`

@@ -344,6 +344,20 @@ export function openSearchInputs(): string[] {
   });
 }
 
+/**
+ * Workday after a guest's Submit: back on the career site, off the application, with the new
+ * application's id in the address (`?Job_Application_ID=`). Some sites show only a box offering
+ * an account there (its Password required), no words the confirmation check knows.
+ */
+export function guestApplied(url: string): boolean {
+  try {
+    const at = new URL(url);
+    return Boolean(at.searchParams.get("Job_Application_ID")) && !/\/apply(\/|$)/i.test(at.pathname);
+  } catch {
+    return false;
+  }
+}
+
 /** Picks the closest of a field's choices to your answer (Claude, on the server), or null. */
 export type Chooser = (
   label: string,
@@ -386,6 +400,12 @@ export class WorkdayDriver extends TrustedDriver {
 
   protected boxFor(ref: string): string {
     return boxOf(ref);
+  }
+
+  /** The confirmation as on any site; failing that, Workday's landing after a guest's Submit. */
+  override async submitted(): Promise<boolean> {
+    if (await super.submitted()) return true;
+    return guestApplied(this.page.url());
   }
 
   /** The wizard step you're on ("" while Workday swaps pages). */
