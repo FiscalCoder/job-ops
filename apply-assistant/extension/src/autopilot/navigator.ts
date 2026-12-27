@@ -11,7 +11,7 @@ import { answerDialogs } from "../unattended/dialogs";
 import { readSignupHints, type SignupHint } from "../unattended/page-parts";
 import { labelKey, recipeHost } from "../fill/site-help";
 import { endedOnHomePage, notOurs } from "../../../server/src/links";
-import type { ApplyClient } from "../lib/api";
+import type { ApplyClient, NavJob } from "../lib/api";
 import { captureDom, MAX_DOM_CHARS } from "../trace/dom";
 import { type Capture, errorText, type TraceRecorder } from "../trace/recorder";
 import { isWorkdayApply } from "../track/job-match";
@@ -283,6 +283,8 @@ interface Deps {
   readonly anyForm?: boolean;
   /** Unattended: gets past a sign-up, sign-in or emailed code for you. */
   readonly passWall?: (page: Page, since: Date) => Promise<WallResult>;
+  /** The job looked for: told to Claude, so a careers page listing several roles has one to pick. */
+  readonly forJob?: NavJob;
 }
 
 /** The address without its query or fragment, to compare pages. */
@@ -792,6 +794,7 @@ async function walk(
             text: info.text,
             history,
             screenshot: { data: String(shot), mediaType: "image/jpeg" },
+            ...(deps.forJob?.title ? { forJob: deps.forJob } : {}),
           })
           .catch((error: unknown) => ({ action: "stuck" as const, ref: "", why: errorText(error), cost: 0, spent: 0 }));
         // Nothing read as clickable, yet Claude sees something to click or is stuck: what the

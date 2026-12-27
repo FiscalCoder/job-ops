@@ -305,6 +305,8 @@ export class Autopilot {
         // Greenhouse's run fills the page as it is (below): a form behind its Apply is opened first.
         openApply: ats && item.target.ats === "greenhouse",
         link,
+        // A careers page listing several roles: Claude is told which one this job is.
+        forJob: { title: item.title, employer: item.employer, location: item.location ?? null },
         ...(help
           ? {
               passWall: (page: Page, since: Date) =>

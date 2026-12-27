@@ -154,6 +154,15 @@ export interface NavigateRequest {
   /** Steps so far and what each did. */
   readonly history: readonly string[];
   readonly screenshot: { data: string; mediaType: "image/jpeg" | "image/png" };
+  /** The job applied to, so a careers page listing several roles can be told apart. */
+  readonly forJob?: NavJob;
+}
+
+/** The job autopilot is looking for, as the queue holds it. */
+export interface NavJob {
+  readonly title: string;
+  readonly employer: string;
+  readonly location?: string | null;
 }
 
 export interface NavigateAnswer {

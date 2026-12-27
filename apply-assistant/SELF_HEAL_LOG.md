@@ -404,3 +404,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: On a form whose fields all sit inside one wrapper with "field" in its class, and whose labels aren't linked to their inputs, the plan reader named every such field after the wrapper's first label, the opening yes/no question. "Given Name(s)" was therefore planned as that question, the saved first na
 - Fix: When the box's first label has another visible field between it and the current field, the reader uses the nearest label before the field instead, provided no field lies between them and it isn't linked to another field. If none is found, it keeps the old label.
 - Files: `apply-assistant/extension/src/fill/generic-page.ts`, `apply-assistant/extension/test/box-label-whole-form.test.ts`
+
+## 2026-12-27
+- Problem: held: Claude: General <employer> page listing # roles; the <employer> job is unknown, so I can't choose which Apply link to follow.
+- Cause: The question asking Claude what to click never said which job was being applied to. When a home-page link led to a careers page listing 9 roles, Claude couldn't choose one and the job was held.
+- Fix: The extension passes the queued job's title, employer and place to the form search and on to the server as `forJob`. The server accepts it without ever refusing a page over it, adds a `<job>` line to the prompt, and tells Claude to click the matching role on a page listing several, or answer as befo
+- Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/src/autopilot/runner.ts`, `apply-assistant/extension/src/lib/api.ts`, `apply-assistant/extension/test/nav-names-the-job.test.ts`, `apply-assistant/server/src/claude/navigate.ts`, `apply-assistant/server/test/navigate-names-the-job.test.ts`
