@@ -30,6 +30,7 @@ import {
   SOUGHT_GONE,
 } from "./nav-page";
 import { type PageMakeup, readPageMakeup } from "./nav-makeup";
+import { clickFacts, clickFactsLine } from "./nav-click-facts";
 
 /**
  * Autopilot (AUTOPILOT_PLAN.md §C): from a job's link to its application form, in your visible
@@ -898,6 +899,8 @@ async function walk(
       clicks.push({ host, text: target.text, saved: Boolean(known) && ref === known });
       const before = await allTabIds();
       clickedAt = new Date();
+      // What the element and the page were like, kept in case the click changes nothing.
+      const factsBefore = await atMost(Promise.resolve().then(() => at.frame.evaluate(clickFacts, at.mark, "before" as const)), HELD_READ_MS);
       await at.frame.click(`[data-ac-nav="${at.mark}"]`).catch(() =>
         at.frame.evaluate(
           (m) => document.querySelector<HTMLElement>(`[data-ac-nav="${m}"]`)?.click(),
@@ -932,6 +935,15 @@ async function walk(
       deps.trace.event("navigate", `Clicked "${target.text}" (${by.slice(0, 120)}) → ${result}`, {
         data: { ref, text: target.text, href: target.href, by, result },
       });
+      // Changed nothing and no link to open: what tells a page not ready yet from a dialog the
+      // fingerprint missed or a site that did nothing. Only recorded; what follows is unchanged.
+      if (nothingHappened && factsBefore) {
+        const factsAfter = await atMost(Promise.resolve().then(() => at.frame.evaluate(clickFacts, at.mark, "after" as const)), HELD_READ_MS);
+        if (factsAfter)
+          deps.trace.event("navigate", `"${target.text}" changed nothing: ${clickFactsLine(factsBefore, factsAfter)}`, {
+            data: { url: info.url, text: target.text, before: factsBefore, after: factsAfter },
+          });
+      }
     } finally {
       await browser.disconnect().catch(() => {});
     }

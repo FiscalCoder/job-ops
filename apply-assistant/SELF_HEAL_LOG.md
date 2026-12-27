@@ -410,3 +410,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The question asking Claude what to click never said which job was being applied to. When a home-page link led to a careers page listing 9 roles, Claude couldn't choose one and the job was held.
 - Fix: The extension passes the queued job's title, employer and place to the form search and on to the server as `forJob`. The server accepts it without ever refusing a page over it, adds a `<job>` line to the prompt, and tells Claude to click the matching role on a page listing several, or answer as befo
 - Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/src/autopilot/runner.ts`, `apply-assistant/extension/src/lib/api.ts`, `apply-assistant/extension/test/nav-names-the-job.test.ts`, `apply-assistant/server/src/claude/navigate.ts`, `apply-assistant/server/test/navigate-names-the-job.test.ts`
+
+## 2026-12-27
+- Problem: held: Claude: Apply Now was already clicked and nothing changed. No other apply link or form is visible, only a "…" button with no modal showing.
+- Cause: Apply was clicked about 2.5 s after the page loaded and nothing visibly changed; the button has no link and the navigator never clicks it twice, so Claude was stuck and the job was held. What is still open: whether the page's script wasn't ready yet, a modal opened that the change check can't see, o
+- Fix: Before each navigator click it reads the button and page, and when the click changed nothing and there's no link to open, it records one event right after the click's own event: time since load, whether a framework had the button, page changes after the click (not counting the navigator's own marks)
+- Files: `apply-assistant/extension/src/autopilot/nav-click-facts.ts`, `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-click-changed-nothing.test.ts`
