@@ -26,6 +26,8 @@ export const workdayPageSchema = z.object({
         /** What follows "formField-" in the field container's data-automation-id. */
         key: z.string().max(200),
         label: z.string().max(500),
+        /** The whole question when `label` keeps only its start and end (a long questionnaire label). */
+        fullLabel: z.string().max(8000).optional(),
         kind: z.enum([
           "text",
           "textarea",
@@ -207,6 +209,7 @@ export function parseWorkdayPage(page: WorkdayPage, title: string): FormSchema {
       ref: f.ref,
       ...(canonical ? { canonical } : {}),
       label: f.label.replace(/\*$/, "").trim(),
+      ...(f.fullLabel ? { fullLabel: f.fullLabel } : {}),
       type,
       required: f.required,
       // A lone checkbox is a one-choice question ("I consent to the terms").

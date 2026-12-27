@@ -51,6 +51,11 @@ export interface WorkdayField {
   readonly kind: WorkdayFieldKind;
   readonly required: boolean;
   readonly options: readonly string[];
+  /**
+   * The whole question when its label is too long for `label`, which then keeps its start and
+   * its end (the question itself, after a long preamble and a list of countries).
+   */
+  readonly fullLabel?: string;
 }
 
 /** A section with an Add button (Work Experience, Education, ...) and its entries so far. */
@@ -185,10 +190,17 @@ export function readWorkdayPage(): WorkdayPage {
     } else if (box.querySelector("textarea")) kind = "textarea";
     else if (box.querySelector("input")) kind = "text";
     else continue;
+    // A questionnaire's label can hold a preamble and a list of countries before its question:
+    // cut at 500 it lost the question, so a long one keeps its start and its end, and goes whole too.
+    const said = text(labelEl).replace(/\*$/, "").trim();
+    const long = said.length > 500;
     fields.push({
       ref,
       key: marker.slice("formField-".length),
-      label: text(labelEl).replace(/\*$/, "").trim().slice(0, 500),
+      label: long
+        ? `${said.slice(0, 250).trim()} … ${said.slice(-245).trim()}`
+        : text(labelEl).replace(/\*$/, "").trim().slice(0, 500),
+      ...(long ? { fullLabel: said.slice(0, 8000) } : {}),
       kind,
       required:
         Boolean(labelEl?.querySelector("abbr")) ||

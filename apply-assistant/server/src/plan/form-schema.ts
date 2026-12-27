@@ -35,6 +35,8 @@ export interface FormField {
    */
   readonly canonical?: string;
   readonly label: string;
+  /** The whole question when `label` keeps only its start and end (Workday's long questionnaire labels). */
+  readonly fullLabel?: string;
   readonly type: FieldType;
   readonly required: boolean;
   readonly options: readonly FieldOption[];

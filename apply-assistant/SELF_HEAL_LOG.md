@@ -440,3 +440,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: After a guest submits, Workday sends them back to the career-site home with the new application's id in the address. On this site that page showed no wording the confirmation check knows, only an optional "create an account" box with a required Password field, which was read as the site refusing the
 - Fix: The Workday driver's confirmation check, only when the usual text and address checks say no, now counts the application as submitted when the address carries a non-empty `Job_Application_ID` and is no longer on the `/apply` pages.
 - Files: `apply-assistant/extension/src/fill/workday-driver.ts`, `apply-assistant/extension/test/workday-guest-submitted.test.ts`
+
+## 2026-12-27
+- Problem: held: "In line with U.S. export control laws, <employer> may gather nationality details for specific roles to determine licensing or technology control needs. T
+- Cause: Workday's page reader kept only the first 500 characters of a question, so a long questionnaire label (intro, then a country list, then the question) reached the planner without its question. The sanctions rule then found nothing it could answer from and held the job; the question's exact ending and
+- Fix: A Workday label over 500 characters now keeps its start and its end (where the question is) and the whole text goes along as `fullLabel`; the sanctions rule looks for your country and citizenship in the whole text and holds when even that was cut.
+- Files: `apply-assistant/extension/src/fill/workday-driver.ts`, `apply-assistant/extension/test/workday-driver.test.ts`, `apply-assistant/server/src/plan/form-schema.ts`, `apply-assistant/server/src/plan/planner.ts`, `apply-assistant/server/src/plan/workday-schema.ts`, `apply-assistant/server/test/plan-workday.test.ts`

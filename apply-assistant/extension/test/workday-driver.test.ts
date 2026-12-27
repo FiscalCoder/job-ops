@@ -80,6 +80,30 @@ describe("readWorkdayPage", () => {
     for (const f of page.fields) expect(f.ref).toMatch(/^primaryQuestionnaire--/);
   });
 
+  it("a questionnaire label longer than the server takes keeps its question at the end, and goes whole too", () => {
+    const countries = ["Afghanistan", "Belarus", "Burma", "Cambodia", "Central African Republic", "China", "Cuba", "Eritrea", "Haiti", "Iran", "Iraq", "Lebanon", "Libya", "Nicaragua", "North Korea", "Russia", "Somalia", "South Sudan", "Sudan", "Syria", "Venezuela", "Yemen", "Zimbabwe"];
+    const preamble =
+      "To follow U.S. export control rules, Example Corp may collect details about nationality for some roles, to check whether a licence is needed. This is only for compliance and has no effect on hiring decisions. Example Corp is an equal opportunity employer and does not discriminate on nationality or any other protected trait. Please read the list of countries below and answer the question that follows it.";
+    const question = "Are you a citizen or national of any of the countries listed above?";
+    document.body.innerHTML = `<div data-automation-id="progressBarActiveStep">Application Questions</div>
+      <div data-automation-id="formField-q1" data-fkit-id="primaryQuestionnaire--q1">
+        <label><div><p>${preamble}</p><ul>${countries.map((c) => `<li>${c}</li>`).join("")}</ul><p>${question}</p></div><abbr>*</abbr></label>
+        <button aria-haspopup="listbox">Select One</button>
+      </div>
+      <div data-automation-id="formField-q2" data-fkit-id="primaryQuestionnaire--q2">
+        <label>Are you willing to relocate?<abbr>*</abbr></label>
+        <button aria-haspopup="listbox">Select One</button>
+      </div>`;
+    const [long, short] = readWorkdayPage().fields;
+    expect(long?.label.length).toBeLessThanOrEqual(500);
+    expect(long?.label.startsWith("To follow U.S. export control rules")).toBe(true);
+    expect(long?.label.endsWith(question)).toBe(true);
+    expect(long?.fullLabel).toContain(countries.join(""));
+    expect(long?.fullLabel?.endsWith(question)).toBe(true);
+    expect(short).toMatchObject({ label: "Are you willing to relocate?", required: true });
+    expect(short?.fullLabel).toBeUndefined();
+  });
+
   it("My Experience: work history and dates as such (the server leaves them to Workday)", () => {
     load("my-experience");
     const page = readWorkdayPage();

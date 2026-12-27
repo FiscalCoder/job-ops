@@ -744,9 +744,13 @@ function resolveSanctions(field: FormField, input: PlanInput): Resolved {
   const saved = (key: string) => input.bank.get(key)?.trim().toLowerCase() ?? "";
   const country = saved("location.current_country");
   const citizenship = saved("identity.citizenship");
-  const asked = [field.label, ...field.options.map((o) => o.label)].join(" ").toLowerCase();
+  // A long label is shortened in the middle (its list of countries): the whole of it is looked in.
+  const asked = [field.fullLabel ?? field.label, ...field.options.map((o) => o.label)].join(" ").toLowerCase();
   if (!country || !citizenship || asked.includes(country) || asked.includes(citizenship))
     return missing("rule:sanctions", "A sanctions question your saved country and citizenship don't settle");
+  // Even the whole label was cut: its list may go on past what was read.
+  if ((field.fullLabel?.length ?? 0) >= 8000)
+    return missing("rule:sanctions", "A sanctions question too long to read whole");
   const none = field.options.filter(
     (o) =>
       NONE_APPLIES.test(o.label.trim()) ||

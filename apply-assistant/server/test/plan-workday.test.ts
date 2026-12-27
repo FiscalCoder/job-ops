@@ -15,6 +15,7 @@ import {
   entriesToAdd,
   parseWorkdayPage,
   type WorkdayPage,
+  workdayPageSchema,
 } from "../src/plan/workday-schema.js";
 import { openStore } from "../src/store/db.js";
 import { fakeDesignResume } from "./fixtures/fake-resume.js";
@@ -724,5 +725,41 @@ describe("Workday local names", () => {
     const plan = planOf(names(false));
     for (const key of ["legalName--firstNameLocal", "legalName--lastNameLocal"])
       expect(entry(plan, key)?.status).toBe("skip");
+  });
+});
+
+describe("Workday questionnaire with a long label", () => {
+  const countries = ["Afghanistan", "Belarus", "Burma", "Cambodia", "China", "Cuba", "Eritrea", "Haiti", "Iran", "Iraq", "Libya", "North Korea", "Russia", "Somalia", "Sudan", "Syria", "Venezuela", "Yemen"];
+  const start = "To follow U.S. export control rules, Example Corp may collect details about nationality for some roles. Please read the list of countries below and answer the question that follows it.";
+  const question = "Are you a citizen or national of any of the countries listed above?";
+  const page = (list: string[], whole: boolean): WorkdayPage => {
+    const full = `${start} ${list.join("")} ${question}`;
+    return {
+      step: "Application Questions",
+      fields: [
+        field("q1", whole ? `${full.slice(0, 250)} … ${full.slice(-245)}` : full.slice(0, 500), "dropdown", {
+          required: true,
+          options: ["Yes", "No"],
+          ...(whole ? { fullLabel: full } : {}),
+        }),
+      ],
+    };
+  };
+  const sanctionsPlan = (p: WorkdayPage) =>
+    buildPlan({
+      schema: parseWorkdayPage(workdayPageSchema.parse(p), "Engineer"),
+      resume: resumeFacts(fakeDesignResume),
+      bank: new Map([...bank, ["identity.citizenship", "Indian"]]),
+    });
+  const many = [...countries, ...countries, ...countries, ...countries, ...countries];
+
+  it("a sanctions question asked after its list of countries is answered from the whole label", () => {
+    expect(entry(sanctionsPlan(page(many, true)), "q1")).toMatchObject({ status: "fill", value: "No", source: "rule:sanctions" });
+    // Your country in the part of the list the short label leaves out: still yours.
+    const yours = [...many.slice(0, 20), "India", ...many.slice(20)];
+    expect(page(yours, true).fields[0]?.label).not.toContain("India");
+    expect(entry(sanctionsPlan(page(yours, true)), "q1")?.status).toBe("needs-you");
+    // Cut at 500 with no whole label (an older extension): yours, as before.
+    expect(entry(sanctionsPlan(page(many, false)), "q1")?.status).toBe("needs-you");
   });
 });
