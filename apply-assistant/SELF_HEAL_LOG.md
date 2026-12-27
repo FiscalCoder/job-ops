@@ -392,3 +392,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The Workday question describes the employer's background checks first and asks "Please acknowledge." only at the end. The rule for background-check consent only matches when the verb ("acknowledge", "agree"…) comes before "background check", and the words "disclose" and "complete" in the text sent i
 - Fix: In `server/src/plan/classify.ts`, a choice field that mentions a background check and whose last sentence only asks for an acknowledgement ("Please acknowledge.", "Do you acknowledge?") is treated as background-check consent. It is answered only when the saved answer is Yes. It still goes to the app
 - Files: `apply-assistant/server/src/plan/classify.ts`, `apply-assistant/server/test/plan-personal-facts.test.ts`
+
+## 2026-12-27
+- Problem: unconfirmed: The site refused the page: Your form needs correctionsMissing entry for required field: Phone
+- Cause: Claude's close read came back mid-run and put the phone's failed country button back into the plan after Phone was filled. Picking a country in that button resets the phone box to just `+91 `, and the review check counts that as filled, so the form was sent without a number.
+- Fix: At review, a field that was filled with a phone number and now shows only a dial code is filled once more (once per page, like an emptied field), and is listed as "empty again" if it still reads that way.
+- Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/fill/dial-code.ts`, `apply-assistant/extension/test/dial-code-reset.test.ts`

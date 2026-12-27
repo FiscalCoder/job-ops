@@ -74,6 +74,7 @@ import { READ_MS, within } from "./trusted";
 import { describeUnclickable, readUnclickable, type Unclickable } from "./unclickable";
 import { describeNoOnward, type NoOnward, readNoOnward } from "./no-onward";
 import { describeEmptied, type Emptied, readEmptied } from "./emptied";
+import { onlyDialCode } from "./dial-code";
 import { WorkdayDriver } from "./workday-driver";
 
 // Kept importable from here, where they used to live.
@@ -1374,6 +1375,9 @@ export class RunController {
         ? await this.driver.invalid?.(step.entry.ref)
         : "empty again after it was filled";
       if (why) wrong.push({ step, why });
+      // A phone box that keeps its dial code shows only that code when its number was reset.
+      else if (onlyDialCode(await this.driver.readBack(step.entry).catch(() => ""), step.value))
+        wrong.push({ step, why: "only its dial code is left: the number was reset" });
     }
     if (!wrong.length) return false;
     const help = this.driver instanceof TrustedDriver ? this.driver.help : null;
@@ -1404,6 +1408,8 @@ export class RunController {
     const empty: string[] = [];
     for (const step of filled)
       if (!(await this.driver.readBack(step.entry)).trim())
+        empty.push(`${step.entry.label} is empty again: check it on the page`);
+      else if (onlyDialCode(await this.driver.readBack(step.entry).catch(() => ""), step.value))
         empty.push(`${step.entry.label} is empty again: check it on the page`);
     return empty;
   }
