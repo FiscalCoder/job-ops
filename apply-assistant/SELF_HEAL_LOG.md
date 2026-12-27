@@ -428,3 +428,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: On a second fill, clearing the dropdown's search box also empties the box that shows its pick. The "already selected" shortcut reads the pick from the open list's mark, presses Escape and reports success, leaving the box empty, so review holds the run as "empty again".
 - Fix: In `chooseFromList` (`extension/src/fill/generic-driver.ts`), if the field reads empty after the "already selected" Escape, a new `pickAgain` opens the list again, clicks the choice and checks the box shows it. If that fails, the old result is returned unchanged.
 - Files: `apply-assistant/extension/src/fill/generic-driver.ts`, `apply-assistant/extension/test/picked-box-emptied.test.ts`
+
+## 2026-12-27
+- Problem: unconfirmed: The page says: You have # issues that need to be fixed before you can submit your application.
+- Cause: On section 3, the review clicked Next while Claude's background read was re-filling "Employer Name" in the added job entry, so the site refused to save the entry and then refused the application at Submit. Still open: the recordings don't list the three issues, and the site landed back on section 2 
+- Fix: sendOn` in `extension/src/fill/controller.ts` now does nothing while a field is being filled, and records "Next or Submit waits"; the fill then returns to review and sends the page once. The test is `extension/test/onward-while-filling.test.ts`.
+- Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/test/onward-while-filling.test.ts`

@@ -972,6 +972,13 @@ export class RunController {
    */
   private async sendOn(help: UnattendedHelp): Promise<void> {
     if (this.onward) return;
+    // A field is being filled (Claude's read alongside came back while the review waited on the
+    // page's repair): Next clicked now saved a half-typed entry. That fill comes back to review
+    // and sends the page then.
+    if (this.busy || this.state.phase === "filling") {
+      this.trace.event("decision", "Next or Submit waits: a field on this page is still being filled");
+      return;
+    }
     const turn = {};
     this.onward = turn;
     try {
