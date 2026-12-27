@@ -398,3 +398,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: Claude's close read came back mid-run and put the phone's failed country button back into the plan after Phone was filled. Picking a country in that button resets the phone box to just `+91 `, and the review check counts that as filled, so the form was sent without a number.
 - Fix: At review, a field that was filled with a phone number and now shows only a dial code is filled once more (once per page, like an emptied field), and is listed as "empty again" if it still reads that way.
 - Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/fill/dial-code.ts`, `apply-assistant/extension/test/dial-code-reset.test.ts`
+
+## 2026-12-27
+- Problem: held: "…" needs you: Claude couldn't set it: Marked field is Given Name(s), not the bp employment question. Saved first name is private, so I left it empty.
+- Cause: On a form whose fields all sit inside one wrapper with "field" in its class, and whose labels aren't linked to their inputs, the plan reader named every such field after the wrapper's first label, the opening yes/no question. "Given Name(s)" was therefore planned as that question, the saved first na
+- Fix: When the box's first label has another visible field between it and the current field, the reader uses the nearest label before the field instead, provided no field lies between them and it isn't linked to another field. If none is found, it keeps the old label.
+- Files: `apply-assistant/extension/src/fill/generic-page.ts`, `apply-assistant/extension/test/box-label-whole-form.test.ts`

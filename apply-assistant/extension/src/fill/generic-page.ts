@@ -155,6 +155,47 @@ export function readGenericPage(): GenericPage {
     return "";
   };
   /**
+   * The first label in the field's box. A box can hold the whole form (a wrapper whose class
+   * says "fields"): its first label is then the first question's, and every field without a
+   * label of its own was read as that question ("Have you ever worked for us?" on Given Name(s)).
+   * A first label with another shown field between it and this one is that field's: the nearest
+   * label before this field with no field between them, and tied to no other field, names it
+   * instead. None found: the first label, as before.
+   */
+  const boxLabel = (el: HTMLElement, box: Element | null): string => {
+    const first = box?.querySelector("label, legend");
+    const said = meaningful(text(first));
+    if (!box || !first || !said) return said;
+    const before = (a: Node, b: Node) =>
+      !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const name = el.getAttribute("name");
+    const others = [
+      ...box.querySelectorAll<HTMLElement>(
+        "input:not([type=hidden]), select, textarea, [role='combobox']",
+      ),
+    ].filter(
+      (f) =>
+        f !== el &&
+        !f.contains(el) &&
+        !el.contains(f) &&
+        !(name && f.getAttribute("name") === name) &&
+        (f.offsetParent !== null || f.getClientRects().length > 0),
+    );
+    const between = (l: Element) => others.some((f) => before(l, f) && before(f, el));
+    if (!between(first)) return said;
+    const near = [...box.querySelectorAll("label, legend, [class*='label' i]")].filter(
+      (l) =>
+        before(l, el) &&
+        !l.contains(el) &&
+        !l.querySelector("input, select, textarea") &&
+        !(l instanceof HTMLLabelElement && l.control && l.control !== el) &&
+        !between(l),
+    );
+    // The whole label, not its "*" mark inside it.
+    const outer = near.filter((l) => !near.some((o) => o !== l && o.contains(l)));
+    return meaningful(text(outer[outer.length - 1])) || said;
+  };
+  /**
    * A field inside a web component with no label of its own there (SmartRecruiters'
    * `<spl-input id="first-name-input">`): the component's label, its question, or its id.
    */
@@ -189,7 +230,7 @@ export function readGenericPage(): GenericPage {
       labelledBy(own) ||
       meaningful(text(own)) ||
       meaningful(el.getAttribute("aria-label")) ||
-      meaningful(text(box?.querySelector("label, legend"))) ||
+      boxLabel(el, box) ||
       // Last: an upload whose own label is its button's word ("Attach") is named by its group.
       labelledBy(box) ||
       questionAbove(el) ||
