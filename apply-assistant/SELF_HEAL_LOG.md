@@ -464,3 +464,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The generic reader builds a checkbox group's reference from its `name`, and Ashby (reached here through autopilot's new tab, so read generically) names each multi-select checkbox by its choice's words, so a long choice gives a reference over the server's 300-character limit and the server refuses th
 - Fix: A reference over 300 characters is replaced by the reader's own `data-ac-ref` mark, put on every choice of a group and kept between reads, and a field's key is cut to the 200 characters the server takes.
 - Files: `apply-assistant/extension/src/fill/generic-page.ts`, `apply-assistant/extension/test/long-ref-mark.test.ts`
+
+## 2026-12-28
+- Problem: held: Claude: The job link redirected to <employer>' general openings list, not the specific posting, so the posting was likely taken down.
+- Cause: The link redirected to the employer's general openings list, and Claude was not told the job's title then (that came on Dec 27) and was instructed to call such a list closed. Whether the job was on the list, or the list was still loading, can't be known because nothing about the page was saved; that
+- Fix: When Claude answers "closed" and the page doesn't show its words, the navigator records one event and keeps a page snapshot; the event says whether the link redirected there, the number of clickable elements, how much text there is, and which links carry the job's title. The hold is unchanged.
+- Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-closed-list-facts.test.ts`

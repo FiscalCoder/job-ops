@@ -268,6 +268,31 @@ export async function traceNothingClickable(
   );
 }
 
+/**
+ * Claude called a page closed in words the page doesn't show (a careers list the job's link
+ * redirected to): what the page offered, so the next such hold tells a removed posting from a list
+ * that showed this job's title, or one still drawing (few clickables, little text). Nothing changes the hold.
+ */
+export function closedPageFacts(
+  info: Pick<NavPage, "url" | "outline" | "text">,
+  forJob: NavJob | undefined,
+  redirected: boolean,
+) {
+  const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const title = forJob?.title ? plain(forJob.title) : "";
+  const lines = info.outline.split("\n").filter(Boolean);
+  const matching = title ? lines.filter((l) => plain(l.split(" | ")[2] ?? "").includes(title)) : [];
+  return {
+    url: info.url,
+    redirected,
+    title: forJob?.title ?? null,
+    clickables: lines.length,
+    textLength: info.text.length,
+    titleInText: title ? plain(info.text).includes(title) : null,
+    matching: matching.slice(0, 3).map((l) => l.slice(0, 200)),
+  };
+}
+
 interface Deps {
   readonly client: ApplyClient;
   readonly jobId: string;
@@ -875,6 +900,27 @@ async function walk(
           const quoted =
             answer.action === "closed" ? await closedQuoteOnPage(page, info.url, answer.why, deps.trace) : null;
           if (quoted) return { kind: "closed", tabId, url: info.url, reason: `${PAGE_SAYS} "${quoted}"` };
+          // Held on Claude's word alone: what the page listed and its snapshot are kept (nothing else
+          // shows whether this job was on a list the link redirected to). The hold is unchanged.
+          if (answer.action === "closed") {
+            const redirected = clicks.length === 0 && history.some((h) => h.startsWith("the job's link ") && h.endsWith(" redirected to this page"));
+            const facts = closedPageFacts(info, deps.forJob, redirected);
+            const listed =
+              facts.title === null
+                ? "no job title to look for"
+                : `"${facts.title}" in ${facts.matching.length} of them${!facts.matching.length && facts.titleInText ? " (only in its text)" : ""}`;
+            deps.trace.event(
+              "navigate",
+              `Claude called it closed in words the page doesn't show${redirected ? ", on the page the job's link redirected to" : ""}: ${facts.clickables} clickable elements, ${facts.textLength} characters of text, ${listed}`.slice(0, 600),
+              { data: { ...facts, why: answer.why } },
+            );
+            await atMost(
+              Promise.resolve().then(() =>
+                deps.trace.snapshot(`Claude closed: ${answer.why}`.slice(0, 200), heldSignInCapture(page)),
+              ),
+              HELD_SNAPSHOT_MS,
+            );
+          }
           // Still the server's error page after every load again: Claude's answer as before, with
           // the page's words, so the run holds it as a site that couldn't be reached.
           if (serverStayed && serverErrorOf(info))
