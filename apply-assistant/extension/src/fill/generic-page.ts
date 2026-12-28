@@ -269,6 +269,22 @@ export function readGenericPage(): GenericPage {
     return `[data-ac-ref="${mark}"]`;
   };
   /**
+   * A ref the server takes (300 characters at most). A checkbox named by its choice's whole
+   * words (a long consent sentence), or a very long id, made a longer one and the server refused
+   * the whole page ("fields.10.ref"). Only then: marked instead, every choice of a group alike,
+   * keeping a mark it has already so a page read again keeps its refs.
+   */
+  const shortRef = (el: HTMLElement, group: string | null, ref: string): string => {
+    if (ref.length <= 300) return ref;
+    const members = group
+      ? [...document.querySelectorAll<HTMLElement>(ref)]
+      : [el];
+    const mark = el.getAttribute("data-ac-ref") ?? `ac${counter++}`;
+    for (const m of members.includes(el) ? members : [...members, el])
+      m.setAttribute("data-ac-ref", mark);
+    return `[data-ac-ref="${mark}"]`;
+  };
+  /**
    * A Yes/No group whose question is a <span> or <p> beside its choices, not a legend or label:
    * it was read as "Yes", not required, left out as optional, and the page refused it. The
    * words before its first choice in the nearest block holding only its choices (not their
@@ -538,7 +554,7 @@ export function readGenericPage(): GenericPage {
       (input.type === "radio" || input.type === "checkbox") && input.name
         ? input.name
         : null;
-    const ref = shadow ? shadowRef(el, group) : refOf(el, group);
+    const ref = shadow ? shadowRef(el, group) : shortRef(el, group, refOf(el, group));
     if (seen.has(ref)) return;
     seen.add(ref);
     const members = group
@@ -592,7 +608,8 @@ export function readGenericPage(): GenericPage {
       tag === "input" || tag === "textarea" ? (el as HTMLInputElement).maxLength : -1;
     fields.push({
       ref,
-      key: el.getAttribute("name") || el.id || ref,
+      // At most what the server takes (200), like the ref above.
+      key: (el.getAttribute("name") || el.id || ref).slice(0, 200),
       label: label.replace(/\s*\*\s*$/, "").trim(),
       kind,
       required,

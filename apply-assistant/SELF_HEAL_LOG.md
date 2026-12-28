@@ -458,3 +458,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: Autopilot always opens a job's application link first. For this job that was a code-repository page linked from its Hacker News comment, and when Claude found nothing to apply with there the job was held without the job page ever being tried.
 - Fix: In `extension/src/autopilot/runner.ts`, when the opened link was the application link and the job has a different job page, autopilot opens that page once in the same tab and looks again before holding or asking. It does this only when Claude was stuck or called it closed in its own words, and never
 - Files: `apply-assistant/extension/src/autopilot/runner.ts`, `apply-assistant/extension/test/autopilot-job-page-fallback.test.ts`
+
+## 2026-12-28
+- Problem: held: The form couldn't be opened or read
+- Cause: The generic reader builds a checkbox group's reference from its `name`, and Ashby (reached here through autopilot's new tab, so read generically) names each multi-select checkbox by its choice's words, so a long choice gives a reference over the server's 300-character limit and the server refuses th
+- Fix: A reference over 300 characters is replaced by the reader's own `data-ac-ref` mark, put on every choice of a group and kept between reads, and a field's key is cut to the 200 characters the server takes.
+- Files: `apply-assistant/extension/src/fill/generic-page.ts`, `apply-assistant/extension/test/long-ref-mark.test.ts`
