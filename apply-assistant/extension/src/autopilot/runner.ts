@@ -293,7 +293,7 @@ export class Autopilot {
     const stopped = () =>
       this.stopped || this.skipping || this.givenUp.has(item.jobId);
     // Anything going wrong while looking is put to you, never skipped silently.
-    const look = (tabId: number): Promise<NavOutcome> =>
+    const look = (tabId: number, opened = link): Promise<NavOutcome> =>
       findForm(tabId, {
         client: this.deps.client,
         jobId: item.jobId,
@@ -304,7 +304,7 @@ export class Autopilot {
         anyForm: help?.looking === true,
         // Greenhouse's run fills the page as it is (below): a form behind its Apply is opened first.
         openApply: ats && item.target.ats === "greenhouse",
-        link,
+        link: opened,
         // A careers page listing several roles: Claude is told which one this job is.
         forJob: { title: item.title, employer: item.employer, location: item.location ?? null },
         ...(help
@@ -324,6 +324,26 @@ export class Autopilot {
         };
       });
     let outcome: NavOutcome = await look(tab.id);
+    // The application link wasn't the posting (a code repository or profile a forum post linked,
+    // the company's home page) and Claude found nothing to apply with there: the job's own page,
+    // when it has another, is looked at once in the same tab before anything is held or asked.
+    // The page's own closed words, a dead connection or a server error page stay as they were.
+    const jobPage = from === "application link" && !help?.looking ? startLink({ ...item, applicationLink: null }) : null;
+    if (
+      jobPage &&
+      jobPage !== link &&
+      !stopped() &&
+      (outcome.kind === "stuck" || outcome.kind === "closed") &&
+      !outcome.unreachable &&
+      !outcome.serverError &&
+      outcome.reason.startsWith("Claude: ")
+    ) {
+      trace.event("navigate", `Nothing to apply with on the job's application link: opening its job page ${jobPage}`, {
+        data: { link, jobUrl: jobPage, reason: outcome.reason },
+      });
+      const moved = await openForm(jobPage, outcome.tabId).catch(() => null);
+      if (moved?.id !== undefined) outcome = await look(moved.id, jobPage);
+    }
     try {
       for (;;) {
         if (stopped()) return;

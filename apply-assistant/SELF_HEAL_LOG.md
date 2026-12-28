@@ -452,3 +452,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The site draws its Yes/No question as a group of `role=radio` buttons with hidden, unnamed native copies, so the reader never sees it; Claude's close read found it (the `acc0x…` ref in this job's events) but every field it finds was added optional with no choices, so with no saved answer it was skip
 - Fix: The close read now gives `required` and the choices for each field it finds (older saved maps stay optional, and a saved close read from before is asked again once). The driver gets a fallback, after the existing ways fail or leave no button checked, that clicks the matching `role=radio` button and 
 - Files: `apply-assistant/extension/src/fill/generic-driver.ts`, `apply-assistant/extension/src/fill/generic-page.ts`, `apply-assistant/extension/test/radiogroup-role-radio.test.ts`, `apply-assistant/server/src/claude/page-map.ts`, `apply-assistant/server/test/missed-required.test.ts`
+
+## 2026-12-28
+- Problem: held: Claude: This is a <employer> source code repository (<employer>), not a job posting. It has no Apply button or application form.
+- Cause: Autopilot always opens a job's application link first. For this job that was a code-repository page linked from its Hacker News comment, and when Claude found nothing to apply with there the job was held without the job page ever being tried.
+- Fix: In `extension/src/autopilot/runner.ts`, when the opened link was the application link and the job has a different job page, autopilot opens that page once in the same tab and looks again before holding or asking. It does this only when Claude was stuck or called it closed in its own words, and never
+- Files: `apply-assistant/extension/src/autopilot/runner.ts`, `apply-assistant/extension/test/autopilot-job-page-fallback.test.ts`
