@@ -482,3 +482,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The button finder counts a bare "Apply"/"Apply now" as a Submit even when nothing on the page is filled. In cd68b5c6 the run started on the job's description page, whose only fields were a region dropdown; its "Apply Now" was saved as "sending" and clicked, and the application ended "unconfirmed" as
 - Fix: A bare "Apply"/"Apply now"/"Jetzt bewerben" with nothing filled on the page is clicked to move on to the form, never saved as sending or sent; Submits on filled forms work as before.
 - Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/unattended/page-parts.ts`, `apply-assistant/extension/test/onward-job-page-apply.test.ts`
+
+## 2026-12-28
+- Problem: noticed: One job on 12-15 was held as "security check (a captcha)" after nine identical "no Apply button found" reads; the page probably never finished drawing, and was misread as a captcha (`navigator.ts` drawing loop).
+- Cause: A job board's apply-redirect page, opened in a new tab, still started with robot-check words after 9 reads over 33 s, so it was held as a captcha. Whether it was a real anti-bot check (more likely) or a page that never finished loading isn't recorded, because this hold path kept nothing about the pa
+- Fix: Before the "security check (a captcha)" hold, the navigator now writes one event (matched words and where, number of reads and changes, visibility, focus, load state, whether a frame drew within 1 s, frame sites) and saves the page's snapshot; the hold itself is unchanged.
+- Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-security-check-trace.test.ts`

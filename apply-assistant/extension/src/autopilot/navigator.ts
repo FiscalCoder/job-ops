@@ -234,6 +234,70 @@ export async function traceSignupHints(page: Pick<Page, "mainFrame">, trace: Pic
   );
 }
 
+/** What the tab was like when it was held as a security check. Self-contained: runs inside the page. */
+export async function securityCheckState(): Promise<{
+  visibility: string;
+  focused: boolean;
+  readyState: string;
+  /** ms since the page's load event ended (null: it never did). */
+  sinceLoadMs: number | null;
+  /** A frame was drawn within a second (false: the page isn't being drawn). */
+  drawn: boolean;
+  /** Where its frames come from (a check for robots runs in its own site's frame). */
+  frames: string[];
+}> {
+  const drawn = await new Promise<boolean>((done) => {
+    const timer = setTimeout(() => done(false), 1_000);
+    requestAnimationFrame(() => {
+      clearTimeout(timer);
+      done(true);
+    });
+  });
+  const load = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+  const hostOfFrame = (src: string) => {
+    try {
+      return new URL(src, location.href).host;
+    } catch {
+      return "";
+    }
+  };
+  return {
+    visibility: document.visibilityState,
+    focused: document.hasFocus(),
+    readyState: document.readyState,
+    sinceLoadMs: load && load.loadEventEnd > 0 ? Math.round(performance.now() - load.loadEventEnd) : null,
+    drawn,
+    frames: [...document.querySelectorAll("iframe")].map((f) => hostOfFrame(f.src)).filter(Boolean).slice(0, 6),
+  };
+}
+
+/**
+ * Held as a security check: one event with what tells a check for robots from a page that never
+ * finished drawing (the words that matched, whether the page changed while it was read again, the
+ * tab's visibility, focus and loading, whether it's drawn, its frames' sites), and the page's
+ * snapshot, since nothing else shows what it was. Only recorded; the hold is unchanged.
+ */
+export async function traceSecurityCheck(
+  page: Pick<Page, "mainFrame" | "url" | "screenshot">,
+  info: NavPage,
+  reads: readonly string[],
+  trace: Pick<TraceRecorder, "event" | "snapshot">,
+): Promise<void> {
+  const where = SECURITY_CHECK.test(info.title) ? "title" : "text";
+  const matched = (SECURITY_CHECK.exec(where === "title" ? info.title : info.text)?.[0] ?? "").replace(/^\W+/, "");
+  const changes = Math.max(0, new Set(reads).size - 1);
+  const state = await atMost(page.mainFrame().evaluate(securityCheckState), HELD_READ_MS);
+  const tab = state
+    ? `${state.visibility}${state.focused ? ", focused" : ""}, ${state.drawn ? "drawn" : "not drawn within 1s"}, ${state.readyState}, ${state.sinceLoadMs === null ? "its load never ended" : `loaded ${(state.sinceLoadMs / 1000).toFixed(1)}s before`}, ${state.frames.length ? `frames from ${state.frames.join(", ")}` : "no frames"}`
+    : "the tab's state couldn't be read";
+  trace.event(
+    "navigate",
+    `Held as a security check: "${matched}" in its ${where}; read ${reads.length} times, it ${changes ? `changed ${changes} times` : "stayed the same"}; ${tab}`.slice(0, 600),
+    { data: { url: info.url, matched, where, reads: reads.length, changes, textLength: info.text.length, state } },
+  );
+  await atMost(trace.snapshot(`security check held: ${matched}`.slice(0, 200), heldSignInCapture(page)), HELD_SNAPSHOT_MS);
+}
+
 /** Frames looked into for that (readFrames reads the first 6 only: one past them is a cause too). */
 const MAKEUP_FRAMES = 12;
 
@@ -656,6 +720,8 @@ async function walk(
   let nothingHappened = false;
   let clickedAt = new Date();
   let drawing = 0;
+  /** The page's fingerprint at each read that showed a security check. */
+  const securityReads: string[] = [];
   /** Pages (pathOf) watched for still drawing after Claude was stuck on them. */
   const watched = new Set<string>();
   /** Pages (pathOf) whose makeup was traced when nothing on them read as clickable. */
@@ -783,13 +849,17 @@ async function walk(
         return { kind: "login", tabId, url: info.url, reason: "The site asks you to sign in or create an account" };
       const checking = SECURITY_CHECK.test(`${info.title} ${info.text}`) || SECURITY_CHECK.test(info.text);
       if (checking || ((isWorkdayApply(info.url) || WORKDAY_LOGIN.test(info.url)) && !info.apply.length)) {
+        if (checking) securityReads.push(info.fingerprint);
         if (drawing++ < DRAW_TRIES) {
           hop--;
           await new Promise((r) => setTimeout(r, DRAW_WAIT_MS));
           continue;
         }
-        if (checking)
+        if (checking) {
+          // Kept before the tab is let go: nothing else tells a check for robots from a page still drawing.
+          await atMost(traceSecurityCheck(page, info, securityReads, deps.trace), HELD_SNAPSHOT_MS);
           return { kind: "login", tabId, url: info.url, reason: "The site shows a security check (a captcha)" };
+        }
       }
       if (hop === MAX_HOPS) break;
 
