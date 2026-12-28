@@ -470,3 +470,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The link redirected to the employer's general openings list, and Claude was not told the job's title then (that came on Dec 27) and was instructed to call such a list closed. Whether the job was on the list, or the list was still loading, can't be known because nothing about the page was saved; that
 - Fix: When Claude answers "closed" and the page doesn't show its words, the navigator records one event and keeps a page snapshot; the event says whether the link redirected there, the number of clickable elements, how much text there is, and which links carry the job's title. The hold is unchanged.
 - Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-closed-list-facts.test.ts`
+
+## 2026-12-28
+- Problem: held: Claude: Both Apply now buttons did nothing; only an Olivia chat overlay is showing, with no form or other apply link.
+- Cause: The first "Apply now" click reached its button but opened nothing the next read could see, and Claude's second click never reached a button while a chat window was on screen. Still open, because neither the page nor the click point was recorded: a chat window covering the buttons, a dropdown toggle 
+- Fix: The "changed nothing" event now also records what a click at the button's middle reaches (itself, or for example "iframe (fixed)"), and its aria-expanded before and after. For a dropdown toggle it records how many menu items are showing and how many have a web link, and it counts frames on show befo
+- Files: `apply-assistant/extension/src/autopilot/nav-click-facts.ts`, `apply-assistant/extension/test/nav-click-reaches.test.ts`

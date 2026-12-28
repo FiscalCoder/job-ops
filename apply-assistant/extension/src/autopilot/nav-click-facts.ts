@@ -23,6 +23,20 @@ export interface ClickFacts {
   readonly textLength: number;
   /** Changes in the page since the click (after only; null before). */
   readonly mutations: number | null;
+  /**
+   * What a click at the element's middle reaches: "itself", "off screen", "nothing", "not known",
+   * or the element on top of it ("iframe (fixed)": a chat or banner drawn over the button).
+   */
+  readonly reaches?: string;
+  /** Its aria-expanded (a menu toggle's open state); null when it has none. */
+  readonly expanded?: string | null;
+  /**
+   * A menu toggle's menu (aria-haspopup, a "dropdown" data-toggle, aria-controls): its items, those
+   * drawn, and those drawn with a web link; null when it isn't a toggle or has no menu found.
+   */
+  readonly menu?: { readonly items: number; readonly shown: number; readonly links: number } | null;
+  /** Frames on show in the page (a chat or apply window drawn in a frame). */
+  readonly framesShown?: number;
 }
 
 /** One line for the trace: when it was clicked, whether a script had the button, what moved. */
@@ -36,6 +50,12 @@ export function clickFactsLine(before: ClickFacts, after: ClickFacts): string {
     `text ${before.textLength} → ${after.textLength} characters`,
     after.connected ? "the button is still there" : "the button was replaced",
     `${after.visibility}${after.focused ? ", focused" : ""}`,
+    // Covered (the click went to something on top), a menu toggle that didn't open, or a frame
+    // that opened over the page: what tells them apart.
+    `the click point reaches ${after.reaches ?? "not known"}${before.reaches && before.reaches !== after.reaches ? ` (${before.reaches} before)` : ""}`,
+    ...(before.expanded != null || after.expanded != null ? [`aria-expanded ${before.expanded ?? "none"} → ${after.expanded ?? "none"}`] : []),
+    ...(after.menu ? [`its menu: ${after.menu.shown} of ${after.menu.items} items on show, ${after.menu.links} with a link`] : []),
+    `${after.framesShown ?? 0} frames on show (${before.framesShown ?? 0} before)`,
   ].join("; ");
 }
 
@@ -71,7 +91,53 @@ export function clickFacts(mark: string, phase: "before" | "after"): ClickFacts 
   const load = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
   const mutations = phase === "after" && watch ? watch.count : null;
   if (phase === "after") watch?.observer.disconnect();
+  // Drawn, in view or not (a menu may open below the window's edge).
+  const drawn = (node: Element) => {
+    const box = node.getBoundingClientRect();
+    return box.width > 1 && box.height > 1 && getComputedStyle(node).visibility !== "hidden" && opaque(node);
+  };
+  const reaches = ((): string => {
+    if (!el?.isConnected) return "nothing";
+    const box = el.getBoundingClientRect();
+    const x = box.left + box.width / 2;
+    const y = box.top + box.height / 2;
+    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return "off screen";
+    const root = el.getRootNode() as Document | ShadowRoot;
+    const from = typeof root.elementFromPoint === "function" ? root : document;
+    if (typeof from.elementFromPoint !== "function") return "not known";
+    const hit = from.elementFromPoint(x, y);
+    if (!hit) return "nothing";
+    if (hit === el || el.contains(hit)) return "itself";
+    let pinned = false;
+    for (let node: Element | null = hit; node && !pinned; node = node.parentElement)
+      pinned = /^(fixed|sticky)$/.test(getComputedStyle(node).position);
+    return `${hit.tagName.toLowerCase()}${pinned ? " (fixed)" : ""}`;
+  })();
+  const popup = el?.getAttribute("aria-haspopup");
+  const toggle =
+    el !== null &&
+    ((popup !== null && popup !== undefined && popup !== "false") ||
+      /dropdown/i.test(`${el.getAttribute("data-toggle") ?? ""} ${el.getAttribute("data-bs-toggle") ?? ""}`) ||
+      el.hasAttribute("aria-controls"));
+  const controls = el?.getAttribute("aria-controls");
+  const menuEl = !el || !toggle
+    ? null
+    : ((controls ? document.getElementById(controls) : null) ??
+      el.parentElement?.querySelector("[role='menu'], [role='listbox'], .dropdown-menu") ??
+      null);
+  const items = menuEl ? [...menuEl.querySelectorAll("a, button, [role='menuitem'], [role='option']")] : [];
+  const menu = menuEl
+    ? {
+        items: items.length,
+        shown: items.filter(drawn).length,
+        links: items.filter((i) => drawn(i) && /^https?:/i.test((i as HTMLAnchorElement).href ?? "")).length,
+      }
+    : null;
   return {
+    reaches,
+    expanded: el?.getAttribute("aria-expanded") ?? null,
+    menu,
+    framesShown: [...document.querySelectorAll("iframe")].filter(shownNow).length,
     sinceLoadMs: load && load.loadEventEnd > 0 ? Math.round(performance.now() - load.loadEventEnd) : null,
     readyState: document.readyState,
     visibility: document.visibilityState,
