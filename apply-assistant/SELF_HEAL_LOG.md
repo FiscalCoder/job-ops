@@ -476,3 +476,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The first "Apply now" click reached its button but opened nothing the next read could see, and Claude's second click never reached a button while a chat window was on screen. Still open, because neither the page nor the click point was recorded: a chat window covering the buttons, a dropdown toggle 
 - Fix: The "changed nothing" event now also records what a click at the button's middle reaches (itself, or for example "iframe (fixed)"), and its aria-expanded before and after. For a dropdown toggle it records how many menu items are showing and how many have a web link, and it counts frames on show befo
 - Files: `apply-assistant/extension/src/autopilot/nav-click-facts.ts`, `apply-assistant/extension/test/nav-click-reaches.test.ts`
+
+## 2026-12-28
+- Problem: noticed: readOnward` takes a job page's bare "Apply"/"Apply now" for Submit even when nothing on the page is filled, which marked applications as sent and ended them "unconfirmed" (jobs 32c9be63, a40dc411 and 5c2f7108 on 15 Dec, cd68b5c6 on 17 Dec).
+- Cause: The button finder counts a bare "Apply"/"Apply now" as a Submit even when nothing on the page is filled. In cd68b5c6 the run started on the job's description page, whose only fields were a region dropdown; its "Apply Now" was saved as "sending" and clicked, and the application ended "unconfirmed" as
+- Fix: A bare "Apply"/"Apply now"/"Jetzt bewerben" with nothing filled on the page is clicked to move on to the form, never saved as sending or sent; Submits on filled forms work as before.
+- Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/unattended/page-parts.ts`, `apply-assistant/extension/test/onward-job-page-apply.test.ts`

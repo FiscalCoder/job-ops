@@ -1014,6 +1014,12 @@ export class RunController {
       if (!button) return await this.hold("No Next or Submit button found");
       if (button.disabled)
         return await this.hold(`"${button.text}" can't be clicked: the form isn't complete`);
+      // A job page's own Apply with nothing filled leads to the form: clicked on as a Next, so
+      // the application is never saved as sending or sent by it.
+      if (button.kind === "submit" && button.jobPage) {
+        this.trace.event("decision", `"${button.text}" is the job page's Apply with nothing filled: clicked as Next, not Submit`);
+        button = { ...button, kind: "next" };
+      }
       // A look run (self-heal) has seen every step once it's here: the form is never sent.
       if (button.kind === "submit" && help.looking)
         return await this.hold(`Look run: stopped before "${button.text}", the final Submit`);

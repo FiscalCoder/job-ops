@@ -289,6 +289,8 @@ export interface Onward {
   readonly disabled: boolean;
   /** Not on show (only with `closedToo`): never clicked, it says a part of the form has to be opened first. */
   readonly hidden?: boolean;
+  /** A job page's bare Apply with nothing on the page filled: it opens the form, it sends nothing. */
+  readonly jobPage?: boolean;
 }
 
 /** The button that takes this page on, marked data-ac-send; Next wins over Submit beside it. */
@@ -346,8 +348,8 @@ export function readOnward(closedToo = false): Onward | null {
   // "Apply for this position"). The first one past a field already filled here, never a job page's Apply
   // before its form; it's sent as a Submit, with every check a Submit gets.
   const OWN_APPLY = /^apply (for|to) (this|the) (job|position|role|opening|vacancy)$/i;
-  const ownApply = () => {
-    const filled = [
+  const filledHere = () =>
+    [
       ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
         "input:not([type='hidden']):not([type='submit']):not([type='button']):not([type='search']), textarea",
       ),
@@ -357,6 +359,8 @@ export function readOnward(closedToo = false): Onward | null {
       if (i instanceof HTMLInputElement && i.type === "file") return (i.files?.length ?? 0) > 0;
       return i.value.trim() !== "";
     });
+  const ownApply = () => {
+    const filled = filledHere();
     return all.find(
       (b) =>
         OWN_APPLY.test(words(b)) &&
@@ -407,11 +411,16 @@ export function readOnward(closedToo = false): Onward | null {
   };
   if (behind && !reached()) return null;
   button.setAttribute("data-ac-send", "1");
+  // A job page's own bare Apply with nothing on the page filled (a region picker is no field of
+  // ours): it leads to the form, so the controller clicks it on as a Next, never as the Submit.
+  const jobPage =
+    !useNext && /^(apply( now)?|jetzt bewerben)$/i.test(words(button)) && filledHere().length === 0;
   return {
     kind: useNext ? "next" : "submit",
     text: words(button),
     disabled:
       (button as HTMLButtonElement).disabled === true ||
       button.getAttribute("aria-disabled") === "true",
+    ...(jobPage ? { jobPage: true } : {}),
   };
 }
