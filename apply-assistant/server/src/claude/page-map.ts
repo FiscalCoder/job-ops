@@ -67,6 +67,8 @@ export const INPUTS = [
 const MISSED_KINDS = ["text", "textarea", "dropdown", "radio", "checkbox", "date", "file"] as const;
 /** The most fields Claude may add that the reader missed. */
 const MAX_MISSED = 20;
+/** The most choices kept of a field Claude found. */
+const MAX_MISSED_OPTIONS = 100;
 
 export const PAGE_MAP_SYSTEM = `You map a job application form so a filler knows each field.
 You get every field (ref | kind | label | name | context) and the page's "Add …" buttons.
@@ -80,6 +82,7 @@ Also list reveal: refs from "Buttons that show hidden fields" to click so fields
 A form may have several pages: count entries on this page only (the first job on this page is 0).
 When the page's HTML is given, data-aa-field="i" marks field i (0 = the first field listed): read what surrounds each field (the section it's in, its heading, the buttons near it) to place it.
 When the page's HTML is given, also list missed: fields the candidate fills that no data-aa-field marks (often inside a web component). For each: a CSS selector for that element on the live page, its label, kind (text, textarea, dropdown, radio, checkbox, date, file), meaning and input as above. Never a button, a link or a search box of the site. None when every field is marked, or without the HTML.
+For each missed field also say required (true when the form marks it required: an asterisk, required or aria-required, or the form marks its optional fields "(optional)" and not this one) and options (the words of its choices for radio, dropdown and checkbox, as shown; [] otherwise). A radio group (role=radiogroup) is one field: select the group.
 How the filler finds and fills what you name (write selectors and pick inputs for it):
 - A web component's insides appear in the HTML inside it as <shadow-root>…</shadow-root>. A selector is looked up on the page and inside every component (nested ones too), all together, and must match exactly one element there, or the field is dropped. A component's ids are its own and often repeat in other components (each has its own id="i"): then write "host >>> inner", the host by its own id or attributes ("spl-input#email-input >>> input"). Use an element's id, name, aria-label, data-test/data-testid or role; never data-aa-* or data-ac-* (only this copy has them), positions (:nth-child) or generated class names.
 - plain: clicked, cleared, typed into, read back. autocomplete and search: your answer is typed, the suggestions are waited for wherever they open (inside the component, a popup at the end of the page) and the closest is clicked. tags: each item typed, then Enter. date: its date picker, else the date typed. phone-country: the country picked from its list, matched by name, ISO code or dialling code (India: "IN", "+91"). rich-text: typed into the editor. dropdown: the option picked by its text. radio and checkbox: the matching choice clicked. file: the resume or cover letter attached.
@@ -115,8 +118,10 @@ const PAGE_MAP_SCHEMA = {
           kind: { type: "string", enum: [...MISSED_KINDS] },
           meaning: { type: "string", enum: [...MEANINGS] },
           input: { type: "string", enum: [...INPUTS] },
+          required: { type: "boolean" },
+          options: { type: "array", items: { type: "string" } },
         },
-        required: ["selector", "label", "kind", "meaning", "input"],
+        required: ["selector", "label", "kind", "meaning", "input", "required", "options"],
         additionalProperties: false,
       },
     },
@@ -149,6 +154,10 @@ const reply = z.object({
         kind: z.enum(MISSED_KINDS),
         meaning: z.enum(MEANINGS),
         input: z.enum(INPUTS),
+        /** The form requires it (kept maps from before don't say: optional, as then). */
+        required: z.boolean().optional(),
+        /** Its choices' words (a radio group the reader didn't see has no other source). */
+        options: z.array(z.string()).optional(),
       }),
     )
     .optional(),
@@ -281,7 +290,9 @@ export function createPageMapper(options: {
       const deepKey = `${key} deep`;
       if (deep && request.reuse && !request.note) {
         const keptDeep = known.get(deepKey) ?? stored(deepKey);
-        if (keptDeep) return keptDeep;
+        // Kept from before it said which fields it found are required: asked again, or a
+        // required Yes/No group it found stays optional, is skipped and Submit is refused.
+        if (keptDeep && (keptDeep.missed ?? []).every((m) => m.required !== undefined)) return keptDeep;
       }
       // Your instruction first: it overrides what the labels suggest.
       const told = request.note
@@ -419,8 +430,12 @@ function missedFields(page: WorkdayPage, map: PageMap): WorkdayPage["fields"] {
       key: "",
       label: m.label.trim().slice(0, 500),
       kind: kinds[m.kind],
-      required: false,
-      options: [],
+      // Not told (a kept map from before): optional, as then.
+      required: m.required ?? false,
+      options: (m.options ?? [])
+        .map((o) => o.trim().slice(0, 300))
+        .filter(Boolean)
+        .slice(0, MAX_MISSED_OPTIONS),
       context: "found by Claude in the page's HTML",
       ...(m.meaning !== "question" ? { meaning: m.meaning } : {}),
       ...(m.input !== "plain" ? { widget: m.input } : {}),

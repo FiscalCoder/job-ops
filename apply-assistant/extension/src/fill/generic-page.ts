@@ -774,6 +774,25 @@ export function domKind(el: Element): DomKind {
   return "text";
 }
 
+/**
+ * The words of a role=radio button: its own name or words, else its <label for>, the label
+ * around it, the words beside it (past a hidden stand-in radio), its value. Runs inside the page.
+ */
+export function radioItemLabel(el: Element): string {
+  const text = (n: Element | null | undefined) => (n?.textContent ?? "").replace(/\s+/g, " ").trim();
+  let beside = el.nextElementSibling;
+  while (beside?.tagName === "INPUT") beside = beside.nextElementSibling;
+  return (
+    el.getAttribute("aria-label")?.trim() ||
+    text(el) ||
+    (el.id ? text(document.querySelector(`label[for="${CSS.escape(el.id)}"]`)) : "") ||
+    text(el.closest("label")) ||
+    text(beside) ||
+    el.getAttribute("value") ||
+    ""
+  );
+}
+
 /** What a field shows now ("" when empty); runs inside the page. */
 export function shownValue(selector: string): string {
   const text = (el: Element | null | undefined) =>
@@ -811,14 +830,18 @@ export function shownValue(selector: string): string {
     // A radio group found as one field (Claude's selector for role=radiogroup): the label of the
     // radio that's checked, "" when none is; never every choice's words ("YesNo").
     const radios = el.getAttribute("role") === "radiogroup" ? [...el.querySelectorAll<HTMLElement>("input[type=radio], [role=radio]")] : [];
+    // A role=radio button with no words of its own (Radix) is named by its <label for>; its
+    // hidden stand-in radio reads the same words: each once.
     if (radios.length)
-      return radios
+      return [...new Set(radios
         .filter((r) => (r instanceof HTMLInputElement ? r.checked : r.getAttribute("aria-checked") === "true"))
         .map((r) =>
           r instanceof HTMLInputElement
             ? text(r.labels?.[0]) || text(r.closest("label")) || r.getAttribute("aria-label")?.trim() || text(r.nextElementSibling) || r.value
-            : r.getAttribute("aria-label")?.trim() || text(r),
+            : r.getAttribute("aria-label")?.trim() || text(r) ||
+              (r.id ? text(document.querySelector(`label[for="${CSS.escape(r.id)}"]`)) : ""),
         )
+        .filter(Boolean))]
         .join(", ");
     // What it shows on screen when its own text is empty: a web component's button shows what
     // the page puts into its slots (SmartRecruiters' country code: a flag "India" and "+91").

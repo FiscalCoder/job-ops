@@ -31,6 +31,7 @@ import {
   type GenericPage,
   genericStep,
   PLACEHOLDER,
+  radioItemLabel,
   readGenericPage,
   shownValue,
 } from "./generic-page";
@@ -563,7 +564,11 @@ export class GenericDriver extends TrustedDriver {
         // A formatted text editor (a contenteditable box): typed into, not a list.
         if (entry.widget === "rich-text" || (await this.isEditable(entry.ref)))
           return this.richText(entry.ref, wanted.join(", "));
-        return this.orItsRadios(entry, wanted, await this.custom(entry, wanted));
+        return this.orItsRadioItems(
+          entry,
+          wanted,
+          await this.orItsRadios(entry, wanted, await this.custom(entry, wanted)),
+        );
       default: {
         const input = await this.frame.$(deep(entry.ref));
         if (!input) return { ok: false, reason: "Field not found on the page" };
@@ -625,6 +630,48 @@ export class GenericDriver extends TrustedDriver {
     if (!isGroup) return used;
     const picked = await this.choose(`:is(${entry.ref}) input[type="radio"]`, wanted, entry.label);
     return picked.ok ? picked : { ok: false, reason: `${used.reason}; its radio buttons: ${picked.reason}` };
+  }
+
+  /**
+   * A radio group drawn as role=radio buttons (Radix, shadcn…): its native radios, if any, are
+   * hidden stand-ins the page only copies its choice into (aria-hidden, no pointer events), so
+   * clicking them chose nothing and the site refused Submit ("Choose Yes or No."); off screen,
+   * they were ticked by script and read back "picked", the page's choice still empty. When the
+   * ways before failed, or left none of its buttons checked: the button worded like the answer
+   * (else Claude's pick) is clicked, and must read checked. Without two such buttons: as it was.
+   */
+  private async orItsRadioItems(
+    entry: PlanEntry,
+    wanted: readonly string[],
+    used: FillOutcome,
+  ): Promise<FillOutcome> {
+    if (entry.ref.startsWith("pierce/")) return used;
+    const items = await this.frame
+      .$$(`:is(${entry.ref})[role=radiogroup] [role=radio]`)
+      .catch(() => []);
+    if (items.length < 2) return used;
+    const checked = (i: (typeof items)[number]) =>
+      i
+        .evaluate((el) => el.getAttribute("aria-checked") === "true" || el.getAttribute("data-state") === "checked")
+        .catch(() => false);
+    if (used.ok && (await Promise.all(items.map(checked))).some(Boolean)) return used;
+    const failed = used.ok ? `${used.result}, yet none of its buttons is checked` : used.reason;
+    const labels = await Promise.all(items.map((i) => i.evaluate(radioItemLabel).catch(() => "")));
+    let index = wanted.length === 1 ? bestOption(labels, wanted[0] ?? "") : null;
+    if (index === null && wanted.length === 1 && this.chooser) {
+      const choice = await this.chooser(entry.label, wanted[0] ?? "", labels.filter(Boolean)).catch(() => null);
+      index = choice === null ? null : bestOption(labels, choice);
+    }
+    const item = index === null ? undefined : items[index];
+    if (index === null || !item)
+      return { ok: false, reason: `${failed}; its role=radio buttons: no choice matching "${wanted.join(", ")}"` };
+    if (!(await checked(item))) {
+      await item.click().catch(() => item.evaluate((el) => (el as HTMLElement).click()));
+      await sleep(150);
+    }
+    return (await checked(item))
+      ? { ok: true, result: `picked "${labels[index]}"` }
+      : { ok: false, reason: `${failed}; its role=radio button "${labels[index]}" didn't stay checked` };
   }
 
   /** A text box for a phone number, by its label or its own name, class or placeholder. */

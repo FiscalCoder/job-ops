@@ -446,3 +446,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: Workday's page reader kept only the first 500 characters of a question, so a long questionnaire label (intro, then a country list, then the question) reached the planner without its question. The sanctions rule then found nothing it could answer from and held the job; the question's exact ending and
 - Fix: A Workday label over 500 characters now keeps its start and its end (where the question is) and the whole text goes along as `fullLabel`; the sanctions rule looks for your country and citizenship in the whole text and holds when even that was cut.
 - Files: `apply-assistant/extension/src/fill/workday-driver.ts`, `apply-assistant/extension/test/workday-driver.test.ts`, `apply-assistant/server/src/plan/form-schema.ts`, `apply-assistant/server/src/plan/planner.ts`, `apply-assistant/server/src/plan/workday-schema.ts`, `apply-assistant/server/test/plan-workday.test.ts`
+
+## 2026-12-28
+- Problem: unconfirmed: The site refused the page: Choose Yes or No.
+- Cause: The site draws its Yes/No question as a group of `role=radio` buttons with hidden, unnamed native copies, so the reader never sees it; Claude's close read found it (the `acc0x…` ref in this job's events) but every field it finds was added optional with no choices, so with no saved answer it was skip
+- Fix: The close read now gives `required` and the choices for each field it finds (older saved maps stay optional, and a saved close read from before is asked again once). The driver gets a fallback, after the existing ways fail or leave no button checked, that clicks the matching `role=radio` button and 
+- Files: `apply-assistant/extension/src/fill/generic-driver.ts`, `apply-assistant/extension/src/fill/generic-page.ts`, `apply-assistant/extension/test/radiogroup-role-radio.test.ts`, `apply-assistant/server/src/claude/page-map.ts`, `apply-assistant/server/test/missed-required.test.ts`
