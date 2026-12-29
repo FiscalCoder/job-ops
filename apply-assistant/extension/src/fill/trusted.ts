@@ -1,9 +1,12 @@
 import type {
   ElementHandle,
   Frame,
+  HTTPRequest,
+  HTTPResponse,
   Page,
 } from "puppeteer-core/lib/puppeteer/puppeteer-core-browser.js";
 import { captureDom, type DomCapture, MAX_DOM_CHARS } from "../trace/dom";
+import { plainUrl } from "./run-trace";
 import { MAX_SNAPSHOT, trimmedForm } from "./form-snapshot";
 import { fitToLength } from "./fit-length";
 import { checkControls } from "./locate";
@@ -101,6 +104,78 @@ export async function within<T>(read: () => Promise<T>, ms: number): Promise<T> 
     );
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/** How long after a file goes in the page gets to start sending it to its site. */
+export const UPLOAD_START_MS = 1_000;
+/** How long a started upload gets to answer; still going after that, the file counts as in. */
+export const UPLOAD_ANSWER_MS = 15_000;
+const UPLOAD_POLL_MS = 100;
+/** A request carrying a file: its content type, or an upload address. */
+const FILE_BODY = /multipart\/form-data|application\/(pdf|octet-stream)/i;
+const UPLOAD_PATH = /upload|attach|resume|\bcv\b|file|document/i;
+
+/**
+ * Watches the page's requests from just before a file goes in: the site's own upload of it (a
+ * POST or PUT from the page's scripts sent as a file, holding its name, or to an upload address).
+ * `refused()` says what the site answered when it refused it (an HTTP error, a failed request),
+ * else null: nothing sent within `startMs`, accepted, or still going after `answerMs`. Others
+ * (a tracker's error) never count. A page that can't be watched never refuses.
+ */
+export function watchUpload(
+  page: Pick<Page, "on" | "off"> | undefined,
+  name: string,
+  startMs = UPLOAD_START_MS,
+  answerMs = UPLOAD_ANSWER_MS,
+): { refused(): Promise<string | null>; stop(): void } {
+  const pending = new Set<HTTPRequest>();
+  let started = false;
+  let refusal: string | null = null;
+  const carriesFile = (request: HTTPRequest) => {
+    if (!["xhr", "fetch"].includes(request.resourceType()) || /^(GET|HEAD|OPTIONS)$/i.test(request.method()))
+      return false;
+    const headers = Object.entries(request.headers());
+    const type = headers.find(([key]) => key.toLowerCase() === "content-type")?.[1] ?? "";
+    const path = plainUrl(request.url()).replace(/^\w+:\/\/[^/]*/, "");
+    return FILE_BODY.test(type) || (request.postData() ?? "").includes(name) || UPLOAD_PATH.test(path);
+  };
+  const onRequest = (request: HTTPRequest) => {
+    if (carriesFile(request)) started = Boolean(pending.add(request));
+  };
+  const onResponse = (response: HTTPResponse) => {
+    if (pending.delete(response.request()) && response.status() >= 400)
+      refusal ??= `${response.status()} from ${plainUrl(response.url())}`;
+  };
+  const onFailed = (request: HTTPRequest) => {
+    const reason = request.failure()?.errorText ?? "failed";
+    if (pending.delete(request) && reason !== "net::ERR_ABORTED")
+      refusal ??= `${reason} at ${plainUrl(request.url())}`;
+  };
+  const listeners = [["request", onRequest], ["response", onResponse], ["requestfailed", onFailed]] as const;
+  let watching = false;
+  try {
+    for (const [kind, fn] of listeners) page?.on(kind, fn as never);
+    watching = page !== undefined;
+  } catch {}
+  const stop = () => {
+    if (watching) for (const [kind, fn] of listeners) page?.off(kind, fn as never);
+    watching = false;
+  };
+  const until = async (done: () => boolean, ms: number) => {
+    for (const end = Date.now() + ms; !done() && Date.now() < end; )
+      await sleep(UPLOAD_POLL_MS);
+  };
+  return {
+    async refused() {
+      if (watching) {
+        await until(() => started || refusal !== null, startMs);
+        if (started) await until(() => !pending.size || refusal !== null, answerMs);
+      }
+      stop();
+      return refusal;
+    },
+    stop,
+  };
 }
 
 /** How long a page gets to take back a message after its last field was typed. */
@@ -392,6 +467,7 @@ export abstract class TrustedDriver implements FormDriver {
     selector: string,
     resume: ResumeFile,
   ): Promise<FillOutcome> {
+    const upload = watchUpload(this.page, resume.name);
     const attached = await this.frame.evaluate(
       (sel, base64, name) => {
         const input = (document.querySelector<HTMLInputElement>(sel) ?? ((window as unknown as { __acDeep?: (s: string) => Element | null }).__acDeep?.(sel) as HTMLInputElement | null | undefined) ?? null);
@@ -409,14 +485,32 @@ export abstract class TrustedDriver implements FormDriver {
       selector,
       resume.base64,
       resume.name,
-    );
+    ).catch((error: unknown) => {
+      upload.stop();
+      throw error;
+    });
+    if (attached === null) upload.stop();
     if (attached === null)
       return {
         ok: false,
         reason: "Resume field not found; attach it yourself",
       };
+    // The site sends the file to its own upload address at once: when that refused it (a 401
+    // in an application dialog), the file isn't in, whatever the box shows.
+    const refused = await upload.refused();
+    if (refused) {
+      (this.refusedUploads ??= new Set()).add(selector);
+      return {
+        ok: false,
+        reason: `The site refused the resume's upload (${refused}); attach it yourself`,
+      };
+    }
+    this.refusedUploads?.delete(selector);
     return { ok: true, result: `attached ${resume.name}` };
   }
+
+  /** Uploads whose file the site refused in this run: their box may still show the file's name. */
+  protected refusedUploads?: Set<string>;
 
   async clearFile(ref: string): Promise<boolean> {
     return within(

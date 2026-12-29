@@ -542,3 +542,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: After Submit, the thank-you page drew its message a few seconds after it loaded. The run checked for a confirmation while only a footer heading was there, took the page as a new form page with nothing to fill, and then `sendOn` held "No confirmation after Submit" without checking the now-drawn page 
 - Fix: In `sendOn`, when Submit was already clicked and the page after it has nothing to fill, the page is read again for a confirmation; if it reads as one, the application is saved as submitted with a trace event, otherwise it is held exactly as before (test in `extension/test/confirm-drawn-late.test.ts`
 - Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/test/confirm-drawn-late.test.ts`
+
+## 2026-12-29
+- Problem: noticed: When the resume upload inside an application dialog fails (401 from the site's upload address, job 32c9), the run doesn't notice, and goes on to look for Submit.
+- Cause: attachFile` reported success as soon as the file input held the file. The site's upload request answering 401 was written to the trace but nothing acted on it, so the run took the resume as attached and went on to Submit.
+- Fix: An upload the site refuses (HTTP error, or the connection failing but not cancelled) now fails the resume step with what the site answered. The run's usual handling of a failed step follows: it re-reads the page, tries the upload again, then waits for a person. Uploads that are accepted, still going
+- Files: `apply-assistant/extension/src/fill/generic-driver.ts`, `apply-assistant/extension/src/fill/trusted.ts`, `apply-assistant/extension/test/upload-refused.test.ts`

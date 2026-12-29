@@ -511,7 +511,8 @@ export class GenericDriver extends TrustedDriver {
       if (kind === "file") {
         if (!resume) return { ok: false, reason: "Tailored PDF not loaded" };
         // The page asked again (its heading changed): attaching twice adds a second copy.
-        if (await this.hasFile(entry.ref, resume.name))
+        // Not when the site refused it here: its name may still show, but the file isn't in.
+        if (!this.refusedUploads?.has(entry.ref) && (await this.hasFile(entry.ref, resume.name)))
           return { ok: true, result: "already attached" };
         // Attached to this field on this page earlier in the run, and the site re-drew the form
         // (PeopleStrong parses the resume, then shows an empty box): not attached again.
