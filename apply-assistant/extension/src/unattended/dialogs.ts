@@ -2,7 +2,7 @@ import type { Page } from "puppeteer-core/lib/puppeteer/puppeteer-core-browser.j
 import { SENSITIVE } from "./gate";
 
 /** A question whose OK would undo the application, or throw away what's filled in. */
-const UNDOES = /delete|remove|withdraw|discard|cancel|start (over|again)|lose|lost|overwrite|replace|log ?out|sign ?out/i;
+export const UNDOES = /delete|remove|withdraw|discard|cancel|start (over|again)|lose|lost|overwrite|replace|log ?out|sign ?out/i;
 
 /** OK or Cancel in a browser pop-up, with nobody there to answer. OK promises nothing that's yours to say. */
 export const okToDialog = (type: string, message: string): boolean =>

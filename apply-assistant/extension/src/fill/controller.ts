@@ -38,7 +38,8 @@ import {
   overstatesDegree,
   SENSITIVE,
 } from "../unattended/gate";
-import { answerDialogs } from "../unattended/dialogs";
+import { answerDialogs, UNDOES } from "../unattended/dialogs";
+import { type Notice, readNotice } from "./notice";
 import type { UnattendedHelp } from "../unattended/helper";
 import { type Onward, readOnward } from "../unattended/page-parts";
 import { captchaShowing, unsolvedCaptcha } from "../unattended/wall";
@@ -138,6 +139,8 @@ const MAX_PAGES_SENT = 20;
 const MAX_SAME_FIELDS = 10;
 /** Seconds a greyed-out Submit or Next gets to come alive. */
 const ENABLE_TRIES = 10;
+/** Seconds the page's Next or Submit is looked for after a notice over it was closed. */
+const NOTICE_TRIES = 3;
 /** What the server takes for one refused page. */
 const MAX_REPAIR_FIELDS = 100;
 /** How long a page may take to move on after Next, and to confirm after Submit. */
@@ -1010,6 +1013,9 @@ export class RunController {
         if (this.closed || this.holding) return;
         button = await frame.evaluate(readOnward);
       }
+      // Still none: a notice over the page that only informs (a "Before submitting" box with an OK)
+      // may hide it. That notice is closed once, as a person would, and the button read again.
+      if (!button) button = await this.pastNotice(frame);
       if (!button) await this.traceNoOnward(frame);
       if (!button) return await this.hold("No Next or Submit button found");
       if (button.disabled)
@@ -1070,6 +1076,36 @@ export class RunController {
     this.trace.event("unclickable", describeUnclickable(seen, text), {
       data: { ...seen, error: errorText(error) },
     });
+  }
+
+  /**
+   * No Next or Submit found: an open notice that asks nothing (only OK or a close, no field, no words
+   * that undo or claim anything) is closed, and the page's button read again for a few seconds.
+   * Null when there's no such notice or no button showed after it; the hold then comes as before.
+   */
+  private async pastNotice(frame: {
+    evaluate: {
+      (read: typeof readNotice, sensitive: string, undoes: string): Promise<Notice | null>;
+      (read: typeof readOnward): Promise<Onward | null>;
+    };
+    click: (selector: string) => Promise<void>;
+  }): Promise<Onward | null> {
+    const notice = await within(
+      () => frame.evaluate(readNotice, SENSITIVE.source, UNDOES.source),
+      READ_MS,
+    ).catch(() => null);
+    if (!notice || typeof notice.button !== "string" || this.closed || this.holding) return null;
+    this.trace.event("decision", `Closed a notice over the page ("${notice.title}") with "${notice.button}", to reach its Next or Submit`, {
+      data: notice,
+    });
+    if (!(await frame.click("[data-ac-notice]").then(() => true, () => false))) return null;
+    for (let i = 0; i < NOTICE_TRIES; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      if (this.closed || this.holding) return null;
+      const button = await frame.evaluate(readOnward).catch(() => null);
+      if (button) return button;
+    }
+    return null;
   }
 
   /**

@@ -518,3 +518,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: For a job on a known system (Greenhouse, Ashby, Lever), autopilot only checks the posting for being closed, and `navigator.ts` then reports any open page as "the form", even one with no form and no Apply button. The only earlier guard, `endedOnHomePage`, matches just a bare `/` with no query, so a h
 - Fix: In that case the navigator writes a trace line saying the link redirected to an empty page, stops treating the page as the form, and marks any result other than "form" as `elsewhere`. The runner then holds the job unattended, or asks the user when someone is watching, instead of starting the run; if
 - Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/src/autopilot/runner.ts`, `apply-assistant/extension/test/autopilot-redirected-held.test.ts`, `apply-assistant/extension/test/nav-redirected-no-form.test.ts`
+
+## 2026-12-29
+- Problem: noticed: No Next or Submit button found" held jobs after their Apply button had already been clicked (9e827c70, a59d5259).
+- Cause: On an Oracle Candidate Experience last step, the site opens a modal "Before submitting" notice (only OK and ×) after the fields are filled; it covers SUBMIT, so the button finder correctly returns none and the run holds. The 8 Recruitee holds have the same message but no saved page, so their cause i
+- Fix: When no Next or Submit is found, the run closes a modal notice that only informs (OK or close, no fields, no undo or sensitive words), logs that, and looks for the button again for 3 seconds; otherwise it holds exactly as before.
+- Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/fill/notice.ts`, `apply-assistant/extension/src/unattended/dialogs.ts`, `apply-assistant/extension/test/onward-notice-dialog.test.ts`
