@@ -536,3 +536,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: Two sends on this site's own form got no confirmation. It's still open whether the site rejected them with a message under a class the generic error selector doesn't cover, or confirmed in words the run doesn't know. No page from these jobs was saved, and the reported class name appears nowhere in t
 - Fix: Before every "No confirmation after Submit" hold, the run now records an `after-submit` event. It lists the error-looking messages the driver's selector missed (with their class), the fields marked invalid (by label only), and the page's headings or confirmation wording. The hold itself is unchanged
 - Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/fill/trusted.ts`, `apply-assistant/extension/src/fill/unseen-errors.ts`, `apply-assistant/extension/test/unseen-errors-trace.test.ts`
+
+## 2026-12-29
+- Problem: noticed: Claude's takeover typed the website address into the "@" X/Twitter field, which the site rejects (job 6bc3, step 35); on the same job a dropdown got "-None-" for First Name and City/State/Zip failed.
+- Cause: Claude's page map has no meaning for X/Twitter or Facebook fields and maps them to "website", and the planner trusts that meaning when the label ("@", "Facebook") matches no rule. So the website was planned for the "@" box (`resume:website`, also typed directly on another Zoho job), and the takeover
+- Fix: In `server/src/plan/generic-schema.ts`, a field Claude maps as "website" whose label or context names another network or is a bare "@" becomes `other_link` (a question: required ones go to Claude or you, optional ones are left empty). All other fields are planned as before.
+- Files: `apply-assistant/server/src/plan/generic-schema.ts`, `apply-assistant/server/test/social-link-meaning.test.ts`
