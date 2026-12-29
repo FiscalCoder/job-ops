@@ -1,6 +1,7 @@
 import { Autopilot, type RunEnd } from "../../src/autopilot/runner";
 import { hideInTrace, secretsOf } from "../../src/trace/recorder";
 import { RunController, type RunView } from "../../src/fill/controller";
+import { traceNotStarted } from "../../src/fill/start-failure";
 import { ALL_SITES, activeTab } from "../../src/kit/page-fill";
 import {
   ApiError,
@@ -133,6 +134,8 @@ async function startFill(
   auto?: { onEnd: (end: RunEnd) => void; unattended?: UnattendedHelp },
 ) {
   if (!client || activeRun) {
+    // Autopilot holds it as never started: why is kept in the job's trace.
+    if (auto && client) void traceNotStarted(client, item.jobId, "another run was still open", tabId);
     auto?.onEnd("failed");
     return;
   }
@@ -264,6 +267,8 @@ async function startFill(
       el("button", { type: "button" }, "Back"),
     );
     box.querySelector("button")?.addEventListener("click", closeRun);
+    // Some ways of failing threw before the run recorded anything: why, and what the tab showed.
+    if (auto && client) void traceNotStarted(client, job.jobId, message(error), tabId);
     endFor("failed", AUTOPILOT_ERROR_MS);
   }
 }

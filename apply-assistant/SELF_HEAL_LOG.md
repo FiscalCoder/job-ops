@@ -524,3 +524,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: On an Oracle Candidate Experience last step, the site opens a modal "Before submitting" notice (only OK and ×) after the fields are filled; it covers SUBMIT, so the button finder correctly returns none and the run holds. The 8 Recruitee holds have the same message but no saved page, so their cause i
 - Fix: When no Next or Submit is found, the run closes a modal notice that only informs (OK or close, no fields, no undo or sensitive words), logs that, and looks for the button again for 3 seconds; otherwise it holds exactly as before.
 - Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/fill/notice.ts`, `apply-assistant/extension/src/unattended/dialogs.ts`, `apply-assistant/extension/test/onward-notice-dialog.test.ts`
+
+## 2026-12-29
+- Problem: noticed: The form couldn't be opened or read" held job 49e64c0d after Claude clicked an "Apply at …" link.
+- Cause: The job was held because its run failed to start twice after Claude's "Apply at …" click, but why is unknown: its trace was pruned, and several start failures were never recorded anyway (form tab gone, tab not tracked or made active, another run still open). Which one hit this job is still open.
+- Fix: When an unattended run can't start, the job's trace now gets an error event "The run couldn't start: <reason>" with the form tab's state (gone, or its address, title and load status), including when another run was still open. Nothing else about the run changes.
+- Files: `apply-assistant/extension/entrypoints/sidepanel/main.ts`, `apply-assistant/extension/src/fill/run-tab.ts`, `apply-assistant/extension/src/fill/start-failure.ts`, `apply-assistant/extension/test/start-failure-trace.test.ts`

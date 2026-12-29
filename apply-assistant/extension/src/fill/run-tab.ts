@@ -54,6 +54,9 @@ async function stuckTab(tabId: number): Promise<StuckTab> {
 export const stuckTabOf = (error: unknown): StuckTab | undefined =>
   (error as { stuckTab?: StuckTab } | null)?.stuckTab;
 
+/** What a tab shows now (or that it's gone), for a trace. */
+export const tabStateOf = (tabId: number): Promise<StuckTab> => stuckTab(tabId);
+
 function waitForTabLoad(tabId: number, before = ""): Promise<void> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
