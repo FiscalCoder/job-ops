@@ -125,21 +125,6 @@ const MAPPED = new Set([
 export const mappedMeaning = (f: PageField): string | undefined =>
   f.meaning && MAPPED.has(f.meaning) ? f.meaning : undefined;
 
-/** Another network's profile or handle: its name, or a box whose only label is a handle's "@". */
-const OTHER_NETWORK =
-  /\b(twitter|x\.com|facebook|instagram|tiktok|threads|mastodon|snapchat|youtube)\b|^@\s*$/i;
-
-/**
- * Claude's map has no meaning for an X/Twitter handle or a Facebook profile and calls them
- * "website" (Zoho's "@" box): never filled with your website, a question like Lever's extra
- * links ("other_link"). Undefined for any other field.
- */
-const otherNetwork = (f: PageField): string | undefined =>
-  f.meaning === "website" &&
-  (OTHER_NETWORK.test(f.label.replace(/\*$/, "").trim()) || OTHER_NETWORK.test(f.context ?? ""))
-    ? "other_link"
-    : undefined;
-
 /** Claude's meaning, when Claude mapped the page with your instruction: it comes first. */
 const yourMeaning = (f: PageField): string | undefined =>
   f.meaningByYou ? mappedMeaning(f) : undefined;
@@ -170,7 +155,7 @@ export function parseGenericPage(
     // Claude's page map only where the label alone says nothing.
     const canonical = dialCode(
       f,
-      history.get(f.ref) ?? yourMeaning(f) ?? meanings[i] ?? otherNetwork(f) ?? mappedMeaning(f),
+      history.get(f.ref) ?? yourMeaning(f) ?? meanings[i] ?? mappedMeaning(f),
     );
     const label = f.label.replace(/\*$/, "").trim();
     return {
