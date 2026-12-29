@@ -661,6 +661,26 @@ async function traceBrokenTitle(tabId: number, title: string, url: string, deps:
   }
 }
 
+/**
+ * A click-through link held as leading to a job board left only that reason: which board the
+ * tab ended on, and whether its address carried the employer's own link (a ?url= redirect),
+ * couldn't be told. One event with them; nothing here changes the hold.
+ */
+function traceBoardLanding(url: string, title: string, hop: number, deps: Deps): void {
+  const at = new URL(url);
+  const carried = at.searchParams.get("url");
+  deps.trace.event("navigate", `Held at a job board: the tab ended on ${at.hostname} (${url.slice(0, 140)})`, {
+    data: {
+      url,
+      link: deps.link ?? null,
+      host: at.hostname,
+      title: title.slice(0, 200),
+      hop,
+      carried: carried && URL.canParse(carried) ? carried : null,
+    },
+  });
+}
+
 /** Words Claude quotes in its reason ("The page says \"…\""). */
 const QUOTED = /["“”«»]([^"“”«»]{3,200})["“”«»]/g;
 
@@ -736,8 +756,10 @@ async function walk(
     const tab = await chrome.tabs.get(tabId).catch(() => null);
     const url = tab?.url ?? "";
     if (!tab) return { kind: "stuck", tabId, url, reason: "The tab was closed" };
-    if (notOurs(url))
+    if (notOurs(url)) {
+      traceBoardLanding(url, tab.title ?? "", hop, deps);
       return { kind: "stuck", tabId, url, reason: "It leads to LinkedIn or a job board: not opened automatically" };
+    }
     if (BROKEN.test(url) || BROKEN_TITLE.test(tab.title ?? "")) {
       if (!BROKEN.test(url)) await atMost(traceBrokenTitle(tabId, tab.title ?? "", url, deps), HELD_SNAPSHOT_MS);
       return {

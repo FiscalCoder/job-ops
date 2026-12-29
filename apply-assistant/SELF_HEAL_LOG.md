@@ -500,3 +500,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: On a careers page that embeds the application in a frame, the navigator calls it "the form" because of the frame, but the run reads whichever frame has the most fields. That was the page itself, with its job-alerts box, a hidden check field and a cookie panel, so the run filled job alerts instead of
 - Fix: After picking the frame with the most fields, if that is the page itself and it doesn't look like an application by the navigator's rules (`readNavPage`), the run switches to a child frame that does (and isn't only a job's own share or alerts boxes). In every other case nothing changes.
 - Files: `apply-assistant/extension/src/fill/generic-driver.ts`, `apply-assistant/extension/test/generic-embedded-form-frame.test.ts`
+
+## 2026-12-29
+- Problem: noticed: 9 jobs whose link leads to a job board were held as "not opened automatically", the largest held group in the report (job db30a64f among others).
+- Cause: The redirect link sends most of its jobs straight to a blocked job board, which the navigator holds by rule, before it records any event. So the recordings show neither which board nor whether its address carried the employer's own link, and whether a fallback could save these jobs is still open.
+- Fix: Just before the board hold, the navigator writes one "navigate" event. It records the address the tab ended on, its host, the job's link, the tab title, the hop number, and any carried `?url=` employer link. The hold and its reason are unchanged.
+- Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-board-landing-trace.test.ts`
