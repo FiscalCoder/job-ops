@@ -51,6 +51,11 @@ export type NavOutcome =
       readonly unreachable?: boolean;
       /** The site's server error page ("504 Gateway Timeout") stayed after every load again: its words. */
       readonly serverError?: string;
+      /**
+       * A known system's posting whose link redirected to a page with nothing on it (no form, Apply
+       * or sign-in), looked at like any job's page: its run isn't started on what was found.
+       */
+      readonly elsewhere?: boolean;
     };
 
 /** How a closed posting's reason starts when the page itself said so. */
@@ -722,9 +727,29 @@ export async function closedQuoteOnPage(
 
 export async function findForm(startTabId: number, deps: Deps): Promise<NavOutcome> {
   const clicks: Click[] = [];
-  const outcome = await walk(startTabId, deps, clicks, savedWays(deps.client));
+  const seen = { elsewhere: false };
+  const outcome = await walk(startTabId, deps, clicks, savedWays(deps.client), seen);
   await remember(outcome, clicks, deps);
-  return outcome;
+  return seen.elsewhere && outcome.kind !== "form" ? { ...outcome, elsewhere: true } : outcome;
+}
+
+/**
+ * A known system's posting (checkOnly) whose link, before anything was clicked, redirected to a
+ * page with no form, no Apply, no sign-in, no embedded form and no closed wording (the company's
+ * home page with the posting's id left in its query): nothing there for its run to fill.
+ */
+export function emptyAfterRedirect(info: NavPage, deps: Pick<Deps, "checkOnly" | "link">, hop: number): boolean {
+  return (
+    deps.checkOnly === true &&
+    hop === 0 &&
+    deps.link !== undefined &&
+    pathOf(deps.link) !== pathOf(info.url) &&
+    !info.form &&
+    !info.closed &&
+    !info.login &&
+    info.apply.length === 0 &&
+    info.embeds.length === 0
+  );
 }
 
 async function walk(
@@ -732,6 +757,7 @@ async function walk(
   deps: Deps,
   clicks: Click[],
   waysFor: (host: string) => Promise<string[]>,
+  seen: { elsewhere: boolean } = { elsewhere: false },
 ): Promise<NavOutcome> {
   let tabId = startTabId;
   const history: string[] = [];
@@ -843,8 +869,18 @@ async function walk(
       const emptySearch = hop === 0 ? await emptySearchAfterRedirect(page, info, deps) : null;
       if (emptySearch)
         return { kind: "closed", tabId, url: info.url, reason: `${PAGE_SAYS} "${emptySearch}" on the job search the job's link redirected to` };
-      // A known system's posting, open: its run finds the form itself.
-      if (deps.checkOnly && !applyBeforeRun(info, deps, hop)) return { kind: "form", tabId, url: info.url };
+      // A known system's posting, open: its run finds the form itself. Unless its link redirected to
+      // a page with nothing on it: looked at from here like any job's page (Claude: closed, the way
+      // on, or the form), never handed to the run as the form.
+      if (!seen.elsewhere && emptyAfterRedirect(info, deps, hop)) {
+        seen.elsewhere = true;
+        deps.trace.event(
+          "navigate",
+          `The posting's link redirected to ${info.url.slice(0, 140)}, which shows no form, no Apply and no sign-in: looked at like any job's page, not handed to the run`,
+          { data: { link: deps.link, url: info.url } },
+        );
+      }
+      if (deps.checkOnly && !seen.elsewhere && !applyBeforeRun(info, deps, hop)) return { kind: "form", tabId, url: info.url };
       // With an Apply button not tried yet, an email box is the header's sign-in or job alerts (Cisco), not in the way.
       const applyFirst =
         !info.login && info.apply.length > 0 && (nothingHappened || info.apply.some((a) => !triedTexts.has(a.text.toLowerCase())));

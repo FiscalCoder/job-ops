@@ -347,7 +347,9 @@ export class Autopilot {
     try {
       for (;;) {
         if (stopped()) return;
-        if (outcome.kind === "form" || (ats && outcome.kind !== "closed")) {
+        // A known system's posting goes to its run unless closed, or its link redirected to a page
+        // with nothing on it where no form was found either (held or put to you below).
+        if (outcome.kind === "form" || (ats && outcome.kind !== "closed" && !outcome.elsewhere)) {
           await trace.close();
           // Paused while the form was being found: it's filled once you resume.
           await this.whilePaused();
