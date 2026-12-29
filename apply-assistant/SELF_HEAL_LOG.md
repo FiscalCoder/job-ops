@@ -488,3 +488,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: A job board's apply-redirect page, opened in a new tab, still started with robot-check words after 9 reads over 33 s, so it was held as a captcha. Whether it was a real anti-bot check (more likely) or a page that never finished loading isn't recorded, because this hold path kept nothing about the pa
 - Fix: Before the "security check (a captcha)" hold, the navigator now writes one event (matched words and where, number of reads and changes, visibility, focus, load state, whether a frame drew within 1 s, frame sites) and saves the page's snapshot; the hold itself is unchanged.
 - Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-security-check-trace.test.ts`
+
+## 2026-12-29
+- Problem: noticed: One job on 12-15 was marked "Clicking Apply opened a login dialog", yet the page was still filled and Apply was clicked as Submit, ending "unconfirmed", and the click was saved as the site's working way to the form (`navigator.ts` "login" answer and `remember()`).
+- Cause: When Claude answers "login", the navigator still takes a page with an email box and no password box for an email-first application form. A sign-in dialog that asks for the email first, opened over the job page by its Apply, matches that, so the run filled it, took the job page's Apply behind it for 
+- Fix: The email-only shortcut is taken only when no Apply button already clicked is still on the page; otherwise Claude's sign-in answer stands (sign in through the button Claude names, or hold with the page saved, as before), nothing is saved as the way to the form, and an event says why.
+- Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-signin-dialog-email.test.ts`

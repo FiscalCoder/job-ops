@@ -901,7 +901,17 @@ async function walk(
         }
         if (answer.action === "form") return { kind: "form", tabId, url: info.url };
         // Only an email to start with, no password: the form's first page, and its code comes after (Oracle).
-        if (answer.action === "login" && !info.login && (await asksEmailOnly(page))) return { kind: "form", tabId, url: info.url };
+        // Unless the Apply already clicked still shows: the email box is then a sign-in its Apply
+        // drew over the job's page, whose run would take that Apply for Submit. Claude's answer stands.
+        if (answer.action === "login" && !info.login && (await asksEmailOnly(page))) {
+          const clicked = info.apply.find((a) => triedTexts.has(a.text.toLowerCase()));
+          if (!clicked) return { kind: "form", tabId, url: info.url };
+          deps.trace.event(
+            "navigate",
+            `Only an email is asked, but "${clicked.text}", already clicked, still shows: a sign-in over the job's page, not the form's first page`,
+            { data: { url: info.url, apply: clicked.text, why: answer.why } },
+          );
+        }
         // Unattended: the sign-in it opens is got past like any other (passWall, next page).
         const toSignIn = answer.action === "login" && answer.ref !== "" && deps.passWall !== undefined;
         // Claude is stuck, but this page's Apply was never clicked: only the same words, on another
