@@ -11,6 +11,7 @@ import { type OperateApi, operateField } from "./operate";
 import { keptNumber, sameNumber, sleep } from "./options";
 import { rescueField, type SiteHelp } from "./site-help";
 import type { PlanEntry } from "./supervisor";
+import { readUnseenErrors, type UnseenErrors } from "./unseen-errors";
 
 /**
  * What every application system's driver shares: trusted input through CDP (chrome.debugger),
@@ -632,6 +633,11 @@ export abstract class TrustedDriver implements FormDriver {
       if (again) throw error;
       return [];
     });
+  }
+
+  /** Error-like words, invalid fields and headings the page shows that problems() doesn't read. */
+  unseenErrors(): Promise<UnseenErrors> {
+    return within(() => this.frame.evaluate(readUnseenErrors, this.errorSelector), READ_MS);
   }
 
   dom(): Promise<DomCapture> {

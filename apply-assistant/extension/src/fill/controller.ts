@@ -74,6 +74,7 @@ import {
 import { READ_MS, within } from "./trusted";
 import { describeUnclickable, readUnclickable, type Unclickable } from "./unclickable";
 import { describeNoOnward, type NoOnward, readNoOnward } from "./no-onward";
+import { describeUnseenErrors } from "./unseen-errors";
 import { describeEmptied, type Emptied, readEmptied } from "./emptied";
 import { onlyDialCode } from "./dial-code";
 import { WorkdayDriver } from "./workday-driver";
@@ -990,6 +991,7 @@ export class RunController {
       // A security check shown instead of the site's answer is named, so it isn't taken for a silent site.
       if (this.sent && !this.state.steps.length && (await challengeAfterSubmit(this.page)))
         return await this.hold("No confirmation after Submit: a captcha on the page isn't solved");
+      if (this.sent && this.state.steps.length === 0) await this.traceUnseenErrors();
       if (this.sent && !this.state.steps.length)
         return await this.hold("No confirmation after Submit");
       const why = holdReason([...this.settledSteps.values()], this.problems);
@@ -1120,6 +1122,18 @@ export class RunController {
   }
 
   /**
+   * Before a hold on "No confirmation after Submit": what the page shows that the driver's error
+   * selector doesn't read (a site's own validation class), fields it marks invalid and its headings,
+   * so the trace tells a refusal unseen from a confirmation in unknown words. Adds nothing otherwise.
+   */
+  private async traceUnseenErrors(): Promise<void> {
+    const read = (this.driver as Partial<TrustedDriver>).unseenErrors;
+    const seen = await read?.call(this.driver).catch(() => null);
+    if (!seen || this.closed || this.holding) return;
+    this.trace.event("after-submit", describeUnseenErrors(seen), { data: seen });
+  }
+
+  /**
    * Before a hold on what came after the click (a sign-in, a code): an emailed code's page still
    * showing is told first, its boxes, its button and what a click on it reaches (never the code).
    */
@@ -1223,6 +1237,7 @@ export class RunController {
       this.onward = null;
       return this.loop();
     }
+    if (kind === "submit") await this.traceUnseenErrors();
     return this.hold(
       `${kind === "submit" ? "No confirmation after Submit" : "Next didn't move the page on"}${(await unsolvedCaptcha(this.page)) ? ": a captcha on the page isn't solved" : ""}`,
     );
