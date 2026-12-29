@@ -536,3 +536,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: Two sends on this site's own form got no confirmation. It's still open whether the site rejected them with a message under a class the generic error selector doesn't cover, or confirmed in words the run doesn't know. No page from these jobs was saved, and the reported class name appears nowhere in t
 - Fix: Before every "No confirmation after Submit" hold, the run now records an `after-submit` event. It lists the error-looking messages the driver's selector missed (with their class), the fields marked invalid (by label only), and the page's headings or confirmation wording. The hold itself is unchanged
 - Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/fill/trusted.ts`, `apply-assistant/extension/src/fill/unseen-errors.ts`, `apply-assistant/extension/test/unseen-errors-trace.test.ts`
+
+## 2026-12-29
+- Problem: noticed: No confirmation after Submit" left 7 applications unconfirmed in the report (for example jobs 32c9be63 and a40dc411); not looked into.
+- Cause: After Submit, the thank-you page drew its message a few seconds after it loaded. The run checked for a confirmation while only a footer heading was there, took the page as a new form page with nothing to fill, and then `sendOn` held "No confirmation after Submit" without checking the now-drawn page 
+- Fix: In `sendOn`, when Submit was already clicked and the page after it has nothing to fill, the page is read again for a confirmation; if it reads as one, the application is saved as submitted with a trace event, otherwise it is held exactly as before (test in `extension/test/confirm-drawn-late.test.ts`
+- Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/test/confirm-drawn-late.test.ts`

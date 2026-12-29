@@ -991,6 +991,22 @@ export class RunController {
       // A security check shown instead of the site's answer is named, so it isn't taken for a silent site.
       if (this.sent && !this.state.steps.length && (await challengeAfterSubmit(this.page)))
         return await this.hold("No confirmation after Submit: a captcha on the page isn't solved");
+      // The page after Submit drew its thanks only after it was read as moved on (a footer's
+      // heading first): planned as empty, it's read once more for the confirmation before the hold.
+      if (
+        this.sent &&
+        !this.state.steps.length &&
+        !JOIN_QUICK_APPLY.test(new URL(this.page.url()).hostname) &&
+        (await this.driver.submitted())
+      ) {
+        this.trace.event("decision", `The page after Submit reads as a confirmation once drawn: "${this.pageStep}"`);
+        await help.attempt(this.runId, "submitted").catch((error: unknown) =>
+          this.trace.event("error", `Couldn't save that it was sent: ${errorText(error)}`),
+        );
+        this.apply({ type: "submitted" });
+        this.onward = null;
+        return this.loop();
+      }
       if (this.sent && this.state.steps.length === 0) await this.traceUnseenErrors();
       if (this.sent && !this.state.steps.length)
         return await this.hold("No confirmation after Submit");
