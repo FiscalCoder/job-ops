@@ -494,3 +494,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: When Claude answers "login", the navigator still takes a page with an email box and no password box for an email-first application form. A sign-in dialog that asks for the email first, opened over the job page by its Apply, matches that, so the run filled it, took the job page's Apply behind it for 
 - Fix: The email-only shortcut is taken only when no Apply button already clicked is still on the page; otherwise Claude's sign-in answer stands (sign in through the button Claude names, or hold with the page saved, as before), nothing is saved as the way to the form, and an event says why.
 - Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-signin-dialog-email.test.ts`
+
+## 2026-12-29
+- Problem: noticed: A job-alerts page behind a sign-in on an iCIMS site was taken for the application form, so the run filled email and location and was held for "No Next or Submit button found" (job 4d9a226a, 12-17 03:31).
+- Cause: On a careers page that embeds the application in a frame, the navigator calls it "the form" because of the frame, but the run reads whichever frame has the most fields. That was the page itself, with its job-alerts box, a hidden check field and a cookie panel, so the run filled job alerts instead of
+- Fix: After picking the frame with the most fields, if that is the page itself and it doesn't look like an application by the navigator's rules (`readNavPage`), the run switches to a child frame that does (and isn't only a job's own share or alerts boxes). In every other case nothing changes.
+- Files: `apply-assistant/extension/src/fill/generic-driver.ts`, `apply-assistant/extension/test/generic-embedded-form-frame.test.ts`

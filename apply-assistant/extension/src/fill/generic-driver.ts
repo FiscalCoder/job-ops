@@ -22,6 +22,7 @@ import {
 } from "./trusted";
 import { pickScrolled } from "./virtual-list";
 import { readOnward } from "../unattended/page-parts";
+import { readNavPage } from "../autopilot/nav-page";
 import type { Chooser, EntriesToAdd, RememberedPick, SearchTerms } from "./workday-driver";
 import {
   type DomKind,
@@ -106,7 +107,36 @@ async function formFrame(
     const count = await fieldCount(frame);
     if (count > 0 && (!best || count > best.count)) best = { frame, count };
   }
-  return best;
+  if (!best) return best;
+  return (await embeddedForm(page, best.frame)) ?? best;
+}
+
+/** Reads as an application the way the navigator tells one (not only a job's own boxes). */
+function readsAsForm(frame: Frame): Promise<boolean> {
+  if (frame.detached) return Promise.resolve(false);
+  return within(() => frame.evaluate(readNavPage), FIELD_COUNT_MS)
+    .then((read) => read.form && read.widgetsOnly !== true)
+    .catch(() => false);
+}
+
+/**
+ * The careers page around an embedded application (an iCIMS portal: its job alerts box, an
+ * off-screen check field and a cookie panel's hidden boxes) can have more fields than the
+ * application's own frame (the sign-in asking for an email). The navigator took the page as the
+ * form for that frame, so when the page itself doesn't read as an application and a frame does,
+ * that frame is the form. Null when the page reads as one, or no frame does.
+ */
+async function embeddedForm(
+  page: Page,
+  most: Frame,
+): Promise<{ frame: Frame; count: number } | null> {
+  if (most !== page.mainFrame() || (await readsAsForm(most))) return null;
+  for (const frame of page.frames()) {
+    if (frame === most) continue;
+    const count = await fieldCount(frame);
+    if (count > 0 && (await readsAsForm(frame))) return { frame, count };
+  }
+  return null;
 }
 
 /** A field inside a web component (marked "acs…"): found through the page's shadow roots. */
