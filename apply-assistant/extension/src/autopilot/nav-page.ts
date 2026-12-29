@@ -213,7 +213,17 @@ export function readNavPage(): NavPage {
     closedMatch || missingMatch || elsewhereMatch || soughtMatch
       ? null
       : `${document.title} · ${headings} · ${text.slice(0, 1_200)}`.match(PAGE_GONE_IN);
-  const closed = closedMatch
+  // Still none: the same wording with a typographic apostrophe ("You can’t view this job"),
+  // which the patterns spell only as the straight one.
+  const curlyMatch =
+    closedMatch || missingMatch || elsewhereMatch || soughtMatch || pageGoneMatch
+      ? null
+      : [CLOSED_IN, MISSING_IN, CLOSED_ELSEWHERE_IN, SOUGHT_GONE_IN, PAGE_GONE_IN]
+          .map((p) => `${document.title} · ${headings} · ${text.slice(0, 1_200)}`.replace(/[‘’]/g, "'").match(p))
+          .find((m) => m) ?? null;
+  const closed = curlyMatch
+    ? curlyMatch[0]
+    : closedMatch
     ? closedMatch[0]
     : missingMatch
       ? missingMatch[0]

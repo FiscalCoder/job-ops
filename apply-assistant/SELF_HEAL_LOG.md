@@ -506,3 +506,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The redirect link sends most of its jobs straight to a blocked job board, which the navigator holds by rule, before it records any event. So the recordings show neither which board nor whether its address carried the employer's own link, and whether a fallback could save these jobs is still open.
 - Fix: Just before the board hold, the navigator writes one "navigate" event. It records the address the tab ended on, its host, the job's link, the tab title, the hop number, and any carried `?url=` employer link. The hold and its reason are unchanged.
 - Files: `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-board-landing-trace.test.ts`
+
+## 2026-12-29
+- Problem: noticed: Other removed postings still went to Claude and were held instead of expiring: "You can't view this job…" (probably a curly apostrophe the pattern doesn't match, job 73933046), and "No Opening Found", which the pattern should match but didn't (job f7ba0fa4).
+- Cause: The closed-posting patterns accept only a straight apostrophe (`can'?t view this`, `doesn'?t exist`, `could ?n[o']?t`), so a page saying "You can’t view this job" read as not closed and went to Claude. Claude's quote of that notice failed the same patterns, so it was dropped before the page was chec
+- Fix: When no closed wording is found, the reader retries all five closed patterns on the title, headings and top of the page with ‘ and ’ replaced by a plain apostrophe. The Claude-quote check also accepts a quote that matches once its apostrophes are made straight, then looks for it on the page as befor
+- Files: `apply-assistant/extension/src/autopilot/nav-page.ts`, `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-closed-curly-apostrophe.test.ts`

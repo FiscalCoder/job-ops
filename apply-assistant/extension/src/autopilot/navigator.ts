@@ -698,7 +698,9 @@ export async function closedQuoteOnPage(
 ): Promise<string | null> {
   const quotes = [...why.matchAll(QUOTED)]
     .map((m) => m[1]!.trim().replace(/[.!]+$/, ""))
-    .filter((q) => [CLOSED, MISSING, CLOSED_ELSEWHERE, SOUGHT_GONE, PAGE_GONE].some((p) => p.test(q)));
+    .filter((q) => [CLOSED, MISSING, CLOSED_ELSEWHERE, SOUGHT_GONE, PAGE_GONE].some((p) => p.test(q)) ||
+      // The same wording with a typographic apostrophe ("can’t"): findQuotesOnPage reads both alike.
+      [CLOSED, MISSING].some((p) => p.test(q.replace(/[‘’]/g, "'"))));
   if (!quotes.length) return null;
   const main = page.mainFrame();
   const frames = [main, ...main.childFrames()].slice(0, 6);
