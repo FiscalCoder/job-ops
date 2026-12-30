@@ -560,3 +560,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: After Submit, the check found a captcha challenge frame on the Ashby form and held the application at the first look after 8 seconds. The recordings can't tell whether a real picture challenge was in view or a frame was counted while off screen, covered, or in an unseen tab (my rebuilt page showed t
 - Fix: Before the unchanged "site refused the page: CAPTCHA" hold after Submit, one `captcha-seen` event records each challenge frame's size and position, whether it is inside the window and on top, its visibility and opacity, whether the tab was visible and focused, and how many captcha answer boxes hold 
 - Files: `apply-assistant/extension/src/fill/challenge-seen.ts`, `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/test/captcha-seen-trace.test.ts`
+
+## 2026-12-30
+- Problem: noticed: A German form's "Vor- und Nachname" (full name) field was held after Claude's retry stopped at 4 turns, after a stall on the phone country-code list (8400e8cd).
+- Cause: The country list beside the phone number on this system's German forms names countries in German, and the matching in `countries.ts` only knows … names, codes and dial codes. So the driver found "No choice matching" and Claude needed three slow tries for that one field. That is the stall before the 
+- Fix: When no choice names the answer's country in …, by its code or by its dial code, the choice is matched by the country's name in 15 other languages as the browser itself words them (`Intl.DisplayNames`). That covers exact names, and names shown twice like "IndienIndien", but never a longer name that 
+- Files: `apply-assistant/extension/src/fill/countries.ts`, `apply-assistant/extension/test/country-other-language.test.ts`

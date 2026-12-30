@@ -117,6 +117,47 @@ export function bestCountryOption(labels: readonly string[], wanted: string): nu
     if (rank < 9 && (!best || rank < best.rank || (rank === best.rank && label.length < (labels[best.index]?.length ?? 0))))
       best = { index, rank };
   }
+  return best?.index ?? localCountryOption(labels, iso);
+}
+
+/** Languages a form's country list may be in, besides English. */
+const LIST_LANGUAGES = ["de", "fr", "es", "it", "nl", "pt", "pl", "sv", "da", "nb", "fi", "cs", "ro", "hu", "tr"];
+
+/** The country's name in each of those languages, as the browser words it ("Indien", "Inde"). */
+function localNames(iso: string): string[] {
+  const names = new Set<string>();
+  for (const language of LIST_LANGUAGES) {
+    try {
+      const name = new Intl.DisplayNames([language], { type: "region" }).of(iso);
+      if (name && name !== iso) names.add(norm(name));
+    } catch {
+      // No such names in this browser: the list is left to the ways after this one.
+    }
+  }
+  return [...names];
+}
+
+/**
+ * Last of all, a list in another language (a German form's phone countries: "Indien" for
+ * "India"): the choice that is the country's name there, or starts with it, a choice may show
+ * the name twice ("IndienIndien": a flag's title, then the name). Never a longer name it starts
+ * ("Niger" isn't "Nigeria"). Null when no choice is.
+ */
+function localCountryOption(labels: readonly string[], iso: string): number | null {
+  const names = localNames(iso);
+  let best: { index: number; rank: number } | null = null;
+  for (const [index, label] of labels.entries()) {
+    const l = norm(label);
+    const rank = Math.min(
+      ...names.map((n) => {
+        if (l === n) return 0;
+        const rest = l.slice(n.length);
+        return l.startsWith(n) && (!/^\p{L}/u.test(rest) || rest.startsWith(n)) ? 1 : 9;
+      }),
+    );
+    if (rank < 9 && (!best || rank < best.rank || (rank === best.rank && label.length < (labels[best.index]?.length ?? 0))))
+      best = { index, rank };
+  }
   return best?.index ?? null;
 }
 
