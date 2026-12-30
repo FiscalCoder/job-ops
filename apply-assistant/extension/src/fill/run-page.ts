@@ -1,4 +1,4 @@
-import type { ApplyClient } from "../lib/api";
+import { ApiError, type ApplyClient } from "../lib/api";
 import { GenericDriver } from "./generic-driver";
 import { labelKey, type SiteHelp, type SiteRecipe } from "./site-help";
 import {
@@ -38,19 +38,50 @@ export function helpPicking(
   client: ApplyClient,
   jobId: string,
 ): void {
-  driver.chooser = chooserFor(client, jobId);
+  driver.chooser = chooserFor(client, jobId, (decline) => declines.set(driver, decline));
   driver.rememberedPick = async (label, wanted) =>
     (await client.rememberedPick(jobId, { label, wanted })).value ?? null;
   driver.searchTerms = async (label, wanted) =>
     (await client.searchTerms(jobId, { label, wanted })).terms ?? [];
 }
 
-/** Claude picks among a list's choices when none is worded like your answer. */
-function chooserFor(client: ApplyClient, jobId: string): Chooser {
+/** The server's reply when Claude saw the choices and gave none (not an error, not a refusal). */
+const HAD_NO_ANSWER = /^Claude had no answer\b/;
+
+/** A list whose choices Claude saw and said none of them is your answer. */
+export type Decline = { label: string; choices: number; why: string };
+
+/** Per driver: the last list Claude declined, until it's taken. */
+const declines = new WeakMap<object, Decline>();
+
+/** The list Claude declined since the last take (each is returned once), or null. */
+export function takeDecline(driver: object): Decline | null {
+  const decline = declines.get(driver) ?? null;
+  declines.delete(driver);
+  return decline;
+}
+
+/**
+ * Claude picks among a list's choices when none is worded like your answer. `declined`: told
+ * when Claude saw them and said none is your answer (not when the call failed).
+ */
+function chooserFor(
+  client: ApplyClient,
+  jobId: string,
+  declined?: (decline: Decline) => void,
+): Chooser {
   return async (label, wanted, choices) => {
     const answer = await client
       .choose(jobId, { label, wanted, options: choices })
-      .catch(() => null);
+      .catch((error: unknown) => {
+        if (
+          error instanceof ApiError &&
+          error.code === "NO_ANSWER" &&
+          HAD_NO_ANSWER.test(error.message)
+        )
+          declined?.({ label, choices: choices.length, why: error.message.slice(0, 200) });
+        return null;
+      });
     const value = answer?.value;
     return (typeof value === "string" ? value : value?.[0]) ?? null;
   };

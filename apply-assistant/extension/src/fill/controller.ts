@@ -21,6 +21,7 @@ import {
   type PagedDriver,
   planPagedPage,
   siteHelp,
+  takeDecline,
   toLogEntry,
 } from "./run-page";
 import {
@@ -2249,6 +2250,8 @@ export class RunController {
       }, STALL_MS);
       if (step.entry.type === "file" && !this.resume)
         this.resume = await this.client.resumePdf(this.job.jobId);
+      // Only a list Claude declines while this field is filled counts for it.
+      takeDecline(this.driver);
       let outcome = step.operate
         ? await this.operate(step)
         : ((await this.alreadyRight(step)) ??
@@ -2269,11 +2272,25 @@ export class RunController {
             this.resume ?? undefined,
           );
       }
+      // Claude saw the list's choices and said none is your answer, on a field that may stay
+      // empty: the generic filler, saved steps, a close read and a takeover all find the same
+      // list (a minute and more of Claude, then left empty anyway).
+      const declined =
+        !outcome.ok && !step.operate && !step.entry.required ? takeDecline(this.driver) : null;
+      if (declined)
+        this.trace.event(
+          "decision",
+          `"${step.entry.label}": Claude saw the ${declined.choices} choice(s) found and none is your answer; it's optional, so no other filler, close read or takeover (${declined.why.slice(0, 160)})`,
+          {
+            stepSeq: step.seq,
+            data: { choices: declined.choices, why: declined.why, takeover: "skipped" },
+          },
+        );
       // The site's driver couldn't: the generic one, on the same field.
-      if (!outcome.ok && !step.operate && !this.leftBehind(step))
+      if (!outcome.ok && !step.operate && !this.leftBehind(step) && !declined)
         outcome = (await this.genericTry(step, outcome.reason)) ?? outcome;
       // Not filled the usual way: this site's saved steps, then Claude's.
-      if (!outcome.ok && !step.operate && !this.leftBehind(step))
+      if (!outcome.ok && !step.operate && !this.leftBehind(step) && !declined)
         outcome =
           (await this.driver
             .rescue?.(step.entry, step.value, outcome.reason)
@@ -2336,11 +2353,11 @@ export class RunController {
         againCloselyBy = false;
       }
       // Not filled: once per page, Claude reads the whole page and it's planned again from here.
-      else if (!skipped && !outcome.ok && !step.operate && this.readCloselyFrom(step))
+      else if (!skipped && !outcome.ok && !step.operate && !declined && this.readCloselyFrom(step))
         again = this.fromStep(step);
       // Then Claude tries it; after Claude's own try, once more with what that did (as your
       // "Let Claude do it" would: it settles a question it declined, a list it missed).
-      else if (!skipped && !outcome.ok) this.escalate(step, outcome.reason);
+      else if (!skipped && !outcome.ok && !declined) this.escalate(step, outcome.reason);
     } catch (error) {
       await this.traceFailure(step, errorText(error));
       skipped = this.leftBehind(step);

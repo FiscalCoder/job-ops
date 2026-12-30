@@ -572,3 +572,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: When a single-answer Workday search has only one match, Workday picks it by itself and opens no list, but the driver waited the full 5 s for a list that never comes. On the slow step this happened three times (the remembered pick, "Other", and Claude's choice), and a pick reused "as before" was sear
 - Fix: A search on a single-answer Workday field now stops waiting for a list as soon as the field shows a new pick with no list on screen. A remembered pick that Workday already put in the field is no longer searched for a second time.
 - Files: `apply-assistant/extension/src/fill/workday-driver.ts`, `apply-assistant/extension/test/workday-only-match-no-wait.test.ts`
+
+## 2026-12-30
+- Problem: slow field on workday: Disability
+- Cause: When Claude sees an optional list's choices and says none is the answer, the chooser treats that like an error, and the driver only reports "No result matching … was kept". The run then tries the same list again with the generic filler, Claude's steps, a close read and refill, and takeovers, about 9
+- Fix: The chooser in `run-page.ts` notes when Claude saw the choices and had no answer. For an optional field that still failed after that, `controller.ts` records a decision event and leaves the field empty without the generic filler, saved steps, close read or takeover, and autopilot then skips it as it
+- Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/fill/run-page.ts`, `apply-assistant/extension/test/declined-list-optional.test.ts`
