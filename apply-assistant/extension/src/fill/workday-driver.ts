@@ -598,8 +598,12 @@ export class WorkdayDriver extends TrustedDriver {
     }
   }
 
-  /** The open listbox's choices (labels and handles), once they stop changing. */
-  private async openChoices(): Promise<{
+  /**
+   * The open listbox's choices (labels and handles), once they stop changing. `pickedItself`:
+   * true once the field took a pick with no list shown (a search's only match, picked by
+   * Workday on Enter), so no list is waited for that never opens.
+   */
+  private async openChoices(pickedItself?: () => Promise<boolean>): Promise<{
     labels: string[];
     handles: ElementHandle[];
   } | null> {
@@ -615,6 +619,7 @@ export class WorkdayDriver extends TrustedDriver {
         handles.push(option);
         labels.push(label);
       }
+      if (!labels.length && pickedItself && (await pickedItself())) return null;
       const snapshot = labels.join("|");
       if (!labels.length || snapshot !== previous) {
         previous = snapshot;
@@ -895,10 +900,15 @@ export class WorkdayDriver extends TrustedDriver {
     };
   }
 
-  /** Types text into a search box, presses Enter and waits for its results. */
-  private async results(input: ElementHandle, text: string) {
+  /**
+   * Types text into a search box, presses Enter and waits for its results. `singleRef`: a field
+   * holding one answer, whose only match Workday picks by itself with no list shown.
+   */
+  private async results(input: ElementHandle, text: string, singleRef?: string) {
     // The last search's list may still show: wait for this search's own (or a moment).
     const stale = (await this.shownChoices()).join("|");
+    // What the field holds before this search: a search with one match changes it, no list shown.
+    const heldBefore = singleRef ? await this.readBackRef(singleRef) : "";
     await this.focusAndClear(input);
     await this.page.keyboard.sendCharacter(text.slice(0, 60));
     await pressEnter(this.page, this.frame);
@@ -909,7 +919,11 @@ export class WorkdayDriver extends TrustedDriver {
       (await this.shownChoices()).join("|") === stale
     )
       await sleep(POLL_MS);
-    const open = await this.openChoices();
+    const open = await this.openChoices(
+      singleRef
+        ? async () => (await this.readBackRef(singleRef)) !== heldBefore
+        : undefined,
+    );
     this.lastResults = open?.labels.filter((l) => !NOT_A_CHOICE.test(l)) ?? [];
     return open;
   }
@@ -985,7 +999,7 @@ export class WorkdayDriver extends TrustedDriver {
       for (const term of terms) {
         if (searched.has(term.toLowerCase())) continue;
         searched.add(term.toLowerCase());
-        const open = await this.results(input, term);
+        const open = await this.results(input, term, ref);
         await this.page.keyboard.press("Escape");
         for (const l of open?.labels ?? [])
           if (!NOT_A_CHOICE.test(l)) found.add(l);
@@ -1001,6 +1015,9 @@ export class WorkdayDriver extends TrustedDriver {
     if (remembered) {
       await collect([remembered]);
       const again = bestFound([...found], remembered);
+      // Already picked by Workday itself (its only match): not searched for once more.
+      if (again && selectionMatches(await this.readBackRef(ref), again))
+        return { picked: again, how: `picked "${again}" as before for "${wanted}" (no Claude call)` };
       if (again) {
         const picked = await this.searchAndPick(ref, input, again, true);
         if (picked)
@@ -1058,7 +1075,7 @@ export class WorkdayDriver extends TrustedDriver {
     single: boolean,
   ): Promise<string | null> {
     const before = await this.tags(ref);
-    const open = await this.results(input, text);
+    const open = await this.results(input, text, single ? ref : undefined);
     const picked = open ? await this.pickResult(ref, open, text, before) : null;
     await this.page.keyboard.press("Escape");
     if (picked) return picked;
