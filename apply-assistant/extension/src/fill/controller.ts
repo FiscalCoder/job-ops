@@ -75,6 +75,7 @@ import { READ_MS, within } from "./trusted";
 import { describeUnclickable, readUnclickable, type Unclickable } from "./unclickable";
 import { describeNoOnward, type NoOnward, readNoOnward } from "./no-onward";
 import { describeUnseenErrors } from "./unseen-errors";
+import { describeChallengeFrames, readChallengeFrames } from "./challenge-seen";
 import { describeEmptied, type Emptied, readEmptied } from "./emptied";
 import { onlyDialCode } from "./dial-code";
 import { WorkdayDriver } from "./workday-driver";
@@ -1150,6 +1151,20 @@ export class RunController {
   }
 
   /**
+   * Before a hold on "The site refused the page: CAPTCHA on the page": where the challenge frame
+   * sits (in the window or off it, on top or covered, its opacity), whether the tab was seen and
+   * focused, and whether the captcha holds an answer, so the trace tells a challenge shown to a
+   * person from one only counted as shown. Adds nothing when the page can't be read.
+   */
+  private async traceChallenge(waited: number): Promise<void> {
+    const frame = (this.driver as Partial<TrustedDriver>).where?.().frame;
+    if (!frame) return;
+    const seen = await within(() => frame.evaluate(readChallengeFrames), READ_MS).catch(() => null);
+    if (!seen || this.closed || this.holding) return;
+    this.trace.event("captcha-seen", describeChallengeFrames(seen, waited), { data: seen });
+  }
+
+  /**
    * Before a hold on what came after the click (a sign-in, a code): an emailed code's page still
    * showing is told first, its boxes, its button and what a click on it reaches (never the code).
    */
@@ -1246,6 +1261,8 @@ export class RunController {
       if (waited < ERRORS_SHOW_MS) continue;
       const refused = await this.driver.problems();
       if (!refused.length) continue;
+      if (kind === "submit" && refused.some((p) => p.startsWith("CAPTCHA on the page")))
+        await this.traceChallenge(waited);
       if (kind === "submit" || ++this.samePage >= MAX_SAME_PAGE)
         return this.hold(`The site refused the page: ${refused[0]}`);
       // Next was refused: what it marks wrong is filled once more.

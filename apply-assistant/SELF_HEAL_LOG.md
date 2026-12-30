@@ -554,3 +554,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: Still open. The named jobs' recordings are gone, and the send event never said whether the button was in the form, so a "No confirmation" from a click that sent the filled form looks the same as one that sent nothing. Three such results in this window clicked a bare "Apply" with almost nothing fille
 - Fix: The button read used before every Next or Submit now also returns `inForm` (the button is inside a form with fields, or tied to one by `form=`) and `filledOutside` (how many filled fields are outside that form). The send event includes both; nothing that is clicked or held changes.
 - Files: `apply-assistant/extension/src/unattended/page-parts.ts`, `apply-assistant/extension/test/onward-in-form-trace.test.ts`
+
+## 2026-12-30
+- Problem: noticed: Two Ashby applications were reported unconfirmed after Submit with "The site refused the page: CAPTCHA on the page" (ea28ac1f, 1fb94dcb, 14 December), with an invisible captcha on the form.
+- Cause: After Submit, the check found a captcha challenge frame on the Ashby form and held the application at the first look after 8 seconds. The recordings can't tell whether a real picture challenge was in view or a frame was counted while off screen, covered, or in an unseen tab (my rebuilt page showed t
+- Fix: Before the unchanged "site refused the page: CAPTCHA" hold after Submit, one `captcha-seen` event records each challenge frame's size and position, whether it is inside the window and on top, its visibility and opacity, whether the tab was visible and focused, and how many captcha answer boxes hold 
+- Files: `apply-assistant/extension/src/fill/challenge-seen.ts`, `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/test/captcha-seen-trace.test.ts`
