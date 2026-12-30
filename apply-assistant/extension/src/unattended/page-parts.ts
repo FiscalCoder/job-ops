@@ -291,6 +291,10 @@ export interface Onward {
   readonly hidden?: boolean;
   /** A job page's bare Apply with nothing on the page filled: it opens the form, it sends nothing. */
   readonly jobPage?: boolean;
+  /** For the trace: the button belongs to a form with fields (inside it, or tied to it by `form=`). */
+  readonly inForm?: boolean;
+  /** For the trace: filled fields on the page outside that form (all of them when it has none). */
+  readonly filledOutside?: number;
 }
 
 /** The button that takes this page on, marked data-ac-send; Next wins over Submit beside it. */
@@ -422,5 +426,14 @@ export function readOnward(closedToo = false): Onward | null {
       (button as HTMLButtonElement).disabled === true ||
       button.getAttribute("aria-disabled") === "true",
     ...(jobPage ? { jobPage: true } : {}),
+    // For the send event: is it the button of a form with fields (inside it, or tied by `form=`),
+    // and how many filled fields would its click leave behind, outside that form.
+    ...(() => {
+      const form = (button as HTMLButtonElement).form ?? button.closest("form");
+      return {
+        inForm: hasFields(form),
+        filledOutside: filledHere().filter((f) => !form || (f.form !== form && !form.contains(f))).length,
+      };
+    })(),
   };
 }

@@ -548,3 +548,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: attachFile` reported success as soon as the file input held the file. The site's upload request answering 401 was written to the trace but nothing acted on it, so the run took the resume as attached and went on to Submit.
 - Fix: An upload the site refuses (HTTP error, or the connection failing but not cancelled) now fails the resume step with what the site answered. The run's usual handling of a failed step follows: it re-reads the page, tries the upload again, then waits for a person. Uploads that are accepted, still going
 - Files: `apply-assistant/extension/src/fill/generic-driver.ts`, `apply-assistant/extension/src/fill/trusted.ts`, `apply-assistant/extension/test/upload-refused.test.ts`
+
+## 2026-12-30
+- Problem: noticed: The pages for job f32b and the two Lever jobs (695f, e970) weren't saved and the send event doesn't say whether the button was inside the form, so the cause of those "No confirmation" results can't be seen from the recordings.
+- Cause: Still open. The named jobs' recordings are gone, and the send event never said whether the button was in the form, so a "No confirmation" from a click that sent the filled form looks the same as one that sent nothing. Three such results in this window clicked a bare "Apply" with almost nothing fille
+- Fix: The button read used before every Next or Submit now also returns `inForm` (the button is inside a form with fields, or tied to one by `form=`) and `filledOutside` (how many filled fields are outside that form). The send event includes both; nothing that is clicked or held changes.
+- Files: `apply-assistant/extension/src/unattended/page-parts.ts`, `apply-assistant/extension/test/onward-in-form-trace.test.ts`
