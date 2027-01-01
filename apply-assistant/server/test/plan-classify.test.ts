@@ -216,6 +216,9 @@ describe("address, postal code, covenants", () => {
     expect(ruleOf("Do you have a spouse/ relative working with us?", yn)).toEqual(
       bank("history.relatives_at_company"),
     );
+    const sponsorship = { kind: "work-auth", ask: "sponsorship" };
+    expect(ruleOf("Will you now or in the future require Emerson to help you obtain an employment visa?", yn)).toEqual(sponsorship);
+    expect(ruleOf("Can you work here without needing us to help you obtain a work permit?", yn)).not.toEqual(sponsorship);
     expect(ruleOf("Do you require any reasonable adjustments to perform your job functions, as associated with the role?", yn)).toEqual(bank("work.adjustments"));
     expect(ruleOf("Please indicate if you require an adjustment (accommodation) at any time during the recruitment process.", yn)).toEqual(bank("work.adjustments"));
     expect(ruleOf("Can you perform the work we require, with or without reasonable accommodation?", yn)).not.toEqual(bank("work.adjustments"));

@@ -167,6 +167,11 @@ const LABEL_RULES: readonly [RegExp, FieldRule][] = [
     /\b(at least|over|above|older than)( the age of)? 18\b|\b18 (years )?(of age )?or (older|above)|\bage of 18\b/,
     { kind: "fixed", value: "Yes" },
   ],
+  // "Will you require Emerson to help you obtain an employment visa?"; not "the right to work without needing help …".
+  [
+    /^(?!.*\bwithout\b).*\b(require|need)\b.{0,60}\b(help|assist)\b.{0,30}\b(obtain|get|secure)\b.{0,30}\b(visa|work permit)\b/,
+    { kind: "work-auth", ask: "sponsorship" },
+  ],
   [/sponsor|\bpetition\b.{0,60}\bvisa\b/, { kind: "work-auth", ask: "sponsorship" }],
   // Before "current employer": "...employment agreements and/or post-employment restrictions with
   // your current employer...".
