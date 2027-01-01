@@ -152,6 +152,15 @@ function numbersIn(text: string): { raw: string; value: number }[] {
   return found;
 }
 
+/** What knowing the one on the right makes true: MongoDB is a NoSQL database. Only plain facts, never "similar to". */
+const IMPLIED: readonly (readonly [string, RegExp])[] = [
+  ["nosql", /\b(mongodb|redis|dynamodb|cassandra|couchbase|firestore|cosmos ?db)\b/],
+  ["rdbms sql", /\b(postgres(ql)?|mysql|mariadb|sqlite|sql server|oracle database)\b/],
+  ["javascript js", /\b(javascript|typescript|react(\.?js)?|node\.?js|angular|next\.?js)\b/],
+  ["kubernetes k8s", /\b(kubernetes|k8s)\b/],
+  ["rag", /\bretrieval[- ]augmented\b/],
+];
+
 /** Everything a claim may be backed by, lowercased for lookups. */
 export interface FactSources {
   readonly text: string;
@@ -167,7 +176,8 @@ function trimEnd(word: string, marks: string): string {
 }
 
 export function factSources(parts: readonly string[]): FactSources {
-  const text = parts.join("\n").toLowerCase();
+  const said = parts.join("\n").toLowerCase();
+  const text = [said, ...IMPLIED.filter(([, by]) => by.test(said)).map(([word]) => word)].join("\n");
   return {
     text,
     words: new Set(
@@ -187,6 +197,15 @@ function sentenceStarts(text: string): Set<number> {
     .matchAll(/(?:[.!?:;]["”’)]?\s+|\n)\s*(?:[-*•·]\s+)?(?=\S)/g))
     starts.add(match.index + match[0].length);
   return starts;
+}
+
+/** Asks what you'd like to learn: naming a skill you don't have is the answer, not a claim. */
+const WISH = /\b(like|want|hope|wish|love|aim|looking|plan)\b[^.?!]{0,40}\b(develop|learn|improve|grow|gain)\b/i;
+
+/** What an answer to `question` claims that the sources don't back. Numbers and credentials count in any answer. */
+export function unverifiedAnswer(question: string, text: string, sources: FactSources): string[] {
+  const flags = unverifiedFacts(text, sources);
+  return WISH.test(question) ? flags.filter((f) => /\d/.test(f) || f.toLowerCase() in NUMBER_WORDS || f.match(CREDENTIAL)) : flags;
 }
 
 /** What in `text` the sources don't back, in order, once each. */

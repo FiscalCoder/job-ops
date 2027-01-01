@@ -85,7 +85,10 @@ describe("filterUtils", () => {
         min: 60000,
         max: 100000,
       };
-      expect(formatSalarySummary(between)).toBe("60,000–100,000");
+      expect(formatSalarySummary(between)).toBe(
+        // In the machine's own number format, as the app shows it (1,00,000 in India).
+        `60,000–${(100000).toLocaleString()}`,
+      );
 
       const atMost: SalaryFilter = {
         mode: "at_most",

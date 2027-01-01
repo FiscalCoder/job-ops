@@ -25,4 +25,10 @@ describe("shared fact-guard", () => {
       ),
     ).toEqual(["Kubernetes", "40%"]);
   });
+
+  it("knows what a tool is: MongoDB makes NoSQL true, not Cassandra", () => {
+    const sources = factSources(["Skills: MongoDB"]);
+    expect(unverifiedFacts("I use NoSQL databases.", sources)).toEqual([]);
+    expect(unverifiedFacts("I use Cassandra daily.", sources)).toEqual(["Cassandra"]);
+  });
 });

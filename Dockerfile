@@ -115,7 +115,6 @@ RUN npm install --workspaces --include-workspace-root --include=dev \
 FROM node-deps AS build-sources
 
 COPY shared ./shared
-COPY docs-site ./docs-site
 COPY orchestrator ./orchestrator
 COPY career-boards/bamboohr ./career-boards/bamboohr
 COPY career-boards/greenhouse ./career-boards/greenhouse
@@ -150,8 +149,10 @@ COPY extractors/browser-utils ./extractors/browser-utils
 # ============================================================================
 # PARALLEL BUILD STAGES
 # ============================================================================
-FROM build-sources AS docs-build
+# Fork: only the docs' own files, so a code change doesn't rebuild them (most of the build's time).
+FROM node-deps AS docs-build
 
+COPY docs-site ./docs-site
 WORKDIR /app/docs-site
 RUN npm run build
 
