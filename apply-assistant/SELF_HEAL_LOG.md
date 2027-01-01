@@ -578,3 +578,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: When Claude sees an optional list's choices and says none is the answer, the chooser treats that like an error, and the driver only reports "No result matching … was kept". The run then tries the same list again with the generic filler, Claude's steps, a close read and refill, and takeovers, about 9
 - Fix: The chooser in `run-page.ts` notes when Claude saw the choices and had no answer. For an optional field that still failed after that, `controller.ts` records a decision event and leaves the field empty without the generic filler, saved steps, close read or takeover, and autopilot then skips it as it
 - Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/fill/run-page.ts`, `apply-assistant/extension/test/declined-list-optional.test.ts`
+
+## 2027-01-01
+- Problem: died: The run went silent after: error
+- Cause: Autopilot started Ashby jobs that had only just been matched, before their form was fetched. Lookup passes stop after 3 rounds, so the fetch landed 4 to 40 minutes later, and a missing stored form stopped the run before it opened, so the job was held.
+- Fix: When the server answers the plan request with "not plannable" (no stored form), the run records why and fills the page's own form with the generic reader instead of giving up. Any other plan error still stops the start as before.
+- Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/fill/stored-plan.ts`, `apply-assistant/extension/test/plan-not-fetched.test.ts`

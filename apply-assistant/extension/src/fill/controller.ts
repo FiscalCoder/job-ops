@@ -8,6 +8,7 @@ import { errorText, TraceRecorder } from "../trace/recorder";
 import { setSupervised, trackTab } from "../track/tabs";
 import { attachDriver, formUrlFor, resumeFirst } from "./drivers";
 import { GenericDriver } from "./generic-driver";
+import { storedPlan } from "./stored-plan";
 import { KeptAnswers } from "./kept-answers";
 import {
   chosen,
@@ -299,11 +300,13 @@ export class RunController {
     trace.event("run-starting", `Opening the ${ats} form: ${url}`, {
       data: context,
     });
-    let entries: PlanEntry[];
+    let entries: PlanEntry[] = [];
+    // No stored form to plan from yet (matched only just now): the page's own form is read.
+    let noForm: string | null = null;
     try {
-      ({ entries } = (await client.plan(job.jobId)) as {
-        entries: PlanEntry[];
-      });
+      const stored = await storedPlan(client, job.jobId);
+      if ("missing" in stored) noForm = stored.missing;
+      else ({ entries } = stored);
     } catch (error) {
       throw await failStart(
         trace,
@@ -311,6 +314,12 @@ export class RunController {
         context,
       );
     }
+    if (noForm !== null)
+      trace.event(
+        "fallback",
+        `No plan from the ${ats} form (${noForm}): reading the page's own form instead`,
+        { data: { ...context, why: noForm } },
+      );
     let tab: chrome.tabs.Tab;
     try {
       tab = await openForm(url, options.tabId);
@@ -328,17 +337,18 @@ export class RunController {
       context,
       tabId: tab.id,
       attach: async (page) => {
-        const driver = await attachDriver(ats, page);
+        const driver = noForm === null ? await attachDriver(ats, page) : null;
         if (driver) return driver;
         const fallback = await GenericDriver.attach(page);
         if (!fallback) return null;
         generic = true;
         helpPicking(fallback, client, job.jobId);
-        trace.event(
-          "fallback",
-          `No ${ats} form on ${page.url()}: reading the page's own form instead`,
-          { data: { ats, url: page.url() } },
-        );
+        if (noForm === null)
+          trace.event(
+            "fallback",
+            `No ${ats} form on ${page.url()}: reading the page's own form instead`,
+            { data: { ats, url: page.url() } },
+          );
         return fallback;
       },
       plan: (driver) =>
