@@ -734,6 +734,9 @@ export abstract class TrustedDriver implements FormDriver {
           const label = needed ? labelOf(group as unknown as HTMLInputElement) : "";
           if (label) empty.push(`Required and still empty: ${label}`);
         }
+        // An entry still closed that says it isn't complete: Oracle refuses Submit over it.
+        for (const card of document.querySelectorAll<HTMLElement>("[data-profile-item-invalid='true']"))
+          if (shown(card)) empty.push(`Required and still empty: a field of "${(card.getAttribute("aria-label") ?? "an entry").slice(0, 100)}"`);
         // A file the page refused right after it was attached (its message may be anywhere).
         const refused = [
           ...document.querySelectorAll<HTMLInputElement>(

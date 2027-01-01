@@ -17,6 +17,7 @@ change its line here too. New fixes add a line.
 - Needing the company's help to get a visa is the sponsorship question (Emerson) | server/test/plan-classify.test.ts | require Emerson to help you obtain an employment visa
 - A PG diploma is never set to "High School Diploma" | extension/test/options.test.ts | a PG diploma is never the high school one
 - Nor does the plan pick it | server/test/plan-options.test.ts | a PG diploma is never the high school one
+- Oracle's entry with "Fields to fix" is opened, and never sent as it is | extension/test/incomplete-entry.test.ts | opens the entry that isn't complete, and only that one
 - A freehire link to a job board is never opened: where freehire found it says so | server/test/auto-apply.test.ts | never a freehire link to a job board, unless the employer's own posting was found
 - Two fillers never type into the same fields | extension/test/one-filler.test.ts | a field being made ready holds off a second filler
 - A required location field gets Claude's try when nobody is there | extension/test/takeover-policy.test.ts | lets Claude try a location when nobody is there to fill it

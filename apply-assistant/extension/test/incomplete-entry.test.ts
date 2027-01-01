@@ -1,0 +1,37 @@
+// @vitest-environment jsdom
+import { beforeEach, expect, it, vi } from "vitest";
+import { GenericDriver } from "../src/fill/generic-driver";
+import { readGenericPage } from "../src/fill/generic-page";
+
+/**
+ * Oracle reads the resume into cards, and one can lack a field it requires ("Fields to fix: 1",
+ * no Degree). Nobody opened it, and Submit was refused: "You have 1 issue" (Oracle, 2027-01-01).
+ */
+const card = (name: string, invalid: boolean) => `
+  <li><div role="group" aria-label="${name}"${invalid ? ' data-profile-item-invalid="true"' : ""}>
+    <div>${name}${invalid ? "<span>Fields to fix: 1</span>" : ""}</div>
+    <div><button title="Edit" aria-label="Edit"></button><button title="Delete" aria-label="Delete"></button></div></div></li>`;
+
+beforeEach(() => {
+  vi.stubGlobal("CSS", { escape: (s: string) => s.replace(/[^\w-]/g, "\\$&") });
+  Element.prototype.checkVisibility = () => true;
+  Object.defineProperty(HTMLElement.prototype, "offsetParent", { configurable: true, get: () => document.body });
+  Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, value: 20 });
+  HTMLElement.prototype.getBoundingClientRect = () => ({ width: 200, height: 50 }) as DOMRect;
+  document.body.innerHTML = `<h2>Education</h2><ul>${card("Machine Learning Example Institute", true)}${card("Commerce Example College", false)}</ul>`;
+});
+
+it("opens the entry that isn't complete, and only that one", () => {
+  expect(readGenericPage().revealers?.map((r) => [r.label, r.collapsed])).toEqual([
+    ["Edit", true],
+    ["Edit", false],
+  ]);
+});
+
+it("is a problem before Submit while it stays closed", async () => {
+  const frame = { evaluate: async (fn: (...a: unknown[]) => unknown, ...a: unknown[]) => fn(...a) };
+  const driver = Object.assign(Object.create(GenericDriver.prototype) as object, { frame, page: {}, errorSelector: ".error" }) as unknown as GenericDriver;
+  expect(await driver.problems()).toEqual(['Required and still empty: a field of "Machine Learning Example Institute"']);
+  document.querySelector("[data-profile-item-invalid]")?.removeAttribute("data-profile-item-invalid");
+  expect(await driver.problems()).toEqual([]);
+});

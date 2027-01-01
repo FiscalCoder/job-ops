@@ -694,10 +694,12 @@ export function readGenericPage(): GenericPage {
   for (const b of clickable) {
     if (revealers.length >= 30 || !shownBox(b) || b.closest("header, nav, footer, #ac-badge")) continue;
     const label = nameOf(b);
+    // Or the Edit of an entry that says it isn't complete (Oracle's "Fields to fix: 1").
     const collapsed =
-      b.getAttribute("aria-expanded") === "false" &&
-      !b.hasAttribute("aria-haspopup") &&
-      !/^(combobox|listbox|option)$/.test(b.getAttribute("role") ?? "");
+      (b.getAttribute("aria-expanded") === "false" &&
+        !b.hasAttribute("aria-haspopup") &&
+        !/^(combobox|listbox|option)$/.test(b.getAttribute("role") ?? "")) ||
+      (/^edit\b/i.test(label) && b.closest("[data-profile-item-invalid='true']") !== null);
     if (!label || NEVER.test(label) || (!collapsed && !REVEAL.test(label))) continue;
     const mark = b.getAttribute("data-ac-reveal") ?? `r${nextReveal++}`;
     b.setAttribute("data-ac-reveal", mark);
