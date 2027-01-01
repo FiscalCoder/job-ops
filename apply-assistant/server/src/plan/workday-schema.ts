@@ -244,6 +244,10 @@ export function parseWorkdayPage(page: WorkdayPage, title: string): FormSchema {
   };
 }
 
+/** A number box of Workday's takes 0 as empty ("is required and must have a value"): one day, the least it takes. */
+export const leastNotice = <T extends { readonly label: string; readonly type: string; readonly value: unknown }>(entry: T): T =>
+  entry.type === "text" && entry.value === "0" && /notice/i.test(entry.label) ? { ...entry, value: "1" } : entry;
+
 /** Workday's section headings for the entries your resume has. */
 const SECTION_IDS: readonly [RegExp, (resume: ResumeFacts) => number][] = [
   [/^work-experience-section$/i, (r) => r.experience.length],

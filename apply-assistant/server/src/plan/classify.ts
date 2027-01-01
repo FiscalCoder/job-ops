@@ -214,6 +214,11 @@ const LABEL_RULES: readonly [RegExp, FieldRule][] = [
     /(\bcity\b|where .{0,20}(based|located|live|reside)|current location|^location\b)/,
     bank("location.current_city"),
   ],
+  // Not "with or without reasonable accommodation", nor an immigration "adjustment of status".
+  [
+    /^(?!.*(with or without|adjustment of status)).*\b(require|need|request)\b.{0,80}\b(adjustments?|accommodations?)\b/,
+    bank("work.adjustments"),
+  ],
   // Before "current employer": "How much notice do you need to give your current employer?"
   [/notice period|how much notice/, bank("work.notice_period")],
   [

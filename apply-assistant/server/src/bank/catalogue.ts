@@ -153,6 +153,13 @@ export const BANK_KEYS: readonly BankKeyDef[] = [
     "Yes",
   ),
   def(
+    "work.adjustments",
+    "Need adjustments or accommodations for interviews or work",
+    "Work authorisation",
+    "yesno",
+    "No",
+  ),
+  def(
     "work.travel",
     "Comfortable travelling for work or company events",
     "Work authorisation",

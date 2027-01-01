@@ -13,6 +13,7 @@ import { buildPlan } from "../src/plan/planner.js";
 import { resumeFacts } from "../src/plan/resume-facts.js";
 import {
   entriesToAdd,
+  leastNotice,
   parseWorkdayPage,
   type WorkdayPage,
   workdayPageSchema,
@@ -762,6 +763,13 @@ describe("Workday questionnaire with a long label", () => {
     // Cut at 500 with no whole label (an older extension): yours, as before.
     expect(entry(sanctionsPlan(page(many, false)), "q1")?.status).toBe("needs-you");
   });
+});
+
+it("no notice is one day in Workday's number box, which takes 0 as empty (athenahealth)", () => {
+  const entry = { label: "Notice Period (Days required to Join)", type: "text", value: "0" };
+  expect(leastNotice(entry).value).toBe("1");
+  expect(leastNotice({ ...entry, value: "30" }).value).toBe("30");
+  expect(leastNotice({ ...entry, label: "Years of Go" }).value).toBe("0");
 });
 
 describe("a language entry", () => {

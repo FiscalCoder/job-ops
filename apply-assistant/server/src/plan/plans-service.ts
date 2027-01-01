@@ -50,6 +50,7 @@ import { EDUCATION_DATES_KEY, withEducationDates } from "./education-dates.js";
 import { tailoredFor } from "./tailored-resume.js";
 import {
   entriesToAdd,
+  leastNotice,
   parseWorkdayPage,
   type WorkdayPage,
 } from "./workday-schema.js";
@@ -865,13 +866,14 @@ export function createPlans(deps: PlansDeps) {
         resume,
         bankMap(),
       );
-      const plan = await withClosestChoices(
+      const closest = await withClosestChoices(
         jobId,
         schema,
         planned,
         job,
         resume,
       );
+      const plan = generic ? closest : { ...closest, entries: closest.entries.map(leastNotice) };
       const { summary } = plan;
       // Fewer job or degree blocks than on your resume: the site's Add More, then planned again.
       const add = generic

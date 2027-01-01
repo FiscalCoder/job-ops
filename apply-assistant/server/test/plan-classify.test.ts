@@ -216,6 +216,10 @@ describe("address, postal code, covenants", () => {
     expect(ruleOf("Do you have a spouse/ relative working with us?", yn)).toEqual(
       bank("history.relatives_at_company"),
     );
+    expect(ruleOf("Do you require any reasonable adjustments to perform your job functions, as associated with the role?", yn)).toEqual(bank("work.adjustments"));
+    expect(ruleOf("Please indicate if you require an adjustment (accommodation) at any time during the recruitment process.", yn)).toEqual(bank("work.adjustments"));
+    expect(ruleOf("Can you perform the work we require, with or without reasonable accommodation?", yn)).not.toEqual(bank("work.adjustments"));
+    expect(ruleOf("Employees work in the office unless they have a reasonable accommodation. Are you willing to work hybrid?", yn)).not.toEqual(bank("work.adjustments"));
     expect(ruleOf("Are you willing to work in shifts?", yn)).toEqual(bank("work.shifts"));
     // Day / Night choices aren't a Yes/No.
     expect(ruleOf("Are you willing to work in shifts?", ["Day Shift", "Night Shift"])).not.toEqual(
