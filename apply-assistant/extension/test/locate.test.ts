@@ -178,6 +178,18 @@ describe("an entry's own Save (a job opened with Edit or Add)", () => {
     Element.prototype.getBoundingClientRect = box;
   });
 
+  it("an entry's Save beside its Cancel, inside the page's form and most of its fields (Oracle)", () => {
+    document.body.innerHTML = `<form><input id="link" value="x"><input type="hidden">
+      <div class="profile-item"><h3>Education</h3><input name="major" value="AI"><input name="school" value="Example"><input name="year">
+        <div><button>Cancel</button><button>Save</button></div></div></form>`;
+    delete (window as unknown as { __ac?: Locator }).__ac;
+    installLocator();
+    expect(entrySaves().map(([, name]) => name)).toEqual(["Save"]);
+    document.getElementById("link")?.remove();
+    expect(entrySaves()).toEqual([]);
+    Element.prototype.getBoundingClientRect = box;
+  });
+
   it("an entry with nothing filled in it isn't saved", () => {
     page(false);
     expect(entrySaves()).toEqual([]);

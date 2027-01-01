@@ -28,6 +28,17 @@ it("opens the entry that isn't complete, and only that one", () => {
   ]);
 });
 
+it("opens one incomplete entry after the other, each once", async () => {
+  const clicked: string[] = [];
+  document.body.innerHTML = `<ul>${card("A", true)}${card("B", false)}${card("C", true)}</ul>`;
+  for (const b of document.querySelectorAll("[aria-label=Edit]")) b.addEventListener("click", () => clicked.push(b.closest("[role=group]")?.getAttribute("aria-label") ?? ""));
+  const handle = (el: Element): unknown => ({ evaluate: async (fn: (el: Element) => unknown) => fn(el), $: async (s: string) => (el.querySelector(s) ? handle(el.querySelector(s) as Element) : null) });
+  const frame = { $$: async (s: string) => [...document.querySelectorAll(s)].map(handle) };
+  const driver = Object.assign(Object.create(GenericDriver.prototype) as object, { frame, completed: new Set() }) as unknown as GenericDriver;
+  expect([await driver.openIncomplete(), await driver.openIncomplete(), await driver.openIncomplete()]).toEqual([true, true, false]);
+  expect(clicked).toEqual(["A", "C"]);
+});
+
 it("a dropdown's arrow is no closed section (TriNet)", () => {
   document.body.insertAdjacentHTML("afterbegin", '<button aria-label="Open the drop-down list for Title." aria-expanded="false" aria-controls="title-16-listbox"></button>');
   expect(readGenericPage().revealers?.map((r) => r.label)).toEqual(["Edit", "Edit"]);

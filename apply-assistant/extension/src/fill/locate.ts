@@ -316,16 +316,24 @@ export function entrySaves(): [string, string][] {
       .replace(/\s+/g, " ")
       .trim();
     if (!SAVE.test(name) || NEVER.test(name)) continue;
-    // The page's own form submit: yours.
-    const form = (b as HTMLButtonElement).form;
-    if (form && form.querySelectorAll(FIELDS).length >= all.length) continue;
     // The entry: up from the button to the first box with fields in it.
     let box: Element | null = ac.parent(b);
     for (let hops = 0; box && hops < 12 && !fieldsIn(box).length; hops++) box = ac.parent(box);
     if (!box) continue;
     const mine = fieldsIn(box);
-    // A small part of the form (one entry), something filled in it.
-    if (!mine.length || mine.length > all.length * 0.6 || !mine.some(filled)) continue;
+    if (!mine.length || !mine.some(filled)) continue;
+    // Its own Cancel beside it and fields outside it: an entry's editor, even inside the page's
+    // form or as most of its fields (Oracle's education entry was never saved).
+    const editor =
+      mine.length < all.length &&
+      [...(ac.parent(b)?.querySelectorAll("button, [role=button]") ?? [])].some((c) => /^cancel$/i.test((c.textContent ?? "").trim()));
+    if (!editor) {
+      // The page's own form submit: yours.
+      const form = (b as HTMLButtonElement).form;
+      if (form && form.querySelectorAll(FIELDS).length >= all.length) continue;
+      // A small part of the form (one entry).
+      if (mine.length > all.length * 0.6) continue;
+    }
     // And an entry: a job, degree… by its words, its fields' names or its boxes' own names.
     const names: string[] = [box.textContent ?? ""];
     for (let at: Element | null = box, hops = 0; at && hops < 5; at = ac.parent(at), hops++)

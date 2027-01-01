@@ -1448,6 +1448,8 @@ export class RunController {
       { data: { saved } },
     );
     void this.snapshot("entries saved");
+    // The next one that isn't complete: its fields are new ones, filled and saved the same way.
+    if (await wizard.openIncomplete().catch(() => false)) this.entriesSaved.delete(step);
     return true;
   }
 

@@ -1426,6 +1426,23 @@ export class GenericDriver extends TrustedDriver {
     return saved;
   }
 
+  /** Entries opened because they weren't complete, by name: each once. */
+  private readonly completed = new Set<string>();
+
+  /** Opens the next entry that says it isn't complete (Oracle edits one at a time). */
+  async openIncomplete(): Promise<boolean> {
+    for (const card of await this.frame.$$("[data-profile-item-invalid='true']").catch(() => [])) {
+      const name = await card.evaluate((el) => el.getAttribute("aria-label") ?? "");
+      const edit = this.completed.has(name) ? null : await card.$("button[aria-label^='Edit']");
+      if (!edit) continue;
+      this.completed.add(name);
+      await edit.evaluate((el) => (el as HTMLElement).click());
+      await sleep(REVEAL_WAIT_MS);
+      return true;
+    }
+    return false;
+  }
+
   /** A contenteditable box (a formatted text editor), not a list. */
   private isEditable(ref: string): Promise<boolean> {
     return this.frame
