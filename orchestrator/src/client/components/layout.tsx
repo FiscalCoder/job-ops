@@ -255,7 +255,12 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
                       size="sm"
                       onClick={() => {
                         setNavOpen(false);
-                        window.open("/docs", "_blank", "noopener,noreferrer");
+                        // Fork: the image has no docs of its own (Dockerfile).
+                        window.open(
+                          "https://jobops.dakheera47.com/docs/",
+                          "_blank",
+                          "noopener,noreferrer",
+                        );
                       }}
                       className="h-7 gap-1.5 px-2 text-xs"
                     >

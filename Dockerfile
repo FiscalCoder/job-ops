@@ -149,13 +149,7 @@ COPY extractors/browser-utils ./extractors/browser-utils
 # ============================================================================
 # PARALLEL BUILD STAGES
 # ============================================================================
-# Fork: only the docs' own files, so a code change doesn't rebuild them (most of the build's time).
-FROM node-deps AS docs-build
-
-COPY docs-site ./docs-site
-WORKDIR /app/docs-site
-RUN npm run build
-
+# Fork: the docs site isn't built: it took most of the build's time and nothing here uses it.
 FROM build-sources AS client-build
 
 WORKDIR /app/orchestrator
@@ -278,7 +272,6 @@ COPY --from=camoufox-cache /root/.cache/camoufox /root/.cache/camoufox
 
 # Copy built assets and runtime source code.
 COPY --from=client-build /app/orchestrator/dist ./orchestrator/dist
-COPY --from=docs-build /app/docs-site/build ./orchestrator/dist/docs
 COPY shared ./shared
 COPY orchestrator ./orchestrator
 COPY career-boards/bamboohr ./career-boards/bamboohr
