@@ -28,6 +28,11 @@ it("opens the entry that isn't complete, and only that one", () => {
   ]);
 });
 
+it("a dropdown's arrow is no closed section (TriNet)", () => {
+  document.body.insertAdjacentHTML("afterbegin", '<button aria-label="Open the drop-down list for Title." aria-expanded="false" aria-controls="title-16-listbox"></button>');
+  expect(readGenericPage().revealers?.map((r) => r.label)).toEqual(["Edit", "Edit"]);
+});
+
 it("is a problem before Submit while it stays closed", async () => {
   const frame = { evaluate: async (fn: (...a: unknown[]) => unknown, ...a: unknown[]) => fn(...a) };
   const driver = Object.assign(Object.create(GenericDriver.prototype) as object, { frame, page: {}, errorSelector: ".error" }) as unknown as GenericDriver;

@@ -694,6 +694,8 @@ export function readGenericPage(): GenericPage {
   for (const b of clickable) {
     if (revealers.length >= 30 || !shownBox(b) || b.closest("header, nav, footer, #ac-badge")) continue;
     const label = nameOf(b);
+    // A dropdown's own arrow shows its list, no fields: TriNet's seven used up the page's openings.
+    if (/listbox/i.test(b.getAttribute("aria-controls") ?? "")) continue;
     // Or the Edit of an entry that says it isn't complete (Oracle's "Fields to fix: 1").
     const collapsed =
       (b.getAttribute("aria-expanded") === "false" &&
