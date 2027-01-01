@@ -5,7 +5,7 @@ const SIGNIN = { kind: "signin", fingerprint: "signin", message: "", captcha: fa
 const JOB = { ...SIGNIN, kind: null, fingerprint: "job" };
 
 describe("a sign-in page that is replaced while it's being answered", () => {
-  it("looks at the new page instead of giving up", async () => {
+  it.each(["Attempted to use detached Frame 'A1'.", "Node is either not clickable or not an Element"])("looks at the new page instead of giving up: %s", async (said) => {
     let gone = false;
     let ready = 0;
     const main = {
@@ -14,7 +14,7 @@ describe("a sign-in page that is replaced while it's being answered", () => {
       evaluate: async () => (gone ? JOB : SIGNIN),
       $$: async () => {
         gone = true;
-        throw new Error("Attempted to use detached Frame 'A1'.");
+        throw new Error(said);
       },
     };
     const api = {

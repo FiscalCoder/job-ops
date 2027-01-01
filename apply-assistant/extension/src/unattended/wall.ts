@@ -387,8 +387,9 @@ export async function passWall(
       const result = await answer();
       if (result) return result;
     } catch (error) {
-      // The site went on to its next page meanwhile (after a sign-in it accepted late).
-      if (!DETACHED.test(errorText(error))) throw error;
+      // The site went on to its next page meanwhile (after a sign-in it accepted late), or only
+      // took the sign-in's fields away (Workday: "not clickable or not an Element").
+      if (!DETACHED.test(errorText(error)) && !/not clickable/i.test(errorText(error))) throw error;
       found = await settled(page, "", timing.settleMs);
     }
   }
