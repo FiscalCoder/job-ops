@@ -263,6 +263,7 @@ describe.sequential("Jobs API routes", () => {
       title: "List View Role",
       employer: "Acme",
       jobUrl: "https://example.com/job/list-view",
+      listingType: "aggregator:linkedin",
       jobDescription: "Heavy description that should not be in list mode",
     });
 
@@ -273,6 +274,8 @@ describe.sequential("Jobs API routes", () => {
     expect(typeof listBody.meta.requestId).toBe("string");
     expect(listBody.data.jobs[0].id).toBeTruthy();
     expect(listBody.data.jobs[0].title).toBe("List View Role");
+    // Fork: auto-apply's queue reads where freehire found the job from here.
+    expect(listBody.data.jobs[0].listingType).toBe("aggregator:linkedin");
     expect(listBody.data.jobs[0]).not.toHaveProperty("jobDescription");
     expect(listBody.data.jobs[0]).not.toHaveProperty("appliedDuplicateMatch");
     expect(typeof listBody.data.revision).toBe("string");

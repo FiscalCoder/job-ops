@@ -283,7 +283,7 @@ export type JobListItem = Pick<
   | "readyAt"
   | "appliedAt"
   | "updatedAt"
->;
+> & { listingType?: string | null };
 
 export interface CreateJobInput {
   source: JobSource;

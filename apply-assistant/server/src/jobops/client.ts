@@ -32,6 +32,8 @@ export interface JobOpsJob {
   readonly jobUrl: string;
   readonly applicationLink: string | null;
   readonly suitabilityScore: number | null;
+  /** Where freehire found the job (links.ts). */
+  readonly listingType?: string | null;
   /** When the posting went up (as the job board said), if known. */
   readonly datePosted?: string | null;
   /** When you applied (Job Ops sets it on "applied"). */
@@ -245,6 +247,7 @@ const jobShape = z
     jobUrl: z.string(),
     applicationLink: z.string().nullable().optional(),
     suitabilityScore: z.number().nullable().optional(),
+    listingType: z.string().nullable().optional(),
     datePosted: z.string().nullable().optional(),
     appliedAt: z.string().nullable().optional(),
     discoveredAt: z.string().nullable().optional(),
@@ -284,6 +287,7 @@ const toJob = (job: z.infer<typeof jobShape>): JobOpsJob => ({
       ? job.applicationLink
       : null,
   suitabilityScore: job.suitabilityScore ?? null,
+  listingType: job.listingType ?? null,
   datePosted: job.datePosted ?? null,
   appliedAt: job.appliedAt ?? null,
   discoveredAt: job.discoveredAt ?? null,

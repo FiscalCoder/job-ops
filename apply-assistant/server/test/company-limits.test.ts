@@ -94,6 +94,7 @@ const jobs = [
     discoveredAt: "2026-10-21T00:06:00Z",
     location: "Chennai, Tamil Nadu, India",
     salary: "INR 30-45 LPA",
+    listingType: "aggregator:linkedin",
   }),
   job({
     id: "applied-aws",
@@ -175,6 +176,8 @@ describe("company limits over HTTP", () => {
       foundAt: "2026-10-21T00:06:00Z",
       location: "Chennai, Tamil Nadu, India",
       salary: "INR 30-45 LPA",
+      // Auto-apply skips a freehire link to a job board by this (links.ts).
+      listingType: "aggregator:linkedin",
     });
     expect(byId("aws-1")).toMatchObject({ foundAt: null, location: null, salary: null });
 

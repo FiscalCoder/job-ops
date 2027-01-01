@@ -5,6 +5,7 @@ Each line is a fix made after something failed on a real site: `what | test file
 working on something else. Changing one of these behaviours on purpose? Say so in the commit and
 change its line here too. New fixes add a line.
 
+- A freehire link to a job board is never opened: where freehire found it says so | server/test/auto-apply.test.ts | never a freehire link to a job board, unless the employer's own posting was found
 - Two fillers never type into the same fields | extension/test/one-filler.test.ts | a field being made ready holds off a second filler
 - A required location field gets Claude's try when nobody is there | extension/test/takeover-policy.test.ts | lets Claude try a location when nobody is there to fill it
 - Best estimates when away, never about pay or work rights | extension/test/unattended.test.ts | sends a best estimate, but never one about pay or work rights

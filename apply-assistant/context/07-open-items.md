@@ -15,7 +15,6 @@ As of 2026-12-19. Remove an item when it's done; date what you add.
 
 - Old JOIN applications (from before the JOIN fix) need a run within an hour of the daily reminder email; not built.
 - About 280 ready jobs scoring 70+ only have LinkedIn/Naukri/Indeed links and no company posting found; finding the employer's own posting (from the owner's connection, never the server) would unlock many.
-- freehire jobs often end on LinkedIn or other boards: consider ranking freehire lower.
 - Self-heal open issues worth a person's look (2026-12-19): Claude's dropdown typing landing in the last text box; one-page wizards keeping an old alert across steps; sign-in walls with no account creation (IBM, Apple, Oracle).
 - Three resumes with placeholder text (2026-12-18) were moved back to discovered and need re-tailoring.
 - `WEEKLY_PER_WINDOW` in `claude-pace.ts` is a guess; replace it from logged readings.

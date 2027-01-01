@@ -425,6 +425,7 @@ export function createLookups(deps: LookupsDeps) {
           // the tab you're on against these (LinkedIn, Naukri, the company's page).
           jobUrl: job.jobUrl,
           applicationLink: job.applicationLink,
+          listingType: job.listingType ?? null,
           target: target
             ? {
                 ats: target.ats,

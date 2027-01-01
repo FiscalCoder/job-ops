@@ -104,6 +104,15 @@ describe("FreeHire extractor", () => {
     ).toBeNull();
   });
 
+  it("keeps where freehire found the posting, when it says", () => {
+    const row = { apply_url: "https://freehire.me/api/v1/go/x?src=web", title: "X", company: "Y" };
+    const via = (more: object) => mapFreeHireJob({ ...row, ...more })?.listingType;
+    expect(via({ source: "linkedin", source_type: "aggregator" })).toBe("aggregator:linkedin");
+    expect(via({ source: "workday", source_type: "ats" })).toBe("ats:workday");
+    expect(via({ source: "workday" })).toBeUndefined();
+    expect(via({})).toBeUndefined();
+  });
+
   it("searches titles only for pipeline runs, full text for other callers", async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ data: [] }));
     await runFreeHire({

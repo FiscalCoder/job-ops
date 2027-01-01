@@ -73,6 +73,7 @@ describe("JobOpsClient", () => {
               status: "ready",
               jobUrl: "https://x",
               applicationLink: null,
+              listingType: "aggregator:linkedin",
               suitabilityScore: 81,
             },
           ],
@@ -89,6 +90,7 @@ describe("JobOpsClient", () => {
       id: "j1",
       employer: "Acme",
       status: "ready",
+      listingType: "aggregator:linkedin",
       suitabilityScore: 81,
     });
   });

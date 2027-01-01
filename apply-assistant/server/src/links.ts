@@ -2,6 +2,8 @@
 export interface Linked {
   readonly jobUrl?: string;
   readonly applicationLink?: string | null;
+  /** Where freehire found the job ("aggregator:linkedin", "ats:workday"); its links don't say. */
+  readonly listingType?: string | null;
   readonly target: { readonly ats?: string; readonly status?: string; readonly postingUrl?: string | null };
 }
 
@@ -29,10 +31,14 @@ export function notOurs(url: string): boolean {
   return URL.canParse(url) && NOT_OURS.test(new URL(url).hostname);
 }
 
+/** A freehire link whose posting is on a job board. In step with leadsToBoard in Job Ops' board-only.ts. */
+const leadsToBoard = (url: string, listingType: string | null | undefined): boolean =>
+  /(^|\.)freehire\.me$/i.test(new URL(url).hostname) && /^(aggregator|social):/.test(listingType ?? "");
+
 /** Where the job is opened: its application link, else the job's page; never LinkedIn or Indeed. */
 export function startLink(item: Linked): string | null {
-  if (allowed(item.applicationLink)) return item.applicationLink;
-  if (allowed(item.jobUrl)) return item.jobUrl;
+  for (const url of [item.applicationLink, item.jobUrl])
+    if (allowed(url) && !leadsToBoard(url, item.listingType)) return url;
   return null;
 }
 

@@ -142,6 +142,7 @@ export async function getJobListItems(
     employer: jobs.employer,
     jobUrl: jobs.jobUrl,
     applicationLink: jobs.applicationLink,
+    listingType: jobs.listingType,
     datePosted: jobs.datePosted,
     deadline: jobs.deadline,
     salary: jobs.salary,

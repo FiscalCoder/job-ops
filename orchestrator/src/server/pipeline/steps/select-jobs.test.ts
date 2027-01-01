@@ -40,11 +40,27 @@ describe("selectJobsStep", () => {
       { id: "both-boards", suitabilityScore: 94, suitabilityReason: "", jobUrl: "https://in.indeed.com/viewjob?jk=1", applicationLink: "https://www.naukri.com/job/1" },
       { id: "company", suitabilityScore: 80, suitabilityReason: "", jobUrl: "https://www.linkedin.com/jobs/view/2", applicationLink: "https://jobs.lever.co/acme/2" },
       { id: "workday", suitabilityScore: 75, suitabilityReason: "", jobUrl: "https://acme.wd3.myworkdayjobs.com/en-US/careers/job/3" },
+      // freehire's links say nothing themselves: what it said about the source does.
+      { id: "via-board", suitabilityScore: 99, suitabilityReason: "", jobUrl: "https://freehire.me/api/v1/go/a", applicationLink: "https://freehire.me/api/v1/go/a", listingType: "aggregator:linkedin" },
     ] as any;
 
     const selected = await selectJobsStep({ scoredJobs: jobs, mergedConfig: baseConfig });
 
     expect(selected.map((job) => job.id)).toEqual(["company", "workday"]);
+  });
+
+  it("keeps freehire jobs from an employer's own system, of unknown source, or with the employer's link", async () => {
+    const jobUrl = "https://freehire.me/api/v1/go/a";
+    const jobs = [
+      { id: "ats", suitabilityScore: 90, suitabilityReason: "", jobUrl, listingType: "ats:workday" },
+      { id: "unknown", suitabilityScore: 89, suitabilityReason: "", jobUrl, listingType: null },
+      { id: "found", suitabilityScore: 88, suitabilityReason: "", jobUrl, applicationLink: "https://jobs.lever.co/acme/2", listingType: "aggregator:himalayas" },
+      { id: "social", suitabilityScore: 87, suitabilityReason: "", jobUrl, listingType: "social:telegram" },
+    ] as any;
+
+    const selected = await selectJobsStep({ scoredJobs: jobs, mergedConfig: { ...baseConfig, topN: 9 } });
+
+    expect(selected.map((job) => job.id)).toEqual(["ats", "unknown", "found"]);
   });
 
   it("breaks score ties toward selected locations when requested", async () => {

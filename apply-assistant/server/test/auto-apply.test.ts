@@ -22,6 +22,17 @@ describe("which job the server applies to", () => {
     expect(pick({ queue: [queue[0] as QueuedJob, queue[3] as QueuedJob] }).job).toBeNull();
   });
 
+  it("never a freehire link to a job board, unless the employer's own posting was found", () => {
+    const jobUrl = "https://freehire.me/api/v1/go/a?src=web";
+    const via = (listingType: string | null, more: Partial<QueuedJob> = {}) => pick({ queue: [job("fh", { jobUrl, applicationLink: jobUrl, listingType, ...more })] }).job?.jobId;
+    expect(via("aggregator:linkedin")).toBeUndefined();
+    expect(via("social:telegram")).toBeUndefined();
+    expect(via("ats:workday")).toBe("fh");
+    expect(via(null)).toBe("fh");
+    expect(via("aggregator:himalayas", { applicationLink: "https://acme.wd5.myworkdayjobs.com/1" })).toBe("fh");
+    expect(via("aggregator:himalayas", { target: { ats: "greenhouse", status: "matched", postingUrl: "https://job-boards.greenhouse.io/acme/jobs/1" } })).toBe("fh");
+  });
+
   it("proven systems first; a site moves back only after three captchas in a row, until one gets through or a week", () => {
     const workday = job("workday", { score: 75, applicationLink: "https://workday.wd5.myworkdayjobs.com/1" });
     expect(pick({ queue: [job("direct"), workday] }).job?.jobId).toBe("workday");

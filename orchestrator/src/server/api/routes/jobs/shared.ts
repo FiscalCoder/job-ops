@@ -66,6 +66,7 @@ export function toJobListItem(
     employer: job.employer,
     jobUrl: job.jobUrl,
     applicationLink: job.applicationLink,
+    listingType: job.listingType ?? null,
     datePosted: job.datePosted,
     deadline: job.deadline,
     salary: job.salary,

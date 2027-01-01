@@ -119,9 +119,13 @@ export function mapFreeHireJob(value: unknown): CreateJobInput | null {
   const skills = asStringList(row.skills);
   const domains = asStringList(enrichment?.domains);
   const experienceYears = asNumber(enrichment?.experience_years_min);
+  const foundOn = asString(row.source);
+  const foundOnType = asString(row.source_type);
 
   return {
     source: "freehire",
+    // Fork: where freehire found it ("aggregator:linkedin", "ats:workday"); its link doesn't say.
+    listingType: foundOn && foundOnType ? `${foundOnType}:${foundOn}` : undefined,
     sourceJobId: asString(row.public_slug) ?? asString(row.external_id),
     title,
     employer,
