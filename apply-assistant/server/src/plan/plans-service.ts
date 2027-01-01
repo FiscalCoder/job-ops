@@ -23,6 +23,7 @@ import type { LearnedAnswersRepo } from "../store/learned-answers-repo.js";
 import type { TraceRecord } from "../store/trace-store.js";
 import { classifyField } from "./classify.js";
 import type { FormSchema } from "./form-schema.js";
+import { withoutHighSchool } from "./options.js";
 import { parseGenericPage } from "./generic-schema.js";
 import {
   buildPlan,
@@ -470,13 +471,14 @@ export function createPlans(deps: PlansDeps) {
     jobId: string,
     job: Awaited<ReturnType<JobOpsApi["getJob"]>>,
     resume: ResumeFacts,
-    ask: {
+    asked: {
       label: string;
       wanted: string;
       options: readonly string[];
       savedOnly?: boolean;
     },
   ): Promise<TellAnswer> {
+    const ask = { ...asked, options: withoutHighSchool(asked.options, asked.wanted, (o) => o) };
     const known = ask.wanted.trim() ? rememberedPick(ask.label, ask.wanted) : null;
     const listed = known
       ? ask.options.find((o) => normChoiceText(o) === normChoiceText(known))

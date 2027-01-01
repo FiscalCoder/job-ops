@@ -56,6 +56,14 @@ describe("bestFound", () => {
   });
 });
 
+it("a PG diploma is never the high school one (Oracle)", () => {
+  const list = ["Bachelor's Degree", "High School Diploma", "Master's Degree"];
+  expect(bestFound(["High School Diploma", "High School Diploma/GED"], "Diploma")).toBeNull();
+  expect(bestFound(list, "PG Diploma")).toBe("Master's Degree");
+  expect(bestFound([...list, "Diploma"], "Diploma")).toBe("Diploma");
+  expect(bestFound(list, "High School Diploma")).toBe("High School Diploma");
+});
+
 describe("a school listed under another kind", () => {
   const listed = ["Academy College", "Saint Example Mission University", "Mission College"];
 

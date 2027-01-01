@@ -54,6 +54,9 @@ export function containsWords(whole: string, part: string): boolean {
   return false;
 }
 
+/** "High School Diploma" holds the word "Diploma", and is no PG Diploma: only for an answer that is high school. */
+const HIGH_SCHOOL = /\b(high school|ged|higher secondary|secondary school)\b/i;
+
 /**
  * Dropdown option ranking: exact > starts-with > whole word > contains (as whole words, so
  * "Male" never picks "Female"). Among options starting with your answer, one where it's
@@ -65,6 +68,7 @@ export function rankOption(label: string, wanted: string): number {
   const w = wanted.toLowerCase().replace(/\s+/g, " ").trim();
   if (!w) return 9;
   if (s === w) return 0;
+  if (/diploma/.test(w) && HIGH_SCHOOL.test(s) && !HIGH_SCHOOL.test(w)) return 9;
   if (s.startsWith(w))
     return /^ [\p{L}\p{N}]/u.test(s.slice(w.length)) ? 1.5 : 1;
   const words = (t: string) => ` ${t.replace(/[^a-z0-9]+/g, " ").trim()} `;

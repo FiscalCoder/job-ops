@@ -43,6 +43,12 @@ describe("pickOption", () => {
   });
 });
 
+it("a PG diploma is never the high school one (Oracle)", () => {
+  const options = ["High School Diploma/GED", "Bachelor's Degree"].map((label) => ({ label, value: label }));
+  expect(pickOption(options, "Diploma")).toBeNull();
+  expect(pickOption(options, "High School Diploma")?.label).toBe("High School Diploma/GED");
+});
+
 describe("pickOptions (multi-select)", () => {
   it("matches each wanted value and reports the ones it could not place", () => {
     const result = pickOptions(opts("English", "Hindi", "German"), [

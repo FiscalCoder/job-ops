@@ -15,6 +15,8 @@ change its line here too. New fixes add a line.
 - Adjustments and accommodations are answered from what you saved | server/test/plan-classify.test.ts | bank("work.adjustments")
 - Workday's notice box never gets 0, which it takes as empty | server/test/plan-workday.test.ts | no notice is one day in Workday's number box
 - Needing the company's help to get a visa is the sponsorship question (Emerson) | server/test/plan-classify.test.ts | require Emerson to help you obtain an employment visa
+- A PG diploma is never set to "High School Diploma" | extension/test/options.test.ts | a PG diploma is never the high school one
+- Nor does the plan pick it | server/test/plan-options.test.ts | a PG diploma is never the high school one
 - A freehire link to a job board is never opened: where freehire found it says so | server/test/auto-apply.test.ts | never a freehire link to a job board, unless the employer's own posting was found
 - Two fillers never type into the same fields | extension/test/one-filler.test.ts | a field being made ready holds off a second filler
 - A required location field gets Claude's try when nobody is there | extension/test/takeover-policy.test.ts | lets Claude try a location when nobody is there to fill it

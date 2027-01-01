@@ -18,6 +18,12 @@ const norm = (s: string) =>
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/** "High School Diploma" holds the word "Diploma", and is no PG Diploma: only for an answer that is high school. */
+const HIGH_SCHOOL = /\b(high school|ged|higher secondary|secondary school)\b/i;
+/** The choices an answer may take: a diploma never gets the high school one. */
+export const withoutHighSchool = <T>(choices: readonly T[], wanted: string, labelOf: (choice: T) => string): readonly T[] =>
+  /diploma/i.test(wanted) && !HIGH_SCHOOL.test(wanted) ? choices.filter((c) => !HIGH_SCHOOL.test(labelOf(c))) : choices;
+
 function rank(label: string, wanted: string): number {
   if (label === wanted) return 4;
   if (label.startsWith(`${wanted} `) || label.startsWith(wanted)) return 3;
@@ -27,9 +33,10 @@ function rank(label: string, wanted: string): number {
 }
 
 export function pickOption(
-  options: readonly FieldOption[],
+  all: readonly FieldOption[],
   wanted: string,
 ): FieldOption | null {
+  const options = withoutHighSchool(all, wanted, (o) => o.label);
   const target = norm(wanted);
   if (!target || options.length === 0) return null;
 
