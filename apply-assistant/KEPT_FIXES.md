@@ -21,6 +21,7 @@ change its line here too. New fixes add a line.
 - A dropdown's arrow isn't opened as a closed section | extension/test/incomplete-entry.test.ts | a dropdown's arrow is no closed section
 - An entry's own Save is clicked also inside the page's form (Oracle) | extension/test/locate.test.ts | an entry's Save beside its Cancel
 - Every incomplete entry is opened, one after the other | extension/test/incomplete-entry.test.ts | opens one incomplete entry after the other, each once
+- A saved entry's fields, gone with its editor, aren't "empty again" | extension/test/incomplete-entry.test.ts | fields gone with their saved entry aren't empty again
 - A freehire link to a job board is never opened: where freehire found it says so | server/test/auto-apply.test.ts | never a freehire link to a job board, unless the employer's own posting was found
 - Two fillers never type into the same fields | extension/test/one-filler.test.ts | a field being made ready holds off a second filler
 - A required location field gets Claude's try when nobody is there | extension/test/takeover-policy.test.ts | lets Claude try a location when nobody is there to fill it

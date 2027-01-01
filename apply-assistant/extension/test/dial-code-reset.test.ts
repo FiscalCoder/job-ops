@@ -17,6 +17,7 @@ function reviewing(shown: Record<string, string>) {
   });
   const run = Object.assign(Object.create(RunController.prototype), {
     rechecked: false,
+    savedAway: new Set<string>(),
     state: {
       steps: [
         step(1, "Example Name", "#name", "Example Person"),

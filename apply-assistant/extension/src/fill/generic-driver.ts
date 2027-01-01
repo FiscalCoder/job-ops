@@ -87,6 +87,8 @@ const MIN_PHONE_DIGITS = 7;
 const FIELD_COUNT_MS = 3_000;
 /** After a button that shows hidden fields: their time to appear. */
 const REVEAL_WAIT_MS = 700;
+/** How long an entry's editor may take to close once its Save is clicked. */
+const SAVE_CLOSES_MS = 7_000;
 /** How long a page gets to show its Next after a file went in. */
 const UPLOAD_SETTLE_MS = 1_500;
 
@@ -1422,8 +1424,16 @@ export class GenericDriver extends TrustedDriver {
         .catch(() => undefined);
       saved.push(name);
       await sleep(REVEAL_WAIT_MS);
+      // The site may take seconds to save and close it (Oracle): Submit was clicked meanwhile.
+      for (let waited = 0; waited < SAVE_CLOSES_MS && (await this.onPage(mark)); waited += REVEAL_WAIT_MS)
+        await sleep(REVEAL_WAIT_MS);
     }
     return saved;
+  }
+
+  /** The element is on the page still. */
+  async onPage(ref: string): Promise<boolean> {
+    return (await deepFind(this.frame, ref)) !== null;
   }
 
   /** Entries opened because they weren't complete, by name: each once. */

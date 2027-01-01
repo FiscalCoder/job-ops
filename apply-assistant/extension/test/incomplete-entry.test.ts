@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from "vitest";
+import { RunController } from "../src/fill/controller";
 import { GenericDriver } from "../src/fill/generic-driver";
 import { readGenericPage } from "../src/fill/generic-page";
 
@@ -37,6 +38,18 @@ it("opens one incomplete entry after the other, each once", async () => {
   const driver = Object.assign(Object.create(GenericDriver.prototype) as object, { frame, completed: new Set() }) as unknown as GenericDriver;
   expect([await driver.openIncomplete(), await driver.openIncomplete(), await driver.openIncomplete()]).toEqual([true, true, false]);
   expect(clicked).toEqual(["A", "C"]);
+});
+
+it("fields gone with their saved entry aren't empty again, others still are (TriNet)", async () => {
+  const done = (ref: string, source: string) => ({ state: "done", value: "x", entry: { label: ref, ref, source, type: "text", value: "x" } });
+  const driver = Object.assign(Object.create(GenericDriver.prototype) as object, { saveEntries: async () => ["Save"], onPage: async () => false, readBack: async () => "", openIncomplete: async () => false });
+  const run = Object.assign(Object.create(RunController.prototype), {
+    driver, pageStep: "p", entriesSaved: new Set(), savedAway: new Set(),
+    trace: { event: () => undefined }, snapshot: async () => undefined,
+    state: { steps: [done("#degree", "resume:education.0.degree"), done("#phone", "profile:phone")] },
+  });
+  expect(await run.saveEntries()).toBe(true);
+  expect(await run.emptiedFields()).toEqual(["#phone is empty again: check it on the page"]);
 });
 
 it("a dropdown's arrow is no closed section (TriNet)", () => {

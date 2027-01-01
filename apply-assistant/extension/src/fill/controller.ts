@@ -1448,6 +1448,8 @@ export class RunController {
       { data: { saved } },
     );
     void this.snapshot("entries saved");
+    for (const { entry } of this.state.steps)
+      if (/^resume:(education|experience)\b/.test(entry.source) && !(await wizard.onPage(entry.ref))) this.savedAway.add(entry.ref);
     // The next one that isn't complete: its fields are new ones, filled and saved the same way.
     if (await wizard.openIncomplete().catch(() => false)) this.entriesSaved.delete(step);
     return true;
@@ -1500,10 +1502,13 @@ export class RunController {
     return true;
   }
 
+  /** Fields of a saved entry, gone with its editor: not "empty again". */
+  private readonly savedAway = new Set<string>();
+
   /** Fields filled earlier that are empty again (a re-render or another field reset them). */
   private async emptiedFields(): Promise<string[]> {
     const filled = this.state.steps.filter(
-      (s) => s.state === "done" && s.entry.type !== "file",
+      (s) => s.state === "done" && s.entry.type !== "file" && !this.savedAway.has(s.entry.ref),
     );
     const empty: string[] = [];
     for (const step of filled)
