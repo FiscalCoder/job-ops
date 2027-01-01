@@ -7,6 +7,7 @@ import type {
 } from "puppeteer-core/lib/puppeteer/puppeteer-core-browser.js";
 import { captureDom, type DomCapture, MAX_DOM_CHARS } from "../trace/dom";
 import { plainUrl } from "./run-trace";
+import { readUploadConsent } from "./upload-consent";
 import { MAX_SNAPSHOT, trimmedForm } from "./form-snapshot";
 import { fitToLength } from "./fit-length";
 import { checkControls } from "./locate";
@@ -506,6 +507,12 @@ export abstract class TrustedDriver implements FormDriver {
       };
     }
     this.refusedUploads?.delete(selector);
+    // The site asks about its privacy statement before it takes the file (Eightfold).
+    const agreed = await this.frame.evaluate(readUploadConsent).catch(() => null);
+    if (typeof agreed === "string" && agreed) {
+      await this.frame.click("[data-ac-consent]").catch(() => undefined);
+      return { ok: true, result: `attached ${resume.name}, and "${agreed}" to the site's privacy statement` };
+    }
     return { ok: true, result: `attached ${resume.name}` };
   }
 
@@ -707,6 +714,24 @@ export abstract class TrustedDriver implements FormDriver {
             if (group.some((box) => box.checked) || (group.length > 1 && group[0] !== input)) continue;
           } else if (el.value.trim()) continue;
           const label = labelOf(el);
+          if (label) empty.push(`Required and still empty: ${label}`);
+        }
+        // Choices drawn as buttons only (Oracle's Yes / No), with no input to ask: the star is on
+        // the question's label, by its class (requiredByClass in generic-page.ts).
+        for (const group of document.querySelectorAll<HTMLElement>("[role='radiogroup']")) {
+          const items = [...group.querySelectorAll("[role='radio']")];
+          if (items.length < 2 || group.querySelector("input, select, textarea") || !shown(group)) continue;
+          if (items.some((i) => i.getAttribute("aria-checked") === "true" || i.getAttribute("data-state") === "checked")) continue;
+          let needed = group.getAttribute("aria-required") === "true";
+          let box: HTMLElement | null = group.parentElement;
+          for (let depth = 0; !needed && box && depth < 5; depth++, box = box?.parentElement ?? null) {
+            if (box.querySelectorAll("input, select, textarea, [role='radiogroup']").length > 1) break;
+            const label = box.querySelector("label, legend");
+            if (!label) continue;
+            needed = /required/i.test(label.className);
+            break;
+          }
+          const label = needed ? labelOf(group as unknown as HTMLInputElement) : "";
           if (label) empty.push(`Required and still empty: ${label}`);
         }
         // A file the page refused right after it was attached (its message may be anywhere).

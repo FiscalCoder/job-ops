@@ -598,7 +598,10 @@ export class GenericDriver extends TrustedDriver {
         return this.orItsRadioItems(
           entry,
           wanted,
-          await this.orItsRadios(entry, wanted, await this.custom(entry, wanted)),
+          // Only buttons (Oracle's Yes / No): no list to open, and a click on the group hits one of them.
+          (await this.onlyRadioItems(entry.ref))
+            ? { ok: false, reason: "No list to open" }
+            : await this.orItsRadios(entry, wanted, await this.custom(entry, wanted)),
         );
       default: {
         const input = await this.frame.$(deep(entry.ref));
@@ -703,6 +706,14 @@ export class GenericDriver extends TrustedDriver {
     return (await checked(item))
       ? { ok: true, result: `picked "${labels[index]}"` }
       : { ok: false, reason: `${failed}; its role=radio button "${labels[index]}" didn't stay checked` };
+  }
+
+  private async onlyRadioItems(ref: string): Promise<boolean> {
+    const group = ref.startsWith("pierce/") ? null : await this.frame.$(deep(ref)).catch(() => null);
+    if (!group) return false;
+    return group
+      .evaluate((el) => el.getAttribute("role") === "radiogroup" && !el.querySelector("input, select, textarea") && el.querySelectorAll("[role=radio]").length > 1)
+      .catch(() => false);
   }
 
   /** A text box for a phone number, by its label or its own name, class or placeholder. */

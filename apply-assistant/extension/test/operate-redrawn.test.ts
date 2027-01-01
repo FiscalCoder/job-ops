@@ -111,6 +111,16 @@ describe("Claude's takeover of a field the page drew again", () => {
     expect(outcome.reason).toMatch(/field not found on the page/i);
   });
 
+  it("picks of a \"select all that apply\" count when all of them show, \";\" or \",\" between them", async () => {
+    document.body.innerHTML = FORM.replace('value="Example Ltd"', 'value="Research or summarization, Data analysis or insights"');
+    const says = (value: string): OperateApi => ({
+      turn: async () => ({ session: "00000000-0000-4000-8000-000000000000", calls: [], done: true, why: "Two fit.", value, cost: 0 }),
+      stop: async () => {},
+    });
+    expect(await operate("#company", says("Research or summarization; Data analysis or insights"))).toMatchObject({ ok: true });
+    expect(await operate("#company", says("Research or summarization; Task automation"))).toMatchObject({ ok: false });
+  });
+
   it("a field still there that Claude didn't set: the reason is as before", async () => {
     document.body.innerHTML = FORM.replace('value="+44 GB"', 'value=""');
     const claude = finishes();

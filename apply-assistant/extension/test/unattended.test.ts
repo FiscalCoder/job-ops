@@ -112,6 +112,26 @@ describe("readWall", () => {
     expect([...document.querySelectorAll("[data-ac-wall='terms']")].map((b) => b.id)).toEqual(["c"]);
   });
 
+  it("ticks the box a site needs to make the account, whatever it says (Workday at Comcast and Caterpillar)", () => {
+    const pair = `<input type="email"><input type="password"><input type="password"><button>Create Account</button>`;
+    const terms = () => [...document.querySelectorAll("[data-ac-wall='terms']")].map((b) => b.id);
+    read(`${pair}<div><input type="checkbox" id="w" data-automation-id="createAccountCheckbox"></div><label for="w">Yes</label>`);
+    expect(terms()).toEqual(["w"]);
+    read(`${pair}<div><input type="checkbox" id="e" aria-invalid="true"></div><label for="e">I accept</label>`);
+    expect(terms()).toEqual(["e"]);
+    read(`${pair}<div><input type="checkbox" id="y"></div><label for="y">Yes</label>`);
+    expect(terms()).toEqual([]);
+    read(`${pair}<label><input type="checkbox" id="m" aria-invalid="true">Send me marketing emails</label>`);
+    expect(terms()).toEqual([]);
+  });
+
+  it("a name, address or phone box marked one-time-code only to keep autofill out is no code (PayPal)", () => {
+    const box = (label: string) => `<label>${label} <input autocomplete="one-time-code"></label>`;
+    expect(read(`${["Given Name(s)", "Address Line 1", "City", "Postal Code", "Phone Number"].map(box).join("")}<button>Submit application</button>`).kind).toBeNull();
+    expect(read(`${box("Enter the code we sent to your email")}<button>Verify</button>`)).toMatchObject({ kind: "code", codeBoxes: 1 });
+    expect(read(`<input autocomplete="one-time-code"><button>Verify</button>`)).toMatchObject({ kind: "code", codeBoxes: 1 });
+  });
+
   it("finds a code's boxes, never a postal code's, and tells a text message", () => {
     expect(read(`<p>We emailed you a code</p><input aria-label="Verification code"><button>Verify</button>`)).toMatchObject({ kind: "code", sms: false, codeBoxes: 1 });
     expect(read(`<p>Code sent to your phone ***12</p>${'<input maxlength="1">'.repeat(6)}`)).toMatchObject({ kind: "code", sms: true, codeBoxes: 6 });

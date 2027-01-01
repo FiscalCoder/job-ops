@@ -763,3 +763,27 @@ describe("Workday questionnaire with a long label", () => {
     expect(entry(sanctionsPlan(page(many, false)), "q1")?.status).toBe("needs-you");
   });
 });
+
+describe("a language entry", () => {
+  const entry = (required: boolean) =>
+    parseWorkdayPage(
+      {
+        step: "My Experience",
+        fields: [
+          { ...field("language", "Language*", "dropdown", { required }), ref: "language-4--language" },
+          { ...field("native", "I am fluent in this language.", "checkbox"), ref: "language-4--native" },
+          { ...field("445583fb", "Overall*", "dropdown", { required }), ref: "language-4--445583fb" },
+        ],
+      },
+      "Engineer",
+    ).fields.map((f) => [f.type, f.label]);
+
+  it("is asked in full when the page refuses it empty (Pluxee), else left to you", () => {
+    expect(entry(true)).toEqual([
+      ["select", "Which languages do you speak fluently?"],
+      ["hidden", "I am fluent in this language."],
+      ["select", "Language proficiency: Overall"],
+    ]);
+    expect(entry(false).map(([type]) => type)).toEqual(["hidden", "hidden", "hidden"]);
+  });
+});

@@ -140,6 +140,16 @@ const requiredLocalName = (field: PageField): string | undefined =>
 const HISTORY = /^(workExperience|education)-([^-]+)--/;
 /** Other repeated sections (certifications, languages, websites): left to you. */
 const REPEATED = /^(certification|language|website)s?-/i;
+/**
+ * A language entry the page refuses empty: asked in words that say what it's about ("Overall"
+ * alone doesn't), and answered from the languages you speak.
+ */
+const requiredLanguage = (field: PageField): string | null =>
+  field.required && /^languages?-/i.test(field.ref)
+    ? field.key === "language"
+      ? "Which languages do you speak fluently?"
+      : `Language proficiency: ${field.label.replace(/\*$/, "").trim()}`
+    : null;
 
 /** "history.experience.0.jobTitle" for each work history / education field, by entry order. */
 function historyNames(fields: readonly PageField[]): Map<string, string> {
@@ -164,13 +174,14 @@ function historyNames(fields: readonly PageField[]): Map<string, string> {
 }
 
 function typeOf(field: PageField, history: boolean): FieldType {
-  if (REPEATED.test(field.ref)) return "hidden";
+  const language = requiredLanguage(field) !== null;
+  if (REPEATED.test(field.ref) && !language) return "hidden";
   // Dates are typed ("09/2025", "2019"), but only work history and education have answers.
   // A required one elsewhere ("When are you available to start?") is planned too: left out,
   // the page refuses it ("Required and still empty: Month / Day / Year").
   if (field.kind === "date") return history || field.required ? "text" : "hidden";
   if (!history && field.kind === "text" && requiredLocalName(field)) return "text";
-  if (!history && LEFT_ALONE.test(field.key) && !CANONICAL[field.key])
+  if (!history && !language && LEFT_ALONE.test(field.key) && !CANONICAL[field.key])
     return "hidden";
   if (field.key === "skills") return "multiselect";
   switch (field.kind) {
@@ -208,7 +219,7 @@ export function parseWorkdayPage(page: WorkdayPage, title: string): FormSchema {
     return {
       ref: f.ref,
       ...(canonical ? { canonical } : {}),
-      label: f.label.replace(/\*$/, "").trim(),
+      label: requiredLanguage(f) ?? f.label.replace(/\*$/, "").trim(),
       ...(f.fullLabel ? { fullLabel: f.fullLabel } : {}),
       type,
       required: f.required,

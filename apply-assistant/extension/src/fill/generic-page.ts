@@ -526,8 +526,28 @@ export function readGenericPage(): GenericPage {
     );
     return DETAIL.test(label) && !CODE.test(said);
   };
+  /**
+   * A question whose choices are buttons (Oracle's Yes / No: role=radio in a role=radiogroup), with
+   * no inputs to read: unread, the required ones stayed empty and Submit was refused.
+   */
+  const radioButtons = (el: HTMLElement): HTMLElement[] =>
+    el.getAttribute("role") === "radiogroup" && !el.querySelector("input, select, textarea")
+      ? [...el.querySelectorAll<HTMLElement>("[role='radio']")]
+      : [];
+  /** Its question's label says it's required only by its class (Oracle draws the star in CSS). */
+  const requiredByClass = (el: HTMLElement): boolean => {
+    let box = el.parentElement;
+    for (let depth = 0; box && depth < 5; depth++, box = box.parentElement) {
+      if (box.querySelectorAll("input, select, textarea, [role='radiogroup']").length > 1) return false;
+      const label = box.querySelector("label, legend");
+      if (label) return /required/i.test(label.className);
+    }
+    return false;
+  };
   const consider = (el: HTMLElement, shadow: boolean): void => {
     const input = el as HTMLInputElement;
+    const buttons = radioButtons(el);
+    if (el.getAttribute("role") === "radiogroup" && buttons.length < 2) return;
     const tag = el.tagName.toLowerCase();
     if (tag === "input" && SKIP.test(input.type)) return;
     if (el.closest("header, nav, footer, #ac-badge")) return;
@@ -578,6 +598,11 @@ export function readGenericPage(): GenericPage {
     else if (input.type === "radio") {
       kind = "radio";
       options = members.map(optionLabel);
+    } else if (buttons.length) {
+      kind = "radio";
+      options = buttons.map((b) => b.getAttribute("aria-label")?.trim() || text(b));
+      // Named by another label than their own words (Radix): left to Claude's read, as before.
+      if (options.some((o) => !o)) return;
     } else if (input.type === "checkbox") {
       kind = "checkbox";
       options = members.length > 1 ? members.map(optionLabel) : [];
@@ -601,9 +626,12 @@ export function readGenericPage(): GenericPage {
     const required =
       members.some((m) => m.required) ||
       el.getAttribute("aria-required") === "true" ||
-      /\*\s*$/.test(label);
+      /\*\s*$/.test(label) ||
+      (buttons.length > 0 && requiredByClass(el));
     const block = blockOf(el);
-    const value = valueOf(el, tag);
+    const value = buttons.length
+      ? buttons.filter((b) => b.getAttribute("aria-checked") === "true").map(text).join(", ")
+      : valueOf(el, tag);
     const maxLength =
       tag === "input" || tag === "textarea" ? (el as HTMLInputElement).maxLength : -1;
     fields.push({
@@ -620,7 +648,7 @@ export function readGenericPage(): GenericPage {
       ...(maxLength > 0 && maxLength < 100_000 ? { maxLength } : {}),
     });
   };
-  for (const el of document.querySelectorAll<HTMLElement>(FIELD)) {
+  for (const el of document.querySelectorAll<HTMLElement>(`${FIELD}, [role='radiogroup']`)) {
     if (fields.length >= 200) break;
     consider(el, false);
   }

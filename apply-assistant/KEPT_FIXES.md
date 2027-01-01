@@ -5,6 +5,13 @@ Each line is a fix made after something failed on a real site: `what | test file
 working on something else. Changing one of these behaviours on purpose? Say so in the commit and
 change its line here too. New fixes add a line.
 
+- Yes / No questions drawn as buttons (Oracle) are read, and a required one left empty is a problem before Submit | extension/test/radio-buttons-read.test.ts | reads them as questions with their choices, in the page's order
+- The same buttons are clicked themselves, never their group | extension/test/radio-buttons-read.test.ts | clicks the answer's own button, never the group
+- Workday's box to make an account is ticked though it only says "Yes" or "I accept" | extension/test/unattended.test.ts | ticks the box a site needs to make the account
+- Boxes marked one-time-code only against autofill are no emailed code (PayPal) | extension/test/unattended.test.ts | marked one-time-code only to keep autofill out is no code
+- A site's privacy question before it takes the resume is agreed to (PayPal) | extension/test/upload-consent.test.ts | marks the agree button of a privacy question
+- Claude's picks for "select all that apply" count when all of them show | extension/test/operate-redrawn.test.ts | count when all of them show
+- A language entry Workday requires is answered | server/test/plan-workday.test.ts | is asked in full when the page refuses it empty
 - A freehire link to a job board is never opened: where freehire found it says so | server/test/auto-apply.test.ts | never a freehire link to a job board, unless the employer's own posting was found
 - Two fillers never type into the same fields | extension/test/one-filler.test.ts | a field being made ready holds off a second filler
 - A required location field gets Claude's try when nobody is there | extension/test/takeover-policy.test.ts | lets Claude try a location when nobody is there to fill it

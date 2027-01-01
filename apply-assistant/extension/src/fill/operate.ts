@@ -384,7 +384,9 @@ export async function operateField(
     const shown = await target.readBack();
     // Your answer, or (none fitted the field, or you had none) the choice Claude says it made.
     const yours = !!wanted && showsValue(shown, wanted);
-    const chosen = !yours && !!turn.value && showsValue(shown, turn.value);
+    // "Select all that apply": Claude lists its picks with ";", the page with ",".
+    const picks = (turn.value ?? "").split(";").map((v) => v.trim()).filter(Boolean);
+    const chosen = !yours && picks.length > 0 && picks.every((v) => showsValue(shown, v));
     // Not set, and the field isn't there (the page drew it again with new ids, after an
     // earlier field changed it): said, so the run reads the page again rather than retrying.
     if (!yours && !chosen && (await outline()) === "")

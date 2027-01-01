@@ -154,6 +154,13 @@ async function startFill(
       ? await matchPosting(tabId, item)
       : null;
   const job = posting ?? item;
+  // Matched only just now (a first try of a new job): its form may not be fetched yet, and the
+  // run can't start without it (Ashby, 2027-01-01).
+  if (auto && !paged && !item.plan)
+    await Promise.race([
+      chrome.runtime.sendMessage({ type: "run-lookups", jobId: item.jobId }).catch(() => null),
+      new Promise((resolve) => setTimeout(resolve, POSTING_WAIT_MS)),
+    ]);
   const pagedHow = posting ? null : paged;
   const closeRun = () => {
     spend.stop();

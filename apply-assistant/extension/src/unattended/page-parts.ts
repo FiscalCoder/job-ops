@@ -77,9 +77,16 @@ export function readWall(): Wall {
 
   const NOT_A_CODE =
     /post(al)?|zip|country|area|phone|mobile|dial|promo|referral|discount|coupon|employee/i;
+  // "one-time-code" on a name, address or phone box only keeps autofill out (Eightfold, as in
+  // generic-page.ts): read as a code, the run waited for an email that never came.
+  const DETAIL = /\b(name|surname|address|street|city|town|state|province|county|region|postal|zip|phone|mobile|telephone|e-?mail)\b/i;
+  const autofillOnly = (i: HTMLInputElement): boolean => {
+    const label = labelOf(i).replace(/one-time-code|(post(al)?|zip|area|country|phone|dial(ling)?)[\s_-]?code/gi, "");
+    return i.maxLength !== 1 && DETAIL.test(labelOf(i)) && !/code|pass|\bpin\b|\botp\b|verif|one.?time/i.test(label);
+  };
   const oneTime = typed.filter(
     (i) =>
-      i.type !== "password" &&
+      i.type !== "password" && !autofillOnly(i) &&
       (i.autocomplete === "one-time-code" ||
         (/(verification|security|confirmation|one.?time|access|login).{0,12}(code|pass)|passcode|\botp\b|code digit|^(enter )?(the |your )?code\b/i.test(
           labelOf(i),
@@ -169,7 +176,10 @@ export function readWall(): Wall {
         /market|newsletter|job alerts?|promot|offers|sms|text message|remember me|keep me/i.test(label)
       )
         continue;
-      if (box.required || box.getAttribute("aria-required") === "true" || /terms|privacy|agree|consent|acknowledge|read and understood|creating an account/i.test(label))
+      // Workday's own box to make the account says only "Yes" or "I accept"; any box the site
+      // marked wrong after a try is needed too.
+      const needed = box.getAttribute("data-automation-id") === "createAccountCheckbox" || box.getAttribute("aria-invalid") === "true";
+      if (needed || box.required || box.getAttribute("aria-required") === "true" || /terms|privacy|agree|consent|acknowledge|read and understood|creating an account/i.test(label))
         mark(box, "terms");
     }
   }

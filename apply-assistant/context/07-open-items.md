@@ -13,6 +13,7 @@ As of 2026-12-19. Remove an item when it's done; date what you add.
 
 ## Known gaps
 
+- Oracle Recruiting (2027-01-02): a Submit it refuses with a list of issues is saved as unconfirmed, so release-holds can't put the job back; JPMorgan's and Honeywell's Oracle sites show a captcha and stay held.
 - Old JOIN applications (from before the JOIN fix) need a run within an hour of the daily reminder email; not built.
 - About 280 ready jobs scoring 70+ only have LinkedIn/Naukri/Indeed links and no company posting found; finding the employer's own posting (from the owner's connection, never the server) would unlock many.
 - Self-heal open issues worth a person's look (2026-12-19): Claude's dropdown typing landing in the last text box; one-page wizards keeping an old alert across steps; sign-in walls with no account creation (IBM, Apple, Oracle).
