@@ -14,11 +14,14 @@ import { cantTake } from "../plan/planner.js";
 import { type ClaudeUsage, usageOfMessage } from "./pricing.js";
 import {
   type ClaudeAnswer,
+  type AnswerFacts,
   cacheKey,
   checkMapItem,
   DRAFT_SYSTEM,
   draftPromptBlocks,
+  factsFor,
   isWritten,
+  keptKey,
   MAP_SCHEMA,
   MAP_SYSTEM,
   MAX_DRAFT_CHARS,
@@ -28,6 +31,7 @@ import {
   type QuestionContext,
   questionForPrompt,
   resumeForPrompt,
+  stillHolds,
 } from "./questions.js";
 import {
   checkRepairReply,
@@ -85,6 +89,8 @@ export interface QuestionAnswerer {
   ): Promise<ReadonlyMap<string, ClaudeAnswer>>;
   /** Whether `answer` would reply from earlier answers alone, without a Claude call. */
   hasAnswers?(questions: readonly Question[], context: QuestionContext): boolean;
+  /** The ones answered before, without a Claude call (Claude is off, or the day's share is used). */
+  saved?(questions: readonly Question[], context: QuestionContext): ReadonlyMap<string, ClaudeAnswer>;
   /** "Tell agent": one field, answered your way. Throws when the proposal doesn't fit. */
   tell(
     question: Question,
@@ -165,6 +171,29 @@ export function createClaudeAnswerer(
     onUsage(usageOfMessage(message));
   };
 
+  /** Kept twice: for exactly what was sent, and for this job while the facts behind it hold. */
+  const keep = (purpose: "map" | "draft", question: Question, context: QuestionContext, answer: Cached, model: string) => {
+    cache.save(cacheKey(purpose, model, question, context), answer, model);
+    if (answer.kind !== "unknown")
+      cache.save(keptKey(purpose, question, context), { answer, facts: factsFor(context) }, model);
+  };
+
+  /** The answer given before: to exactly this, else on this job when nothing it rests on changed. */
+  const recall = (purpose: "map" | "draft", question: Question, context: QuestionContext): Cached | null => {
+    const exact = cache.get(cacheKey(purpose, purpose === "map" ? mapModel : draftModel, question, context));
+    if (exact) return exact as Cached;
+    const kept = cache.get(keptKey(purpose, question, context)) as { answer: Cached; facts: AnswerFacts } | null;
+    if (!kept || kept.answer.kind === "unknown") return null;
+    if (kept.answer.kind === "bank" && !context.bank.get(kept.answer.key)?.trim()) return null;
+    return stillHolds(question, kept.answer.kind, kept.facts, factsFor(context)) ? kept.answer : null;
+  };
+
+  /** A written answer from before that the form's field can hold. */
+  const recallDraft = (question: Question, context: QuestionContext): ClaudeAnswer | null => {
+    const draft = recall("draft", question, context) as ClaudeAnswer | null;
+    return draft?.kind === "draft" && question.maxChars && draft.value.length > question.maxChars ? null : draft;
+  };
+
   /** One call; then once more for those given a saved answer the field can't take. */
   async function map(
     questions: readonly Question[],
@@ -181,7 +210,7 @@ export function createClaudeAnswerer(
     const better = new Map([...again].filter(([, answer]) => answer.kind === "answer"));
     for (const q of misfits) {
       const answer = better.get(q.ref);
-      if (answer) cache.save(cacheKey("map", mapModel, q, context), answer, mapModel);
+      if (answer) keep("map", q, context, answer, mapModel);
     }
     return new Map([...first, ...better]);
   }
@@ -225,8 +254,7 @@ export function createClaudeAnswerer(
               items.find((i) => i.ref === q.ref),
               mapModel,
             );
-        if (!declined && !note)
-          cache.save(cacheKey("map", mapModel, q, context), checked, mapModel);
+        if (!declined && !note) keep("map", q, context, checked, mapModel);
         return [q.ref, checked];
       }),
     );
@@ -237,11 +265,8 @@ export function createClaudeAnswerer(
     context: QuestionContext,
     onUsage: UsageListener,
   ): Promise<ClaudeAnswer> {
-    const key = cacheKey("draft", draftModel, question, context);
-    const cached = cache.get(key) as ClaudeAnswer | null;
-    const fits =
-      cached?.kind !== "draft" || !question.maxChars || cached.value.length <= question.maxChars;
-    if (cached && fits) return factChecked(cached, question, context);
+    const cached = recallDraft(question, context);
+    if (cached) return factChecked(cached, question, context);
     const write = async (again = "") => {
       const reply = await withAiPurpose("draft-answer", () =>
         messages.create({
@@ -283,7 +308,7 @@ export function createClaudeAnswerer(
       value: replyText(message).slice(0, MAX_DRAFT_CHARS),
       model: draftModel,
     };
-    cache.save(key, answer, draftModel);
+    keep("draft", question, context, answer, draftModel);
     return factChecked(answer, question, context);
   }
 
@@ -374,22 +399,29 @@ export function createClaudeAnswerer(
 
     hasAnswers(questions, context) {
       return questions.every((q) => {
-        if (isWritten(q)) return cache.get(cacheKey("draft", draftModel, q, context)) !== null;
-        const mapped = cache.get(cacheKey("map", mapModel, q, context)) as Cached | null;
-        return (
-          mapped !== null &&
-          (mapped.kind !== "write" ||
-            cache.get(cacheKey("draft", draftModel, q, context)) !== null)
-        );
+        if (isWritten(q)) return recallDraft(q, context) !== null;
+        const mapped = recall("map", q, context);
+        return mapped !== null && (mapped.kind !== "write" || recallDraft(q, context) !== null);
       });
+    },
+
+    saved(questions, context) {
+      return new Map(
+        questions.flatMap((q): [string, ClaudeAnswer][] => {
+          const mapped = isWritten(q) ? null : recall("map", q, context);
+          if (mapped && mapped.kind !== "write") return [[q.ref, mapped]];
+          const draft = mapped || isWritten(q) ? recallDraft(q, context) : null;
+          return draft ? [[q.ref, factChecked(draft, q, context)]] : [];
+        }),
+      );
     },
 
     async answer(questions, context, onUsage = () => {}) {
       if (questions.length === 0) return new Map();
       const known = new Map<string, Cached>();
       for (const q of questions) {
-        const cached = cache.get(cacheKey("map", mapModel, q, context));
-        if (cached) known.set(q.ref, cached as Cached);
+        const cached = recall("map", q, context);
+        if (cached) known.set(q.ref, cached);
       }
       const fresh = questions.filter((q) => !known.has(q.ref) && !isWritten(q));
       const mapped =

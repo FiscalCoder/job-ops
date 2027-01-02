@@ -2,9 +2,9 @@
 // script (extension/src/phone/) remembers the job you tapped and fills its form. Text only, no HTML.
 
 const GROUPS = [
-  ["account", "Your own account", "Google, Microsoft, Apple and IBM: sign in there, open the form, then tap Fill this page."],
-  ["captcha", "A captcha", "Lever and Ashby fill themselves here; you solve the captcha and press Submit. Others you fill yourself."],
-  ["stuck", "Got stuck", "Open it and finish it yourself."],
+  ["account", "Your own account", "Google, Microsoft, Apple and IBM: sign in there, open the form, then tap Fill this page on each page."],
+  ["captcha", "A captcha", "Lever and Ashby fill themselves here; on others tap Fill this page. You solve the captcha and press Submit."],
+  ["stuck", "Got stuck", "Open the form and tap Fill this page on each page: what was worked out before is used again. You do the part it got stuck on."],
 ];
 const ACCOUNT = /Not a site to have an account on|(google|microsoft|apple|ibm)\.com wants a sign-in|requires signing in|sign-in modal offers only/i;
 const CAPTCHA = /captcha|security check/i;

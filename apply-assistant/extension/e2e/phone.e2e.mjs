@@ -63,8 +63,16 @@ document.getElementById("apply").onclick = () => { history.pushState({}, "", "/a
     app.innerHTML = '<h1>Questions</h1><form id="g"><label for="n">Notice period</label><select id="n" name="notice" required><option value="">Select</option><option>30 days</option><option>60 days</option></select><label>Why this role? <textarea name="why" required></textarea></label><label>Expected salary <input name="pay" required></label><button>Submit</button></form>';
     document.getElementById("g").onsubmit = (e) => { e.preventDefault(); const d = new FormData(e.target); Object.assign(sent, { notice: d.get("notice"), why: d.get("why"), pay: d.get("pay") }); app.innerHTML = "<h1>Thank you for applying</h1>"; }; }; };
 </script>`;
+// A company's own form with a dropdown of its own making: only the steps saved for this site open it.
+const COMPANY = `<!doctype html><body><h1>Apply</h1><form id="c"><label>Email <input type="email" name="email" required></label><label>Phone <input name="phone" type="tel"></label>
+<div id="shift-box"><span id="sl">Preferred rota</span><input id="shift" aria-labelledby="sl" required autocomplete="off"><b id="opener">v</b><div id="menu"></div></div><button>Submit</button></form><script>
+document.getElementById("shift").oninput = (e) => { e.target.value = ""; };
+document.getElementById("opener").onclick = () => { document.getElementById("menu").innerHTML = '<div role="option">Early</div><div role="option">Late</div>';
+  for (const o of document.querySelectorAll("#menu div")) o.onclick = () => { document.getElementById("shift").value = o.textContent; document.getElementById("menu").innerHTML = ""; }; };
+document.getElementById("c").onsubmit = (e) => { e.preventDefault(); window.sentWith = { email: document.querySelector("[name=email]").value, shift: document.getElementById("shift").value }; document.body.innerHTML = "<h1>Thank you for applying</h1>"; };
+</script>`;
 const LIST = `<!doctype html><body><a href="https://www.google.com/about/careers/applications/jobs/1" data-phone-job="j9" data-name="Google: Engineer">Google: Engineer</a>`;
-const ANSWERS = { "First name": "Testy", Email: "testy@example.com", Phone: "5550100", City: "Chennai", "Notice period": "30 days", "Why this role?": "Because.\nReally." };
+const ANSWERS = { "First name": "Testy", Email: "testy@example.com", Phone: "5550100", City: "Chennai", "Notice period": "30 days", "Why this role?": "Because.\nReally.", "Preferred rota": "Late" };
 
 const entry = (ref, type, value, more = {}) => ({ ref, label: ref, section: "x", type, required: true, actionClass: "auto", status: "fill", value, optionValues: null, source: "test", ...more });
 const PLANS = {
@@ -74,11 +82,11 @@ const PLANS = {
 };
 
 const browser = await firefox.launch(process.env.FIREFOX ? { executablePath: process.env.FIREFOX } : {});
-async function open(site, { token = "t", leverAnswer = "thanks" } = {}) {
+async function open(site, { token = "t", leverAnswer = "thanks", started } = {}) {
   const context = await browser.newContext({ viewport: { width: 412, height: 915 } });
   const calls = [];
-  const host = site === "list" ? "https://apply.example" : site === "lever" ? "https://jobs.lever.co" : "https://jobs.ashbyhq.com";
-  const store = { token };
+  const host = site === "company" ? "https://careers.example.net" : site === "list" ? "https://apply.example" : site === "lever" ? "https://jobs.lever.co" : "https://jobs.ashbyhq.com";
+  const store = { token, ...(started ? { started } : {}) };
   await context.exposeFunction("gmSet", (k, v) => void (store[k] = v));
   await context.exposeFunction("gmStore", () => store);
   await context.exposeFunction("gmCall", (method, url, auth, data) => {
@@ -87,6 +95,7 @@ async function open(site, { token = "t", leverAnswer = "thanks" } = {}) {
     if (auth !== "Bearer t") return { status: 401, text: "{}" };
     const ok = (d) => ({ status: 200, text: JSON.stringify({ ok: true, data: d }) });
     if (path === "/queue") return ok(["j1", "j2", "j3"].map((jobId) => ({ jobId, employer: "Acme", target: { postingUrl: `${host}/acme/${jobId === "j3" ? ID.replace("1111", "9999") : ID}` } })));
+    if (path === "/recipes") return ok(url.includes("careers.example.net") ? [{ labelKey: "preferred rota", worked: 2, failed: 0, steps: [{ action: "click", value: "#opener" }, { action: "pick", value: "{value}" }] }] : []);
     if (path === "/plans/j9/page")
       return ok({ entries: JSON.parse(data).fields.map((f) => {
         const value = ANSWERS[f.label.replace(/\s*\*$/, "")] ?? null;
@@ -100,6 +109,7 @@ async function open(site, { token = "t", leverAnswer = "thanks" } = {}) {
     const url = new URL(route.request().url());
     const html = (body) => route.fulfill({ contentType: "text/html", body });
     if (url.hostname === "apply.example") return html(LIST);
+    if (url.hostname === "careers.example.net") return html(COMPANY);
     if (url.hostname === "www.google.com") return html(GOOGLE);
     if (url.pathname.endsWith("/thanks")) return html("<body><h1>Application submitted!</h1>");
     if (site === "lever" && route.request().method() === "POST")
@@ -131,6 +141,35 @@ async function open(site, { token = "t", leverAnswer = "thanks" } = {}) {
 }
 
 await Promise.all([
+  (async () => {
+    const { page, calls } = await open("company");
+    await page.waitForTimeout(3_000);
+    assert.equal(await page.locator("#ac-phone").count(), 0, "nothing shows on a site without a job started");
+    assert.deepEqual(calls, [], "and nothing is asked of the server");
+    console.log("ok: idle on every site until you start a job");
+  })(),
+  (async () => {
+    const { page, calls, says } = await open("company", { started: { jobId: "j9", name: "Other Co: Engineer", at: Date.now() } });
+    await says("Other Co: Engineer");
+    await page.click("#ac-phone button");
+    await says("3 of 3 filled");
+    assert.ok(!calls.some((c) => c.includes("/act")), "no new steps are asked of Claude");
+    assert.ok(!calls.some((c) => c === "POST /recipes" || c.startsWith("POST /recipes ")), "how it went on the phone isn't counted against the site's steps");
+    await page.click("#c button");
+    await says("Marked as applied");
+    assert.deepEqual(await page.evaluate(() => window.sentWith), { email: "testy@example.com", shift: "Late" });
+    console.log("ok: any company's form, with the steps saved for that site");
+  })(),
+  (async () => {
+    const { page, calls, says } = await open("company", { started: { jobId: "j9", name: "Other Co: Engineer", at: Date.now() } });
+    await says("Stop for this job");
+    await page.click("#ac-phone button:last-child");
+    await page.reload();
+    await page.waitForTimeout(3_000);
+    assert.equal(await page.locator("#ac-phone").count(), 0);
+    assert.deepEqual(calls, []);
+    console.log("ok: stopped by you, it stays away");
+  })(),
   (async () => {
     const { page, calls, says } = await open("list");
     await page.waitForTimeout(1_000);

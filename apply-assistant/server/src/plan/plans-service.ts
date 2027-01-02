@@ -47,6 +47,7 @@ import { type ChoicePicksRepo, normChoiceText } from "../store/choice-picks-repo
 import { withAiJob } from "../claude/ai-context.js";
 import { type ResumeFacts, resumeFacts } from "./resume-facts.js";
 import { parseFormSchema } from "./schemas.js";
+import type { createSettled, SettledField } from "./settled.js";
 import { EDUCATION_DATES_KEY, withEducationDates } from "./education-dates.js";
 import { tailoredFor } from "./tailored-resume.js";
 import {
@@ -101,6 +102,8 @@ export interface PlansDeps {
   readonly pageMapper?: PageMapper | null;
   /** Claude's earlier picks from lists, reused instead of asking again (in memory without it). */
   readonly choicePicks?: ChoicePicksRepo;
+  /** What a job's fields took on the page, when that wasn't what was planned. */
+  readonly settled?: ReturnType<typeof createSettled>;
 }
 
 export interface RebuildResult {
@@ -157,6 +160,7 @@ export function createPlans(deps: PlansDeps) {
     const questions = schema.fields
       .filter((f) => {
         if (!isAnswerable(f) || hasRememberedAnswer(f, learned)) return false;
+        if (deps.settled?.has(jobId, f)) return false;
         const { rule } = classifyField(f);
         return (
           rule.kind === "question" ||
@@ -170,6 +174,7 @@ export function createPlans(deps: PlansDeps) {
     const off = claudeOff(answerer);
     if (!answerer || off)
       return {
+        ...(answerer?.saved ? { claude: answerer.saved(questions, context) } : {}),
         claudeProblem: `No saved answer for this question yet. ${off}`,
       };
     if (savedOnly && !answerer.hasAnswers?.(questions, context))
@@ -292,14 +297,15 @@ export function createPlans(deps: PlansDeps) {
     );
     // A saved answer none of the dropdown's choices words: Claude picks among them (remembered,
     // so rebuilding the plan on every view asks only once).
-    const plan = await withClosestChoices(
+    const closest = await withClosestChoices(
       jobId,
       schema,
-      planned,
+      withSettled(jobId, schema, planned),
       job,
       resume,
       savedOnly,
     );
+    const plan = withSettled(jobId, schema, closest);
     const previous = plans.get(jobId)?.plan;
     plans.save(jobId, plan);
     // Plans are rebuilt on every view and answer-bank save: trace only real changes.
@@ -573,6 +579,15 @@ export function createPlans(deps: PlansDeps) {
     };
   }
 
+  /** What this job's fields took last time, where the plan says what it said then. */
+  function withSettled(jobId: string, schema: FormSchema, plan: FillPlan): FillPlan {
+    const { settled } = deps;
+    if (!settled) return plan;
+    const fields = new Map(schema.fields.map((f) => [f.ref, f]));
+    const entries = plan.entries.map((e) => settled.entry(jobId, e, fields.get(e.ref)));
+    return { ...plan, entries, summary: summarise(entries) };
+  }
+
   /**
    * A dropdown answered from your resume (Degree) or your saved answers whose choices word it
    * differently ("B.com" vs "Bachelors of Commerce", "Immediately" vs "0-15 days"): Claude picks
@@ -704,6 +719,12 @@ export function createPlans(deps: PlansDeps) {
      */
     remembered(ask: { label: string; wanted: string }): { value: string | null } {
       return { value: ask.wanted.trim() ? rememberedPick(ask.label, ask.wanted) : null };
+    },
+
+    /** A field took something else than planned: the next plan for this job starts from it. */
+    settle(jobId: string, field: SettledField): { saved: boolean } {
+      deps.settled?.save(jobId, field);
+      return { saved: deps.settled !== undefined };
     },
 
     /** You corrected a field a list pick filled: the pick isn't reused again. */
@@ -868,13 +889,14 @@ export function createPlans(deps: PlansDeps) {
         resume,
         bankMap(),
       );
-      const closest = await withClosestChoices(
+      const picked = await withClosestChoices(
         jobId,
         schema,
-        planned,
+        withSettled(jobId, schema, planned),
         job,
         resume,
       );
+      const closest = withSettled(jobId, schema, picked);
       const plan = generic ? closest : { ...closest, entries: closest.entries.map(leastNotice) };
       const { summary } = plan;
       // Fewer job or degree blocks than on your resume: the site's Add More, then planned again.

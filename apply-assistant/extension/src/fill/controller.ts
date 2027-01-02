@@ -2424,6 +2424,10 @@ export class RunController {
             .rescue?.(step.entry, step.value, outcome.reason)
             .catch(() => null)) ?? outcome;
       this.problems = await this.driver.problems();
+      if (outcome.ok && outcome.chose !== undefined && step.entry.label.trim()) {
+        const { ref, label, value } = step.entry;
+        void this.client.settled(this.job.jobId, { ref, label, planned: value, value: outcome.chose }).catch(() => {});
+      }
       if (outcome.ok)
         this.trace.event(
           "step-filled",

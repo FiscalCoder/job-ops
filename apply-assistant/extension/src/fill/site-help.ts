@@ -328,6 +328,7 @@ export async function rescueField(
   if (instead)
     return {
       ok: true,
+      chose: instead,
       result: `Claude's steps picked "${instead}", the closest choice to "${wanted.slice(0, 60)}"`,
     };
   const shown = await target.frame

@@ -1,16 +1,22 @@
 import { AshbyDriver, ashbyFormUrl } from "../fill/ashby-driver";
 import { GenericDriver } from "../fill/generic-driver";
 import { LeverDriver, leverFormUrl } from "../fill/lever-driver";
+import { helpPicking, siteHelp } from "../fill/run-page";
 import type { PlanEntry } from "../fill/supervisor";
 import { CONFIRMATION, type FormDriver, type ResumeFile, sleep } from "../fill/trusted";
+import { ApplyClient } from "../lib/api";
+import { recipeHost } from "../fill/site-help";
 import { phonePage } from "./page";
 
 /**
  * Filling on the phone (Firefox with Violentmonkey), for sites that refuse the server's browser.
  * Opening a job's Lever or Ashby form fills it with the plan and tailored resume the server already
  * has. You solve the captcha and press Submit; the site's thank-you page marks the job applied.
- * Google, Microsoft, Apple and IBM want your own account, which only this phone is signed in to: a job
- * you started from Apply Copilot's list is filled there a page at a time, when you tap for it.
+ * Any other site (Google's and Microsoft's, which want your own account, or a form the server got
+ * stuck on): a job you started from Apply Copilot's list is filled a page at a time, when you tap.
+ * The script may run on every site, as a job's form can be on any: without a job started in the last
+ * three hours it reads nothing and does nothing. What was worked out before is used again (answers,
+ * list picks, a site's saved steps); Claude is only asked what nobody asked it yet.
  * It runs in the add-on's own world ("@inject-into content"): the site can't read the login.
  */
 
@@ -88,6 +94,11 @@ const messageOf = (text: string | undefined, status: number): string => {
 };
 const api = async <T>(route: string, body?: unknown): Promise<T> => (JSON.parse((await send(route, body)).text) as { data: T }).data;
 
+/** The run's own client, through the add-on (the page may not call the server itself). */
+const client = new ApplyClient("", null, async (route, init) =>
+  new Response((await send(String(route), init?.body ? JSON.parse(String(init.body)) : undefined)).text),
+);
+
 async function resumeOf(jobId: string): Promise<ResumeFile> {
   const { response, headers } = await send(`/jobs/${encodeURIComponent(jobId)}/resume.pdf`, undefined, true);
   const bytes = new Uint8Array(response as ArrayBuffer);
@@ -99,7 +110,7 @@ async function resumeOf(jobId: string): Promise<ResumeFile> {
 const REFUSAL = "The site refused this application, so nothing was sent.";
 
 /** A line at the bottom of the page; a tap folds it away. */
-function tell(text: string, again?: () => void, label = "Fill again"): void {
+function tell(text: string, again?: () => void, label = "Fill again", stop?: () => void): void {
   document.getElementById("ac-phone")?.remove();
   const box = document.createElement("div");
   box.id = "ac-phone";
@@ -108,12 +119,16 @@ function tell(text: string, again?: () => void, label = "Fill again"): void {
     "position:fixed;left:8px;right:8px;bottom:8px;z-index:2147483646;background:#1b1f24;color:#fff;font:15px/1.4 system-ui,sans-serif;padding:10px 14px;border-radius:10px;white-space:pre-line";
   box.textContent = text;
   box.addEventListener("click", () => box.remove());
-  if (again) {
+  for (const [words, act] of [[label, again], ["Stop for this job", stop]] as const) {
+    if (!act) continue;
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = label;
-    button.style.cssText = "display:block;margin-top:8px;padding:8px 14px;font:inherit";
-    button.addEventListener("click", (event) => (event.stopPropagation(), again()));
+    button.textContent = words;
+    button.style.cssText = "margin:8px 8px 0 0;padding:8px 14px;font:inherit";
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      act();
+    });
     box.append(button);
   }
   document.body.append(box);
@@ -129,12 +144,15 @@ async function jobsHere(): Promise<QueuedJob[]> {
 }
 
 /** Fills what has an answer; what's left for you, and how many went in. */
-async function fillAll(driver: FormDriver, entries: readonly PlanEntry[], resume: ResumeFile): Promise<{ left: string[]; said: string }> {
+async function fillAll(driver: FormDriver, entries: readonly PlanEntry[], resume: ResumeFile, jobId: string): Promise<{ left: string[]; said: string }> {
   const files = entries.filter((e) => e.type === "file" && e.status === "fill");
   const fields = entries.filter((e) => e.type !== "file" && e.status === "fill" && e.value !== null);
   const failed = new Map<string, string>();
   const put = async (entry: PlanEntry): Promise<void> => {
-    const done = await driver.fill(entry, entry.type === "file" ? "resume" : entry.value, resume);
+    const filled = await driver.fill(entry, entry.type === "file" ? "resume" : entry.value, resume);
+    const done = filled.ok ? filled : ((await driver.rescue?.(entry, entry.value, filled.reason).catch(() => null)) ?? filled);
+    if (done.ok && done.chose !== undefined)
+      void client.settled(jobId, { ref: entry.ref, label: entry.label, planned: entry.value, value: done.chose }).catch(() => {});
     if (done.ok) failed.delete(entry.ref);
     else failed.set(entry.ref, `${entry.label.slice(0, 60)}: ${done.reason}`);
   };
@@ -165,7 +183,7 @@ async function fillHere(): Promise<void> {
   const driver: FormDriver | null = isLever ? await LeverDriver.attach(phonePage) : await AshbyDriver.attach(phonePage);
   if (!driver) return tell("Apply Copilot: the form didn't show. Reload the page to try again.");
 
-  const { said } = await fillAll(driver, entries, resume);
+  const { said } = await fillAll(driver, entries, resume, job.jobId);
   const sending: Sending = { jobIds: jobs.map((j) => j.jobId), posting: postingOf(location.href), at: Date.now() };
   GM_setValue("sending", sending);
   tell(`${job.employer}: ${said}\nCheck it, then press Submit.`, () => void run(fillHere));
@@ -175,6 +193,7 @@ async function fillHere(): Promise<void> {
 /** A site with your own account: offered on each page, filled only when you tap. */
 async function offerHere(job: Started): Promise<void> {
   let filled = false;
+  let stopped = false;
   let thanked = CONFIRMATION.test(document.body.innerText);
   const fill = async (): Promise<void> => {
     tell(`${job.name}: reading this page…`);
@@ -186,10 +205,20 @@ async function offerHere(job: Started): Promise<void> {
       resumeOf(job.jobId),
     ]);
     filled = true;
-    offer(`${(await fillAll(driver, entries, resume)).said}\nCheck it, then go on yourself. On the next page, tap again.`);
+    helpPicking(driver, client, job.jobId);
+    // A site's saved steps, but no new ones from Claude: what they can't set is quicker by hand.
+    // How they went here isn't counted: this stand-in browser can do less than the server's.
+    const help = await siteHelp(client, job.jobId, recipeHost(location.href));
+    driver.help = { ...help, act: async () => [], record: async () => {}, recordWidget: async () => {} };
+    offer(`${(await fillAll(driver, entries, resume, job.jobId)).said}\nCheck it, then go on yourself. On the next page, tap again.`);
   };
-  const offer = (text: string): void => tell(`${job.name}\n${text}`, () => void run(fill), "Fill this page");
-  for (let path = ""; ; await sleep(WATCH_MS)) {
+  const offer = (text: string): void => tell(`${job.name}\n${text}`, () => void run(fill), "Fill this page", stop);
+  const stop = (): void => {
+    stopped = true;
+    GM_setValue("started", null);
+    document.getElementById("ac-phone")?.remove();
+  };
+  for (let path = ""; !stopped; await sleep(WATCH_MS)) {
     if (path !== location.pathname) {
       path = location.pathname;
       offer("Sign in if it asks, and open the application form.");
@@ -198,6 +227,7 @@ async function offerHere(job: Started): Promise<void> {
     if (thanks && filled && !thanked) break;
     thanked = thanks;
   }
+  if (stopped) return;
   await api(`/kit/${encodeURIComponent(job.jobId)}/outcome`, { outcome: "applied" });
   GM_setValue("started", null);
   tell("Sent. Marked as applied in Job Ops.");

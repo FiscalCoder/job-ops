@@ -392,7 +392,8 @@ export async function operateField(
     const chosen = !yours && picks.length > 0 && picks.every((v) => showsValue(shown, v));
     // No answer of yours and no choice: text Claude wrote itself (a required cover letter), there as typed.
     const flat = (s: string) => s.replace(/\s+/g, " ").trim();
-    const wrote = !wanted && typed.some((t) => flat(t) !== "" && flat(shown).includes(flat(t)));
+    const own = wanted ? undefined : typed.findLast((t) => flat(t) !== "" && flat(shown).includes(flat(t)));
+    const wrote = own !== undefined;
     const set = yours || chosen || wrote;
     // Not set, and the field isn't there (the page drew it again with new ids, after an
     // earlier field changed it): said, so the run reads the page again rather than retrying.
@@ -410,8 +411,10 @@ export async function operateField(
     if (yours && options.help && learnable && steps.some((s) => s.action !== "wait"))
       await options.help.record(entry.label, steps.slice(0, 8), true).catch(() => {});
     const cost = `${actions} actions, about $${turn.cost.toFixed(2)}`;
+    const chose = yours ? undefined : chosen ? (picks.length > 1 ? picks : picks[0]) : own;
     return {
       ok: true,
+      ...(chose === undefined ? {} : { chose }),
       result: yours
         ? `set by Claude (${cost})`
         : `Claude ${chosen ? `chose "${turn.value}"` : "wrote it"} (${cost})${turn.why ? `: ${turn.why}` : ""}`,

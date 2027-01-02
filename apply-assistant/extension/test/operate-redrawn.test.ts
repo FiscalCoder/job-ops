@@ -117,7 +117,7 @@ describe("Claude's takeover of a field the page drew again", () => {
       turn: async () => ({ session: "00000000-0000-4000-8000-000000000000", calls: [], done: true, why: "Two fit.", value, cost: 0 }),
       stop: async () => {},
     });
-    expect(await operate("#company", says("Research or summarization; Data analysis or insights"))).toMatchObject({ ok: true });
+    expect(await operate("#company", says("Research or summarization; Data analysis or insights"))).toMatchObject({ ok: true, chose: ["Research or summarization", "Data analysis or insights"] });
     expect(await operate("#company", says("Research or summarization; Task automation"))).toMatchObject({ ok: false });
   });
 
@@ -145,7 +145,7 @@ describe("Claude's takeover of a field the page drew again", () => {
       box?.focus();
     };
     page(letter);
-    expect(await operate("#letter", writes(letter))).toMatchObject({ ok: true });
+    expect(await operate("#letter", writes(letter))).toMatchObject({ ok: true, chose: letter });
     page("");
     expect(await operate("#letter", writes(letter))).toMatchObject({ ok: false });
     page("Something that was there before");

@@ -456,6 +456,19 @@ export class ApplyClient implements TraceApi {
     );
   }
 
+  /** What a field took on the page, when it wasn't what was planned: the next visit starts from it. */
+  settled(
+    jobId: string,
+    field: {
+      ref: string;
+      label: string;
+      planned: string | readonly string[] | null;
+      value: string | readonly string[];
+    },
+  ): Promise<unknown> {
+    return this.request(`/plans/${encodeURIComponent(jobId)}/settled`, field);
+  }
+
   /** You corrected a field a list pick filled: the pick is forgotten (never reused). */
   forgetPick(
     jobId: string,

@@ -25,7 +25,12 @@ import { readUnseenErrors, type UnseenErrors } from "./unseen-errors";
  */
 
 export type FillOutcome =
-  | { readonly ok: true; readonly result: string }
+  | {
+      readonly ok: true;
+      readonly result: string;
+      /** What the field took, when it isn't the planned answer: planned from the start next time. */
+      readonly chose?: string | readonly string[];
+    }
   | { readonly ok: false; readonly reason: string };
 
 export interface ResumeFile {

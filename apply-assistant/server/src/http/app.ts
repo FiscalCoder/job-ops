@@ -19,6 +19,7 @@ import { createSiteLoginsRepo } from "../store/site-logins-repo.js";
 import { createApplyTargetsRepo } from "../store/apply-targets-repo.js";
 import { createAtsBoardsRepo } from "../store/ats-boards-repo.js";
 import { createCapturedLinksRepo } from "../store/captured-links-repo.js";
+import { createSettled } from "../plan/settled.js";
 import { createClaudeAnswersRepo } from "../store/claude-answers-repo.js";
 import { createFillPlansRepo } from "../store/fill-plans-repo.js";
 import { createFormSchemasRepo } from "../store/form-schemas-repo.js";
@@ -284,6 +285,7 @@ export function createApp({
     trace: record,
     learned,
     choicePicks: createChoicePicksRepo(db),
+    settled: createSettled(createClaudeAnswersRepo(db)),
   });
 
   // Per-job data (plan, posting, kit, trace) only for your own jobs.

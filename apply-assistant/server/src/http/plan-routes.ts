@@ -57,6 +57,15 @@ const forgetBody = z.object({
   value: z.string().trim().min(1).max(500),
 });
 
+/** A field Claude set on the page to something else than planned. */
+const settledValue = z.union([z.string().trim().min(1).max(5_000), z.array(z.string().trim().min(1).max(300)).min(1).max(50)]);
+const settledBody = z.object({
+  ref: z.string().min(1).max(1_000),
+  label: z.string().trim().min(1).max(500),
+  planned: z.union([z.string().max(5_000), z.array(z.string().max(300)).max(50)]).nullable(),
+  value: settledValue,
+});
+
 const searchTermsBody = z.object({
   label: z.string().trim().min(1).max(500),
   wanted: z.string().trim().min(1).max(500),
@@ -88,6 +97,16 @@ export function createPlanRoutes(plans: PlansService) {
       sendOk(res, plans.remembered(body.data));
     },
   );
+
+  /** A field took something else than planned: kept for this job's next visit. */
+  router.post("/plans/:jobId/settled", (req: AuthedRequest, res: Response) => {
+    const body = settledBody.safeParse(req.body);
+    if (!body.success) {
+      sendError(res, 400, "INVALID_REQUEST", "The field and what it shows are needed");
+      return;
+    }
+    sendOk(res, plans.settle(String(req.params.jobId), body.data));
+  });
 
   /** You corrected a field a list pick filled: the pick is forgotten, never reused. */
   router.post(

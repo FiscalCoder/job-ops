@@ -434,6 +434,78 @@ const asDrafted = (question: Question) => [
   question.pastedByCandidate ?? false,
 ];
 
+/** Fewer words than this ("Degree", "Please specify") can be another question in another place. */
+const OWN_WORDS = 5;
+
+/**
+ * One question of one form, on a later visit too: by its words, and by its place as well when
+ * the words alone could be another question's. Places are often renumbered between visits.
+ */
+export function questionKey(ref: string, label: string): string {
+  const words = label.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  return words.split(" ").length >= OWN_WORDS ? words : `${ref} ${words}`;
+}
+
+const sha = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+/** The facts Claude had when it answered: your jobs and degrees, and each saved answer's fingerprint. */
+export interface AnswerFacts {
+  readonly history: string;
+  readonly bank: Readonly<Record<string, string>>;
+}
+
+export const factsFor = ({ resume, bank }: QuestionContext): AnswerFacts => ({
+  history: sha([
+    resume.experience.map((e) => [e.title, e.company, e.start, e.end, e.current]),
+    resume.education.map((e) => [e.degree, e.area, e.school, e.startYear, e.endYear]),
+  ]),
+  bank: Object.fromEntries(
+    [...bank].filter(([key, value]) => value.trim() && key !== WORK_NOTES_KEY).map(([key, value]) => [key, sha(value.trim())]),
+  ),
+});
+
+const longWords = (text: string) => new Set(text.toLowerCase().match(/\p{L}{4,}/gu) ?? []);
+
+/** A saved answer given since then that shares a word with the question may be its answer now. */
+const concerns = (key: string, label: string): boolean => {
+  const asked = longWords(label);
+  const about = `${key.replace(/[._]/g, " ")} ${BANK_KEYS.find((k) => k.key === key)?.label ?? ""}`;
+  return [...longWords(about)].some((word) => asked.has(word));
+};
+
+/**
+ * Whether an answer given on this job before still holds: your jobs and degrees are the same,
+ * no saved answer it was given with has changed, and no new one is about the question. Anything
+ * else that changed (a new answer about something else, this month's total experience) doesn't matter.
+ */
+export function stillHolds(
+  question: Question,
+  kind: "bank" | "answer" | "draft" | "write",
+  before: AnswerFacts,
+  now: AnswerFacts,
+): boolean {
+  if (kind === "bank" || kind === "write") return true;
+  if (before.history !== now.history) return false;
+  if (kind === "draft") return true;
+  return (
+    Object.entries(before.bank).every(([key, value]) => now.bank[key] === value) &&
+    Object.keys(now.bank).every((key) => key in before.bank || !concerns(key, question.label))
+  );
+}
+
+/** Where a job's own answer to a question is kept (stillHolds says whether it can be used). */
+export const keptKey = (purpose: "map" | "draft", question: Question, context: QuestionContext): string =>
+  sha([
+    "kept",
+    PROMPT_VERSION,
+    purpose,
+    context.job,
+    questionKey(question.ref, question.label),
+    ...(purpose === "map" ? [question.type, question.options] : []),
+    question.instruction ?? "",
+    question.pastedByCandidate ?? false,
+  ]);
+
 /** Cache key: changes whenever anything sent to Claude changes. */
 export function cacheKey(
   purpose: "map" | "draft",

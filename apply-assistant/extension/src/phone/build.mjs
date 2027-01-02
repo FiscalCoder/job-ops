@@ -19,17 +19,15 @@ await build({
 // @description Fills application forms with your saved answers and tailored resume. You press Submit.
 // @downloadURL ${server}/phone.user.js
 // @updateURL   ${server}/phone.user.js
-// @match       https://jobs.lever.co/*
-// @match       https://jobs.eu.lever.co/*
-// @match       https://jobs.ashbyhq.com/*
-// @match       https://www.google.com/about/careers/*
-// @match       https://careers.google.com/*
-// @match       https://careers.microsoft.com/*
-// @match       https://jobs.careers.microsoft.com/*
-// @match       https://apply.careers.microsoft.com/*
-// @match       https://jobs.apple.com/*
-// @match       https://careers.ibm.com/*
-// @match       ${server}/*
+// @match       https://*/*
+// @exclude-match https://accounts.google.com/*
+// @exclude-match https://login.microsoftonline.com/*
+// @exclude-match https://login.live.com/*
+// @exclude-match https://idmsa.apple.com/*
+// @exclude-match https://login.ibm.com/*
+// @exclude-match https://*.linkedin.com/*
+// @exclude-match https://*.indeed.com/*
+// @exclude-match https://*.naukri.com/*
 // @grant       GM_getValue
 // @grant       GM_setValue
 // @grant       GM_xmlhttpRequest
