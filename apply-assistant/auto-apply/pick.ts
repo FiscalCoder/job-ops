@@ -93,7 +93,7 @@ export interface PickInput {
   readonly applied: readonly Applied[];
   /** What this scheduler did before, oldest first. */
   readonly tried: readonly Tried[];
-  /** A run started by hand: so many more than the day's 15, at any hour. */
+  /** A run started by hand: so many more than the day's 15 (and its tries), at any hour. */
   readonly extra?: number;
   /** More today because Claude's week is behind its pace (moreToday). */
   readonly more?: number;
@@ -211,7 +211,8 @@ export function pickJob(input: PickInput): Pick {
   const sent = attempts.filter((a) => a.status !== "held" && !captchaAtSubmit(a) && !refusedAtSubmit(a) && localDay(utc(a.updatedAt), timeZone) === day).length;
   if (sent >= LIMITS.sentPerDay + (input.extra ?? 0) + (input.more ?? 0)) return none(`Today's ${sent} applications are sent`);
   const started = startedToday(input);
-  if (started.length >= LIMITS.startedPerDay) return none(`${LIMITS.startedPerDay} jobs were tried today`);
+  const mostTries = LIMITS.startedPerDay + (input.extra ?? 0);
+  if (started.length >= mostTries) return none(`${mostTries} jobs were tried today`);
   if (lastInARow(started.filter((t) => t.outcome === "submitted" || (t.outcome === "unconfirmed" && !captchaAtSubmit(t))), (t) => t.outcome === "unconfirmed"))
     return none(`The last ${LIMITS.inARow} got no confirmation: nothing more today`);
 

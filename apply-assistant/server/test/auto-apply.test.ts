@@ -66,6 +66,12 @@ describe("which job the server applies to", () => {
     expect(pick({ extra: 2, now: new Date("2026-12-15T18:00:00Z") }).job).not.toBeNull();
   });
 
+  it("a run by hand may also go over the day's 100 tries, by as many as it was given", () => {
+    const closed = (n: number) => Array.from({ length: n }, (_, i) => tried(`j${i}`, "closed"));
+    expect(pick({ tried: closed(LIMITS.startedPerDay), extra: 2 }).job).not.toBeNull();
+    expect(pick({ tried: closed(LIMITS.startedPerDay + 2), extra: 2 })).toEqual({ job: null, why: `${LIMITS.startedPerDay + 2} jobs were tried today` });
+  });
+
   it("Claude's week behind its pace: more applications today, never outside the hours", () => {
     const attempts = Array.from({ length: LIMITS.sentPerDay }, (_, i) => attempt(`j${i}`, "submitted"));
     expect(pick({ attempts, more: 3 }).job).not.toBeNull();
