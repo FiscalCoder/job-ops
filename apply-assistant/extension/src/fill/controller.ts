@@ -846,7 +846,12 @@ export class RunController {
       this.trace.event("error", `Couldn't plan the page's new questions: ${errorText(error)}`);
       return [];
     });
-    const entries = planned.filter((e) => fresh.has(e.ref));
+    // Also what the site drew after that look but before this read (the read counts it as known
+    // from now on): a field the page's plan never had, filled or left out, is new too.
+    const known = new Set([...this.pageEntries, ...this.pageSkipped].map((e) => e.ref));
+    const entries = planned.filter(
+      (e) => fresh.has(e.ref) || (!known.has(e.ref) && e.status !== "skip"),
+    );
     if (!entries.length) return false;
     this.trace.event(
       "decision",

@@ -584,3 +584,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: Autopilot started Ashby jobs that had only just been matched, before their form was fetched. Lookup passes stop after 3 rounds, so the fetch landed 4 to 40 minutes later, and a missing stored form stopped the run before it opened, so the job was held.
 - Fix: When the server answers the plan request with "not plannable" (no stored form), the run records why and fills the page's own form with the generic reader instead of giving up. Any other plan error still stops the start as before.
 - Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/src/fill/stored-plan.ts`, `apply-assistant/extension/test/plan-not-fetched.test.ts`
+
+## 2027-01-02
+- Problem: held: The page says: Error: The field Salary Currency is required and must have a value.
+- Cause: After an answer, the site drew the required currency list just after the extension looked for new fields but before it read the page to plan them. The plan had the list, but the extension kept only what the earlier look had seen, and the read marked the list as known, so it was never filled and the 
+- Fix: In `fillNewFields`, besides the fields the look reported, a planned field whose ref isn't among the page's earlier entries (filled or skipped) and isn't marked to skip is now also filled. When nothing new is on the page, the check still ends.
+- Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/test/new-field-drawn-during-read.test.ts`
