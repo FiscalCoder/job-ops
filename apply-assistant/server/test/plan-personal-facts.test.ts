@@ -220,6 +220,15 @@ describe("where, how and on what terms you'll work", () => {
   });
 
   it.each([
+    ["Are you an Overseas Citizen of India (OCI) cardholder holding a foreign passport?", "No"],
+    ["Are you an Overseas Citizen of India?", "No"],
+    ["Are you a citizen of India or an Overseas Citizen of India (OCI)?", "Yes"],
+    ["Are you a citizen of India?", "Yes"],
+  ])("an Overseas Citizen of India holds another country's passport: %s → %s", (label, value) => {
+    expect(answerTo(label, true, "Chennai, India")?.value).toBe(value);
+  });
+
+  it.each([
     ["my repositories are private", false, null],
     ["my repositories are private", true, "my repositories are private"],
     ["https://github.example/x", false, "https://github.example/x"],

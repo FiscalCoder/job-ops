@@ -304,7 +304,10 @@ const JOB_COUNTRY_ASKED =
 /** Yes or No from your saved citizenship; null when it can't settle the question. */
 export function citizenOf(label: string, bank: PlanInput["bank"], jobCountry?: string | null): "Yes" | "No" | null {
   const mine = countryOf(bank.get("identity.citizenship") ?? "");
-  const named = citizenshipsIn(label);
+  // An Overseas Citizen of India is another country's citizen: never India's own.
+  const others = label.replace(/\boverseas citizens?(ship)? of india\b/gi, "");
+  const named = citizenshipsIn(others);
+  if (others !== label && !named.size) return mine === "India" ? "No" : null;
   // No country named, but the job's ("a citizen of the country you are applying to?").
   const asked =
     !named.size && jobCountry && JOB_COUNTRY_ASKED.test(label.replace(/’/g, "'"))
