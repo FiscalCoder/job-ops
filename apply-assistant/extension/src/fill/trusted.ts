@@ -602,9 +602,26 @@ export abstract class TrustedDriver implements FormDriver {
           heard.push(text);
           return false;
         };
+        // An offer to fill the form from the resume that failed (Oracle, when an earlier try's
+        // files are still on the draft): only an offer, as long as the resume itself is attached.
+        const failedImport = (el: Element) => {
+          const text = squash(el.textContent);
+          return (
+            /^we couldn['’]?t import your (profile|resume|cv)\b/i.test(text) &&
+            !/required|invalid/i.test(text) &&
+            [...document.querySelectorAll("button, span, div, p, li")].some(
+              (at) =>
+                !at.childElementCount &&
+                !at.closest("a[href]") &&
+                /\.(pdf|docx?)$/i.test(squash(at.textContent)) &&
+                at.checkVisibility({ visibilityProperty: true }),
+            )
+          );
+        };
         const errors = [...document.querySelectorAll(errorSelector)]
           .filter((el) => el.checkVisibility({ visibilityProperty: true }))
           .filter((el) => !announcesPage(el))
+          .filter((el) => !failedImport(el))
           .filter((el) => !oldAnnouncement(el))
           .map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim())
           .filter(

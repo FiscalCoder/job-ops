@@ -6,6 +6,7 @@ working on something else. Changing one of these behaviours on purpose? Say so i
 change its line here too. New fixes add a line.
 
 - Yes / No questions drawn as buttons (Oracle) are read, and a required one left empty is a problem before Submit | extension/test/radio-buttons-read.test.ts | reads them as questions with their choices, in the page's order
+- Oracle's "We couldn't import your profile" is no problem while the resume is attached | extension/test/profile-import-problems.test.ts | an import that failed isn't a problem while the resume itself is attached
 - The same buttons are clicked themselves, never their group | extension/test/radio-buttons-read.test.ts | clicks the answer's own button, never the group
 - Workday's box to make an account is ticked though it only says "Yes" or "I accept" | extension/test/unattended.test.ts | ticks the box a site needs to make the account
 - Boxes marked one-time-code only against autofill are no emailed code (PayPal) | extension/test/unattended.test.ts | marked one-time-code only to keep autofill out is no code
