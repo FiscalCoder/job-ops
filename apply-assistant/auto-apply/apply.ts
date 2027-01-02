@@ -4,6 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { type Applied, applyingNow, type Attempt, claudeSpentToday, DAILY_CLAUDE, localDay, localHour, LIMITS, moreToday, NO_JOB_LEFT, openJobs, type Outcome, pickJob, type QueuedJob, summary, systemOf, type Tried } from "./pick.ts";
 import { confirmations, type InboxMessage } from "./confirm.ts";
+import { withoutSentCopies } from "./sent-copies.ts";
 import { type Account, candidateHome, doTasks, type TaskEntry, type TaskField, workdayTasks, YOURS_TO_DO } from "./tasks.ts";
 
 /**
@@ -105,7 +106,10 @@ async function everything(now: Date) {
   ]);
   // Written by self-heal after a fix: the jobs it was about, one per line.
   const first = existsSync(FIRST) ? readFileSync(FIRST, "utf8").split("\n").filter(Boolean) : [];
-  return { now, timeZone: TIME_ZONE, queue, attempts, applied: sent.jobs, tried: history(), first };
+  // A copy of a job already sent is no new application (sent-copies.ts).
+  const open = withoutSentCopies(queue, sent.jobs, history(), now);
+  if (open.left.length) say(`left alone, copies of jobs already sent: ${open.left.map((l) => `${l.jobId} (of ${l.of})`).join(", ")}`);
+  return { now, timeZone: TIME_ZONE, queue: open.queue, attempts, applied: sent.jobs, tried: history(), first };
 }
 
 async function openBrowser(withExtension = true): Promise<Browser> {

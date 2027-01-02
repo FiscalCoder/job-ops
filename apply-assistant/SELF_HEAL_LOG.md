@@ -596,3 +596,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: The posting's page said "This position is not currently accepting applications.", which no closed wording matched, because the known wording is "not accepting applications" without "currently". So plain code read nothing as closed, and the check on the model's correct quote threw the quote out on th
 - Fix: A new pattern for "not / currently not (currently / presently / now) accepting applications / applicants / candidates" is tried only after all existing closed wordings find nothing, near the top of the page and in the model's quote, so such a posting expires in the page's own words.
 - Files: `apply-assistant/extension/src/autopilot/nav-page.ts`, `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-closed-not-currently-accepting.test.ts`
+
+## 2027-01-02
+- Problem: held: Claude: Page says "…" No application form is available, since the candidate already applied.
+- Cause: The same posting was in the job list twice, from a job board's link and from the company's own site. The company's copy was submitted and confirmed at 04:05 and then left the queue. The picker only skips a second copy while its twin is still in the queue, so it picked the copy at 08:00 and 09:30, an
+- Fix: Before each round picks a job, the queue drops any job with the same company and title as one sent or maybe sent in the last 30 days, whether by auto-apply or per Job Ops, and logs which job it's a copy of.
+- Files: `apply-assistant/auto-apply/apply.ts`, `apply-assistant/auto-apply/sent-copies.ts`, `apply-assistant/server/test/auto-apply-sent-copies.test.ts`
