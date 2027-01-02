@@ -15,6 +15,12 @@ describe("a window that asks where you live before the sign-up (Microsoft)", () 
     expect(document.querySelector("[data-ac-wall=country]")?.getAttribute("role")).toBe("combobox");
     expect(document.querySelector("[data-ac-wall=submit]")?.textContent).toBe("Submit");
   });
+  it("its question whether recruiters may see your profile gets Yes, another question nothing", () => {
+    const group = (n: string, about: string) => `<div role="radiogroup"><input type="radio" id="${n}y" aria-label="Yes, ${about}"><input type="radio" id="${n}n" aria-label="No, do not ${about}"></div>`;
+    document.body.innerHTML = ask("Sign-up").replace("<button>", `${group("a", "allow Recruiting to see my profile as a potential match")}${group("b", "I hold a security clearance")}<button>`);
+    expect(readWall().kind).toBe("country");
+    expect([...document.querySelectorAll("[data-ac-wall=choice]")].map((r) => r.id)).toEqual(["ay"]);
+  });
   it("its offers of emails aren't ticked, though their ids say consent", () => {
     document.body.innerHTML = ask("Sign-up").replace("<button>", '<div><input type="checkbox" id="campaign_consent" aria-label="Yes, I would like to receive electronic communications"></div><div><input type="checkbox" id="alerts_consent" aria-label="Yes, I would like to receive email notifications when new jobs open"></div><div><input type="checkbox" id="t" aria-label="I agree to the privacy notice"></div><button>');
     readWall();

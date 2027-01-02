@@ -326,7 +326,7 @@ export async function passWall(
       await sleep(500);
       // What the country brought up (its privacy notice) is agreed to like any sign-up's.
       const now = (await findWall(page)) ?? found;
-      for (const terms of await marked(now.frame, "terms")) await terms.evaluate((b) => (b as HTMLInputElement).click());
+      for (const as of ["terms", "choice"]) for (const terms of await marked(now.frame, as)) await terms.evaluate((b) => (b as HTMLInputElement).click());
       const [go] = await marked(now.frame, "submit");
       if (!go) return held(`No button to go on with on ${host}`);
       await go.click();

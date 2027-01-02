@@ -26,7 +26,7 @@ export interface Wall {
   readonly fingerprint: string;
 }
 
-/** Marks: data-ac-wall = email | password | terms | code | submit | to-signin | to-signup | to-reset. `method`: only ways to sign in, its email one marked submit. `country`: a window that asks only where you live before the sign-up (Microsoft). */
+/** Marks: data-ac-wall = email | password | terms | code | submit | to-signin | to-signup | to-reset. `method`: only ways to sign in, its email one marked submit. `country`: a window that asks only where you live before the sign-up (Microsoft), with the privacy choices that brings up (choice). */
 export function readWall(): Wall {
   const MARK = "data-ac-wall";
   const squash = (t: string | null | undefined) =>
@@ -174,6 +174,13 @@ export function readWall(): Wall {
       kind = "country";
       mark(typed.find((i) => ask.contains(i)), "country");
       submit = mark(go, "submit");
+      // May recruiters see your profile, or your data be used for it: yes (your call, 2027-01-02).
+      // Another question stays unanswered, and the site's refusal holds it.
+      for (const group of ask.querySelectorAll("[role='radiogroup']")) {
+        const radios = [...group.querySelectorAll<HTMLInputElement>("input[type='radio']")];
+        const yes = radios.find((r) => /^yes\b.*\b(recruit|profile|privacy|personal (data|information))/i.test(labelOf(r)));
+        if (yes && !radios.some((r) => r.checked)) mark(yes, "choice");
+      }
     }
   }
   if (kind && kind !== "code") {

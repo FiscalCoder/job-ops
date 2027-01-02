@@ -31,6 +31,7 @@ change its line here too. New fixes add a line.
 - An application is held when its resume couldn't be attached, also where the site calls it optional (Emerson) | extension/test/unattended.test.ts | never sends without your resume, though the site calls it optional
 - A window asking where you live before the sign-up gets your country (Microsoft) | extension/test/wall-detached.test.ts | chooses your country, exactly, where a site asks before the sign-up
 - A sign-up's offers of emails aren't ticked, though their ids say consent (Microsoft) | extension/test/unattended.test.ts | its offers of emails aren't ticked, though their ids say consent
+- A sign-up's question whether recruiters may see your profile gets Yes (Microsoft) | extension/test/unattended.test.ts | its question whether recruiters may see your profile gets Yes, another question nothing
 - A freehire link to a job board is never opened: where freehire found it says so | server/test/auto-apply.test.ts | never a freehire link to a job board, unless the employer's own posting was found
 - Two fillers never type into the same fields | extension/test/one-filler.test.ts | a field being made ready holds off a second filler
 - A required location field gets Claude's try when nobody is there | extension/test/takeover-policy.test.ts | lets Claude try a location when nobody is there to fill it
