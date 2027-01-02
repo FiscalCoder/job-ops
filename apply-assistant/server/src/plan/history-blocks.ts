@@ -159,6 +159,13 @@ const keptPick = (field: PageField) =>
   field.options.length === 0 &&
   (field.value ?? "").trim() !== "";
 
+/** Who and what the entry is: a pick there that isn't yours was misread from the resume, and is set right. */
+function misread(field: PageField, part: string, resume: ResumeFacts, section: Section, at: number | undefined): boolean {
+  const job = section === "experience" ? resume.experience[at ?? UNMATCHED] : undefined;
+  const mine = section === "education" && part === "school" ? resume.education[at ?? UNMATCHED]?.school : part === "companyName" ? job?.company : part === "jobTitle" ? job?.title : null;
+  return !!mine && !sameName(field.value ?? "", mine);
+}
+
 /**
  * Which resume entry each block is: the closest pairs first (how much of the entry the block
  * already shows), then the rest in page order take the entries left, in resume order: first
@@ -239,7 +246,7 @@ export function historyCanonicals(
         names.set(
           field.ref,
           `history.${section}.${order.get(block.id) ?? UNMATCHED}.${
-            keptPick(field) ? "kept" : part
+            keptPick(field) && !misread(field, part, resume, section, order.get(block.id)) ? "kept" : part
           }`,
         );
   }

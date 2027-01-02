@@ -32,6 +32,10 @@ change its line here too. New fixes add a line.
 - A window asking where you live before the sign-up gets your country (Microsoft) | extension/test/wall-detached.test.ts | chooses your country, exactly, where a site asks before the sign-up
 - A sign-up's offers of emails aren't ticked, though their ids say consent (Microsoft) | extension/test/unattended.test.ts | its offers of emails aren't ticked, though their ids say consent
 - A sign-up's question whether recruiters may see your profile gets Yes (Microsoft) | extension/test/unattended.test.ts | its question whether recruiters may see your profile gets Yes, another question nothing
+- A resume put in on an earlier page and carried over by the site isn't attached again (Microsoft) | extension/test/resume-carried-over.test.ts | isn't attached again where the site already shows it
+- A list of resumes beside an upload never gets your birth date, though its label names it (Microsoft) | server/test/plan-classify.test.ts | a list of your resumes beside the upload is the page's to fill
+- A company, title or school the site misread from the resume is replaced with yours | server/test/generic-site.test.ts | a school or company the site misread is replaced with yours
+- Your text the site replaced after it was filled is filled again, when you're away | extension/test/resume-carried-over.test.ts | knows a text the site replaced from one it only wrote its own way
 - A freehire link to a job board is never opened: where freehire found it says so | server/test/auto-apply.test.ts | never a freehire link to a job board, unless the employer's own posting was found
 - Two fillers never type into the same fields | extension/test/one-filler.test.ts | a field being made ready holds off a second filler
 - A required location field gets Claude's try when nobody is there | extension/test/takeover-policy.test.ts | lets Claude try a location when nobody is there to fill it

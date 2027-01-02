@@ -151,6 +151,12 @@ describe("classifyField on real Greenhouse forms", () => {
   });
 });
 
+it("a list of your resumes beside the upload is the page's to fill", () => {
+  const field = (label: string, type: "text" | "file") => ({ ref: "input-3", label, type, required: true, options: [] }) as unknown as Parameters<typeof classifyField>[0];
+  expect(classifyField(field("Upload your resume (remove anything that identifies your age, date of birth, or graduation):", "text")).rule.kind).toBe("hidden");
+  expect(classifyField(field("Date of birth", "text")).rule).toEqual({ kind: "bank", key: "identity.date_of_birth" });
+});
+
 describe("age questions", () => {
   it("'Are you at least 18?' is always Yes", () => {
     for (const label of [

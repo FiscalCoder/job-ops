@@ -360,6 +360,9 @@ function ruleFor(field: FormField): FieldRule {
 
   const label = field.label.toLowerCase().replace(/’/g, "'").trim();
   const isChoice = field.type === "select" || field.type === "multiselect";
+  // A list of the resumes the site has, beside its upload: the upload fills it. Its label went on to
+  // "… remove your date of birth", so your birth date was typed in (Microsoft).
+  if (field.type !== "file" && /^(upload|attach) (a |your |my )?(new )?(resume|cv|curriculum vitae)\b/.test(label)) return { kind: "hidden" };
   if (IDENTITY_NUMBER.test(label))
     return { kind: "yours", reason: "An ID number: type it yourself" };
   if (

@@ -202,6 +202,16 @@ const PAGE_SETTLE_MS = 1_500;
  */
 const MAX_CLAUDE_TRIES = 2;
 
+/** A text of yours (saved answer or resume) that now shows something else; its own formatting of yours isn't. */
+export function changedBySite(step: Step, shown: string): boolean {
+  if (!/^(text|textarea)$/.test(step.entry.type) || typeof step.value !== "string" || !/^(bank|resume):/.test(step.entry.source)) return false;
+  const plain = (t: string) => t.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]/gu, "");
+  const [now, mine] = [plain(shown), plain(step.value)];
+  // Dates and phone numbers are written many ways: only words are compared.
+  if (!now || !mine || !/\p{L}{3}/u.test(mine)) return false;
+  return !now.includes(mine) && !mine.includes(now);
+}
+
 export class RunController {
   private state: RunState;
   private busy = false;
@@ -1497,6 +1507,10 @@ export class RunController {
       // A phone box that keeps its dial code shows only that code when its number was reset.
       else if (onlyDialCode(await this.driver.readBack(step.entry).catch(() => ""), step.value))
         wrong.push({ step, why: "only its dial code is left: the number was reset" });
+      // The site read the resume late and put its own reading over yours. Only when you're away:
+      // else the change may be yours.
+      else if (this.unattended && changedBySite(step, await this.driver.readBack(step.entry).catch(() => "")))
+        wrong.push({ step, why: "the site put something else in its place" });
     }
     if (!wrong.length) return false;
     const help = this.driver instanceof TrustedDriver ? this.driver.help : null;

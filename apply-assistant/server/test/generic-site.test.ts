@@ -348,6 +348,14 @@ describe("work history blocks on a company's page (iCIMS)", () => {
     expect(at("#k1_state")?.value).toBe("Maharashtra");
   });
 
+  it("a school or company the site misread is replaced with yours", async () => {
+    const { historyCanonicals } = await import("../src/plan/history-blocks.js");
+    const asSearch = (employer: string) => jobBlock("m1", 1, { employer, title: "Engineer", startYear: "2020" }).map((f) => (f.ref === "#m1_employer" ? { ...f, kind: "search" as const, options: [] } : f));
+    const part = (employer: string) => historyCanonicals(asSearch(employer), resumeFacts(fakeDesignResume)).get("#m1_employer");
+    expect(part("Pune Warehouse")).toMatch(/companyName$/);
+    expect(part("Beta Pvt Ltd")).toMatch(/kept$/);
+  });
+
   it("fewer blocks than jobs on your resume: one more is added with the site's Add More", async () => {
     const { blocksToAdd } = await import("../src/plan/history-blocks.js");
     const resume = resumeFacts(fakeDesignResume);

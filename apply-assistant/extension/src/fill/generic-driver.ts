@@ -87,6 +87,8 @@ const MIN_PHONE_DIGITS = 7;
 const FIELD_COUNT_MS = 3_000;
 /** After a button that shows hidden fields: their time to appear. */
 const REVEAL_WAIT_MS = 700;
+/** Resumes put in somewhere in their run: one object per run, also when a new page makes a new driver. */
+const attachedBefore = new WeakSet<ResumeFile>();
 /** How long an entry's editor may take to close once its Save is clicked. */
 const SAVE_CLOSES_MS = 7_000;
 /** How long a page gets to show its Next after a file went in. */
@@ -516,6 +518,10 @@ export class GenericDriver extends TrustedDriver {
         // Not when the site refused it here: its name may still show, but the file isn't in.
         if (!this.refusedUploads?.has(entry.ref) && (await this.hasFile(entry.ref, resume.name)))
           return { ok: true, result: "already attached" };
+        // Put in on an earlier page of this run, and the site carried it here (Microsoft: picked in
+        // a list of your resumes): attached again, the site reads it anew and changes the fields.
+        if (attachedBefore.has(resume) && !this.refusedUploads?.has(entry.ref) && (await this.carriedOver(entry.ref, resume.name)))
+          return { ok: true, result: "already here from an earlier page (not attached again)" };
         // Attached to this field on this page earlier in the run, and the site re-drew the form
         // (PeopleStrong parses the resume, then shows an empty box): not attached again.
         const fileKey = this.pageKey(`file ${entry.label.replace(/^done/i, "")}`);
@@ -526,6 +532,7 @@ export class GenericDriver extends TrustedDriver {
           };
         const attached = await this.attachFile(entry.ref, resume);
         if (attached.ok) {
+          attachedBefore.add(resume);
           this.doneOnPage.add(fileKey);
           // The file is in either way; a Next that stays closed is said when going on.
           await this.openUpload(entry.ref, resume).catch(() => undefined);
@@ -1260,6 +1267,28 @@ export class GenericDriver extends TrustedDriver {
         },
         found.ref,
         mark,
+      )
+      .catch(() => false);
+  }
+
+  /** The upload's own part of the form shows the file, in its text or as a list's pick; never another upload's. */
+  private carriedOver(ref: string, name: string): Promise<boolean> {
+    return this.frame
+      .$eval(
+        ref,
+        (el, name) => {
+          const plain = (t: string | null | undefined) => (t ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+          const want = plain(name.replace(/\.\w+$/, ""));
+          if (!want) return false;
+          for (let box = el.parentElement; box && box !== document.body; box = box.parentElement) {
+            if (box.querySelectorAll("input[type='file']").length > 1) return false;
+            const picked = [...box.querySelectorAll("input, select")].map((i) => (i instanceof HTMLSelectElement ? i.selectedOptions[0]?.text : i === el ? "" : (i as HTMLInputElement).value));
+            if ([box.textContent, ...picked].some((t) => plain(t).includes(want))) return true;
+            if (box.matches("fieldset, section, form, [role='region'], [role='group']")) return false;
+          }
+          return false;
+        },
+        name,
       )
       .catch(() => false);
   }
