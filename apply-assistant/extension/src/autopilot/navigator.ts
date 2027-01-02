@@ -157,7 +157,7 @@ export async function serverErrorFacts(page: Pick<Page, "evaluate" | "cookies">,
  * maintenance). It says nothing about the posting.
  */
 export const SITE_DOWN =
-  /\b(?:career ?site|site|website|service|system|portal|server)s? (?:is |are )?(?:currently |temporarily )+(?:unavailable|down|offline)\b|\b(?:unplanned|planned|scheduled) (?:outage|maintenance)\b|\b(?:under|down for) maintenance\b/i;
+  /\b(?:career ?site|site|website|service|system|portal|server|workday)s? (?:is |are )?(?:currently |temporarily )+(?:unavailable|down|offline)\b|\b(?:unplanned|planned|scheduled) (?:outage|maintenance)\b|\b(?:under|down for) maintenance\b|\bexperiencing (?:an? )?(?:service interruption|technical (?:difficulties|issues))\b|\bproblem with the service\b/i;
 /** How such a hold starts. Its "couldn't be reached" makes release-holds --temporary put the job back a day later. */
 export const SITE_DOWN_HELD = "The site says it's down for now, so it couldn't be reached";
 

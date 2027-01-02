@@ -83,7 +83,7 @@ describe("Claude's takeover of a field the page drew again", () => {
     Element.prototype.checkVisibility = () => true;
   });
 
-  const operate = (selector: string, api: OperateApi) => {
+  const operate = (selector: string, api: OperateApi, wanted = "") => {
     const { page, frame } = fakePage();
     return operateField(
       {
@@ -93,7 +93,7 @@ describe("Claude's takeover of a field the page drew again", () => {
         readBack: async () => document.querySelector<HTMLInputElement>(selector)?.value ?? "",
       } as never,
       { label: "x7Qp2LmZa" } as never,
-      "",
+      wanted,
       "",
       api,
       { help: null, stopped: () => false },
@@ -119,6 +119,40 @@ describe("Claude's takeover of a field the page drew again", () => {
     });
     expect(await operate("#company", says("Research or summarization; Data analysis or insights"))).toMatchObject({ ok: true });
     expect(await operate("#company", says("Research or summarization; Task automation"))).toMatchObject({ ok: false });
+  });
+
+  it("text Claude wrote itself counts when the field shows it, also when it doesn't say the value", async () => {
+    // A cover letter with no saved one: typed, shown, and still "couldn't set it" (a live run, 2027-01-02).
+    const letter = "Dear Hiring Team,\n\nI am excited to apply for this role.";
+    const writes = (typed: string): OperateApi => {
+      let turns = 0;
+      return {
+        turn: async () => ({
+          session: "00000000-0000-4000-8000-000000000000",
+          calls: turns++ ? [] : [{ id: "c1", name: "type", toolset: "computer" as const, input: { text: typed } }],
+          done: turns > 1,
+          why: "Typed a short cover letter.",
+          value: null,
+          cost: 0,
+        }),
+        stop: async () => {},
+      } as OperateApi;
+    };
+    const page = (shown: string) => {
+      document.body.innerHTML = `<form><textarea id="letter" aria-label="Cover Letter"></textarea></form>`;
+      const box = document.querySelector<HTMLTextAreaElement>("#letter");
+      if (box) box.value = shown;
+      box?.focus();
+    };
+    page(letter);
+    expect(await operate("#letter", writes(letter))).toMatchObject({ ok: true });
+    page("");
+    expect(await operate("#letter", writes(letter))).toMatchObject({ ok: false });
+    page("Something that was there before");
+    expect(await operate("#letter", writes(letter))).toMatchObject({ ok: false });
+    // Your own answer was wanted: other text never counts for it.
+    page(letter);
+    expect(await operate("#letter", writes(letter), "My saved letter")).toMatchObject({ ok: false });
   });
 
   it("a field still there that Claude didn't set: the reason is as before", async () => {

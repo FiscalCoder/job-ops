@@ -114,6 +114,17 @@ it("an outage page Claude calls closed is held the same way, not as closed", asy
   expect(outcome).toMatchObject({ kind: "stuck", reason: `${SITE_DOWN_HELD} ("Unplanned Outage"). Claude: No posting or apply element is available.` });
 });
 
+it("other sites' words for it count too (Workday's maintenance page, ADP's service error)", async () => {
+  for (const text of [
+    "Workday is currently unavailable. We are experiencing a service interruption.",
+    "We are experiencing technical difficulties.",
+    "Problem with the service. Please try again after sometime",
+  ]) {
+    const { outcome } = await run(nav({ title: "", text, fingerprint: text }), "closed", "The posting isn't shown.");
+    expect(outcome).toMatchObject({ kind: "stuck", reason: expect.stringContaining(SITE_DOWN_HELD) });
+  }
+});
+
 it("any other stuck or closed answer is held as before", async () => {
   const stuck = await run(JOB_PAGE, "stuck", "APPLY NOW already clicked with no change.");
   expect(stuck.outcome).toMatchObject({ kind: "stuck", reason: "Claude: APPLY NOW already clicked with no change." });

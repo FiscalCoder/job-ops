@@ -89,6 +89,7 @@ export async function operateField(
   /** Screenshot pixels per CSS pixel, from the latest full screenshot (Claude's coordinates). */
   let scale = 1;
   const steps: ActStep[] = [];
+  const typed: string[] = [];
   let learnable = true;
   let actions = 0;
   /** A step kept without your answer: "{value}" in its place (as it is when you have none). */
@@ -191,6 +192,7 @@ export async function operateField(
     if (refused) return { ok: false, text: refused };
     await page.keyboard.sendCharacter(text.slice(0, 2_000));
     steps.push({ action: "type", value: general(text) });
+    typed.push(text.slice(0, 2_000));
     return { ok: true };
   }
 
@@ -253,6 +255,7 @@ export async function operateField(
     await page.keyboard.press("Backspace");
     await page.keyboard.sendCharacter(text.slice(0, 2_000));
     steps.push({ action: "type", value: general(text) });
+    typed.push(text.slice(0, 2_000));
     return { ok: true };
   }
 
@@ -387,14 +390,18 @@ export async function operateField(
     // "Select all that apply": Claude lists its picks with ";", the page with ",".
     const picks = (turn.value ?? "").split(";").map((v) => v.trim()).filter(Boolean);
     const chosen = !yours && picks.length > 0 && picks.every((v) => showsValue(shown, v));
+    // No answer of yours and no choice: text Claude wrote itself (a required cover letter), there as typed.
+    const flat = (s: string) => s.replace(/\s+/g, " ").trim();
+    const wrote = !wanted && typed.some((t) => flat(t) !== "" && flat(shown).includes(flat(t)));
+    const set = yours || chosen || wrote;
     // Not set, and the field isn't there (the page drew it again with new ids, after an
     // earlier field changed it): said, so the run reads the page again rather than retrying.
-    if (!yours && !chosen && (await outline()) === "")
+    if (!set && (await outline()) === "")
       return {
         ok: false,
         reason: `Claude couldn't set it${turn.why ? `: ${turn.why}` : ""}; Field not found on the page (it was drawn again)`,
       };
-    if (!yours && !chosen)
+    if (!set)
       return {
         ok: false,
         reason: `Claude couldn't set it${turn.why ? `: ${turn.why}` : ""}`,
@@ -407,7 +414,7 @@ export async function operateField(
       ok: true,
       result: yours
         ? `set by Claude (${cost})`
-        : `Claude chose "${turn.value}" (${cost})${turn.why ? `: ${turn.why}` : ""}`,
+        : `Claude ${chosen ? `chose "${turn.value}"` : "wrote it"} (${cost})${turn.why ? `: ${turn.why}` : ""}`,
     };
   } finally {
     if (session) await api.stop(session).catch(() => {});
