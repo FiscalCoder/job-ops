@@ -23,6 +23,7 @@ change its line here too. New fixes add a line.
 - A form that says you already have an account: signed in to, with a new password by email when ours isn't the one, and the form begun again (Avature, Tesco) | extension/test/account-exists.test.ts | signs in and begins the form again, once
 - A sign-in refused without a word is reset too | extension/test/account-exists.test.ts | is signed in to by a new password set from its email
 - A numbered step whose form has only its own Save goes on with it, and it's no entry's Save (Avature signed in, Tesco) | extension/test/step-save.test.ts | goes on to the next step, and on the last one is the Submit
+- Zoho's "Success! Thank you. We will get back to you soon" is a confirmation | extension/test/confirmation-words.test.ts | Zoho's thanks after Submit counts, a promise before it doesn't
 - The same buttons are clicked themselves, never their group | extension/test/radio-buttons-read.test.ts | clicks the answer's own button, never the group
 - Workday's box to make an account is ticked though it only says "Yes" or "I accept" | extension/test/unattended.test.ts | ticks the box a site needs to make the account
 - Boxes marked one-time-code only against autofill are no emailed code (PayPal) | extension/test/unattended.test.ts | marked one-time-code only to keep autofill out is no code
