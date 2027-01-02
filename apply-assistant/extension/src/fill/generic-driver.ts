@@ -1055,7 +1055,12 @@ export class GenericDriver extends TrustedDriver {
     const wanted = all[0] ?? "";
     const input = await this.frame.$(deep(ref));
     if (!input) return { ok: false, reason: "Field not found on the page" };
-    if (selectionMatches(await this.readBackRef(ref), wanted))
+    // Typed text in a list still open, or marked wrong, was never picked (Oracle draws its list
+    // again as it's clicked): picked now.
+    const typedOnly = await input
+      .evaluate((el) => el.getAttribute("aria-expanded") === "true" || el.getAttribute("aria-invalid") === "true")
+      .catch(() => false);
+    if (!typedOnly && selectionMatches(await this.readBackRef(ref), wanted))
       return { ok: true, result: "already set" };
     await input.click().catch(() => undefined);
     // Your answer, then the plan's fallbacks ("Other" when your school isn't listed).
