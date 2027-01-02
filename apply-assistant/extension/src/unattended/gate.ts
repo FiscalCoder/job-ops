@@ -30,6 +30,10 @@ export function holdReason(
   steps: readonly Step[],
   problems: readonly string[],
 ): string | null {
+  // Called optional, but an application without your resume isn't one to send: the site refused the
+  // upload (Emerson, ORA_ATTACHMENT_LIMIT_EXCEEDED). A box that only reads it into the form is none.
+  const resumes = steps.filter((s) => s.entry.source === "jobops:tailored-pdf" && !/\b(import|autofill|auto-fill|parse)\b/i.test(s.entry.label));
+  if (resumes.some((s) => s.state === "skipped") && !resumes.some((s) => s.state === "done")) return "Your resume couldn't be attached";
   for (const step of steps) {
     const { label, required, check, status, reason } = step.entry;
     if (step.state === "skipped" && required) return `No answer for "${label}"`;

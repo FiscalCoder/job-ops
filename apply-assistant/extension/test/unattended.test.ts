@@ -23,6 +23,12 @@ const step = (label: string, entry: Partial<PlanEntry> = {}, more: Partial<Step>
 });
 
 describe("holdReason", () => {
+  it("never sends without your resume, though the site calls it optional", () => {
+    const resume = (label: string, state: Step["state"]) => step(label, { type: "file", source: "jobops:tailored-pdf", required: false }, { state });
+    expect(holdReason([resume("Upload Resume", "skipped")], [])).toMatch(/resume/);
+    expect(holdReason([resume("Upload Resume", "skipped"), resume("Resume/CV", "done")], [])).toBeNull();
+    expect(holdReason([resume("Import your profile from resume", "skipped")], [])).toBeNull();
+  });
   it("lets a sanctions answer from saved facts and an accepted declaration through, not Claude's guess", () => {
     expect(holdReason([step("Any of these apply (U.S. sanctions)?", { source: "rule:sanctions" })], [])).toBeNull();
     expect(holdReason([step("I confirm this information is true and correct", { source: "claude:haiku" })], [])).toBeNull();
