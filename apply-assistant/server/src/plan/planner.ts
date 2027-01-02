@@ -181,6 +181,7 @@ function resolveProfile(
   fact: string,
   resume: ResumeFacts,
   bank: PlanInput["bank"],
+  required: boolean,
 ): Resolved {
   const recent = resume.experience[0];
   const values: Record<string, string | null | undefined> = {
@@ -194,9 +195,10 @@ function resolveProfile(
   };
   const value = values[fact];
   if (value) return { value, source: `resume:${fact}` };
-  // No GitHub on your resume: what you say instead ("my repositories are private").
+  // No GitHub on your resume: what you say instead. A sentence ("my repositories are private")
+  // only where the form insists; an optional field takes a link or stays empty.
   const instead = fact === "github" ? bank.get("profile.github")?.trim() : "";
-  return instead
+  return instead && (required || !/\s/.test(instead))
     ? { value: instead, source: "bank:profile.github" }
     : missing(`resume:${fact}`, "Not on your Job Ops resume");
 }
@@ -636,7 +638,7 @@ function resolveRule(
           );
     }
     case "profile":
-      return resolveProfile(rule.fact, input.resume, input.bank);
+      return resolveProfile(rule.fact, input.resume, input.bank, field.required);
     case "work-auth":
       return resolveWorkAuth(rule.ask, field.label, input, jobCountry);
     case "resume-file":

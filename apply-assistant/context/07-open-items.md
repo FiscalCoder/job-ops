@@ -25,3 +25,5 @@ As of 2026-12-19. Remove an item when it's done; date what you add.
 - The apply server's `operate` (Claude with tools) still needs an API key path; subscription calls cover the rest.
 - Retailor timer: turn it off once it reports "0 of 0".
 - Hostinger leftovers (old runner, stopped containers) to remove once Oracle has run long enough.
+- Phone filling (2027-01-02): Lever worked on a real posting; Ashby only on a fake form so far. Still to do: a lasting address for the script (now a temporary one), phone alerts with the link and the next job, and then no longer trying Lever from the server. No Keka version: 4 open jobs (a captcha you type).
+- Stuck jobs, agreed with the owner (2027-01-02), not built: at most 2 stuck browsers stay open for 2 hours with a phone alert and a link while a third keeps applying; the owner fixes the field and lets it go on. After 2 hours the address, answers, picks and clicks are saved and the job goes to a tap-to-start list; reopening replays them with Claude off. Jobs the owner finished are counted apart from the daily limit. A reopened form costs about as much Claude as the first time today (94 jobs), so the replay is new work.

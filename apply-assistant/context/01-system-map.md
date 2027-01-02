@@ -47,6 +47,8 @@ As of 2026-12-19. Check the code and the server before relying on a detail.
 
 ## How a form gets filled
 
+On the phone (`extension/src/phone/`, a Violentmonkey script for Firefox on Android, since 2027-01-02): the Lever and Ashby drivers run unchanged on a small stand-in for the browser commands they use (`page.ts`). It fills from the server's plan and tailored PDF, never presses Submit, and marks every copy of the posting applied on the site's thank-you page. Build: `node src/phone/build.mjs <out.user.js>` in `extension/`; test: `node e2e/phone.e2e.mjs`.
+
 Order per page and per field (fallbacks, never reordered): site driver (Greenhouse, Lever, Ashby, Workday, …) → generic driver → saved site steps (recipes) → Claude. Claude is mostly for discovery (what a field is: page map, closer read), then deterministic code fills. Claude calls go through the owner's subscription via Job Ops `POST /api/llm/claude-messages`, with daily token caps (`APPLY_DAILY_CLAUDE_TOKENS`) and a per-application budget.
 
 ## Where to look when something went wrong

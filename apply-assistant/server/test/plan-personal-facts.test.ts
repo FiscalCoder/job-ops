@@ -219,6 +219,20 @@ describe("where, how and on what terms you'll work", () => {
     expect(asked).toMatchObject({ status: "fill", value: "No" });
   });
 
+  it.each([
+    ["my repositories are private", false, null],
+    ["my repositories are private", true, "my repositories are private"],
+    ["https://github.example/x", false, "https://github.example/x"],
+  ])("GitHub link, saved as %s, required: %s", (saved, required, value) => {
+    const resume = resumeFacts(fakeDesignResume);
+    const asked = buildPlan({
+      schema: { hash: "h", location: "India", fields: [{ ...field("GitHub URL", false), required }] } as never,
+      resume: { ...resume, links: { ...resume.links, github: null } },
+      bank: new Map([...bank, ["profile.github", saved]]),
+    }).entries[0];
+    expect(asked).toMatchObject({ value, status: value ? "fill" : "skip" });
+  });
+
   it("a province field for another country stays empty", () => {
     const told = new Map([...yours, ["location.current_country", "India"], ["location.state", "Tamil Nadu"]]);
     const state = (label: string) => buildPlan({ schema: { hash: "h", location: "India", fields: [{ ref: "r", label, type: "text", required: false, options: [], section: "main", canonical: "state" }] } as never, resume: resumeFacts(fakeDesignResume), bank: told }).entries[0];

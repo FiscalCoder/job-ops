@@ -201,7 +201,7 @@ export async function stillShown(
 
 const SUBMITTED_CHECK_MS = 3_000;
 
-const CONFIRMATION =
+export const CONFIRMATION =
   /thank you for (applying|your application)|\bsuccess\W+thank you\W+we(['’]ll| will) get back to you\b|thanks for applying|application (has been |was )?(succ?ess?full?y )?(submitted|received|sent)|\bapplied today\b|\b(succ?ess?full?y|already) applied (for|to)\b|vielen dank für (ihre|deine) bewerbung|bewerbung (wurde |ist )?(erfolgreich )?(eingegangen|gesendet|versendet|übermittelt|abgeschickt)/i;
 
 export abstract class TrustedDriver implements FormDriver {

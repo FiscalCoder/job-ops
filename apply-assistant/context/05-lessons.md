@@ -14,6 +14,9 @@ Pitfalls already hit, so nobody hits them again. Newest topics are not first; se
 - A page redrawn right after an email confirmation ("detached Frame") loses the run: re-read the page.
 - Pop-ups (alert/confirm) froze runs until they were answered automatically.
 - Ashby and Lever may show a captcha after Submit: count those as unconfirmed, not failed.
+- Ashby and Lever refuse the server's browser even when the owner solves the captcha in it and presses Submit, also on a fresh page (2027-01-02: Ashby 1 of 1, Lever 2 of 2; Lever answers HTTP 400 "error verifying your application" and sends the form back empty). The owner's own phone browser got both Lever postings through. So these go to the phone (`extension/src/phone/`), not to a remote view of the server's browser.
+- A supervised run takes the emptied form after a refused Submit for a new page and fills it all again: to the owner that looks like a loop.
+- One posting can be in the queue under two company names (the employer and its parent): `sent-copies.ts` compares names, so it misses these. The posting's id in the address is the same.
 - Workday's Candidate Home showed a "Security Check" to headless Playwright on the laptop; a visible window loaded normally.
 - Greenhouse: Location is `input_text` in the API but an async react-select on the page; the phone country select shows only "+91".
 - iCIMS dropdowns type into their own `.dropdown-search` box; "— Make a Selection —" is never a choice.
