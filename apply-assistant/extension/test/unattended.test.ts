@@ -119,6 +119,14 @@ describe("readWall", () => {
     return readWall();
   };
 
+  it("an application form that also makes an account is no sign-up page (Avature)", () => {
+    const passwords = `<input type="password"><input type="password"><button>Continue</button>`;
+    const fields = Array.from({ length: 11 }, (_, i) => `<label>Detail ${i} <input type="text"></label>`).join("");
+    expect(read(`<label>Email <input type="email"></label>${fields}${passwords}`).kind).toBeNull();
+    // A sign-up that asks for your name, phone and country is still one.
+    expect(read(`<label>Email <input type="email"></label><label>First name <input></label><label>Last name <input></label><label>Phone <input type="tel"></label><label>City <input></label>${passwords}`).kind).toBe("signup");
+  });
+
   it("tells signing up from signing in, and finds the way between them", () => {
     const pair = `<input type="email"><input type="password">`;
     expect(read(`${pair}<input type="password"><button>Create Account</button><button>Sign In</button>`)).toMatchObject({ kind: "signup", toSignin: true, submit: true });

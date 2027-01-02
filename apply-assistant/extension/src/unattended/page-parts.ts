@@ -136,12 +136,18 @@ export function readWall(): Wall {
           /^(sign|log) ?in with (your )?e-?mail( address)?$/i.test(wordsOf(b)),
       );
 
+  // An application form that also makes an account (Avature) asks for much more than a sign-up:
+  // it's filled as the form it is, its password too (form-password.ts).
+  const application = passwords.length >= 2 && typed.length - passwords.length > 10;
+
   let kind: Wall["kind"] = null;
   let submit = false;
   if (codes.length) {
     kind = "code";
     for (const box of codes) mark(box, "code");
     submit = mark(onward ?? signIn, "submit");
+  } else if (application) {
+    kind = null;
   } else if (passwords.length >= 2 || (passwords.length === 1 && signUp && !signIn)) {
     kind = "signup";
     submit = mark(signUp ?? onward, "submit");
