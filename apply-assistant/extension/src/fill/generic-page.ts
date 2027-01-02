@@ -680,6 +680,9 @@ export function readGenericPage(): GenericPage {
   const CONTROLS = "input:not([type=hidden]), select, textarea";
   const NEVER = /\b(submit|apply|save|send|continue|next|finish|delete|remove|cancel|upload|sign ?in|log ?in|back)\b/i;
   const REVEAL = /^(edit|change|modify|update|show|expand|view|open|more details|add details)\b/i;
+  // Oracle's "Edit email address" shows no fields: it unlocks the account's own, right already, and
+  // the page then refuses to be sent until that's saved or cancelled (Emerson).
+  const EMAIL_EDIT = /^(edit|change|modify|update) (your )?e-?mail( address)?$/i;
   const clickable = [document, ...shadowRoots()].flatMap((root) => [
     ...root.querySelectorAll<HTMLElement>("button, [role=button], a:not([href]), a[href^='#'], summary"),
   ]);
@@ -702,7 +705,7 @@ export function readGenericPage(): GenericPage {
         !b.hasAttribute("aria-haspopup") &&
         !/^(combobox|listbox|option)$/.test(b.getAttribute("role") ?? "")) ||
       (/^edit\b/i.test(label) && b.closest("[data-profile-item-invalid='true']") !== null);
-    if (!label || NEVER.test(label) || (!collapsed && !REVEAL.test(label))) continue;
+    if (!label || NEVER.test(label) || EMAIL_EDIT.test(label) || (!collapsed && !REVEAL.test(label))) continue;
     const mark = b.getAttribute("data-ac-reveal") ?? `r${nextReveal++}`;
     b.setAttribute("data-ac-reveal", mark);
     revealers.push({ ref: `[data-ac-reveal="${mark}"]`, label, heading: headingNear(b), collapsed });

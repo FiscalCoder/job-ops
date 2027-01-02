@@ -13,7 +13,7 @@ case "$1" in
   inspect) [ -e "$T/down-${*: -1}" ] && echo "exited unhealthy" || echo "running healthy" ;;
   restart) [ -e "$T/stuck" ] || rm -f "$T/down-$2" ;;
   exec) case "$*" in
-      *NTFY_URL*) [ -e "$T/no-ntfy" ] && exit 1; echo "$*" | grep -o "TITLE=[^-]*" >> "$T/sent" ;;
+      *NTFY_URL*) [ -e "$T/no-ntfy" ] && exit 1; [[ "$*" == *REFUSE* ]] && exit 2; [ "$(printf "%s" "$*" | wc -c)" -gt 4700 ] && exit 2; echo "$*" | grep -o "TITLE=[^-]*" >> "$T/sent" ;;
       *"status --json"*) [ -e "$T/signed-out" ] && echo "\"BackendState\": \"NeedsLogin\"" || echo "\"BackendState\": \"Running\"" ;;
       *wget*) [ ! -e "$T/exit-off" ] ;;
       *exit-node*) [ -e "$T/exit-off" ] || [ -e "$T/exit-idle" ] && echo "100.1.1.1 x selected; offline" || echo "100.1.1.1 x selected" ;;
@@ -47,6 +47,8 @@ reset; touch "$t/exit-idle"; run 2; is "shown as offline but working: fine" '[ !
 reset; touch "$t/exit-off"; run 4; is "the other machine offline: told, nothing restarted, no case" '! ls "$t/home/state/"*.open 2>/dev/null && [ "$(count "docker restart")" = 0 ] && [ "$(grep -c "Needs a look" "$t/sent")" = 1 ]'
 reset; touch "$t/signed-out"; run 4; is "Tailscale signed out: told, nothing restarted" '[ "$(count "docker restart")" = 0 ] && grep -q "Needs a look: The exit" "$t/sent"'
 reset; touch "$t/down-ntfy" "$t/stuck" "$t/no-ntfy"; run 6; rm "$t/no-ntfy"; run; is "an alert that couldn't be sent is sent later" 'grep -q "Needs a look: Phone alerts" "$t/sent"'
+reset; mkdir -p "$t/home/outbox"; printf 'Long\n%s\n' "$(head -c 6000 /dev/zero | tr '\0' x)" > "$t/home/outbox/1"; printf 'REFUSE\nx\n' > "$t/home/outbox/2"; printf 'After\nx\n' > "$t/home/outbox/3"; run
+is "a message too long is cut, one refused put aside: those after it still go out" 'grep -q "TITLE=Long" "$t/sent" && grep -q "TITLE=After" "$t/sent" && [ -e "$t/home/refused/2" ] && [ -z "$(ls "$t/home/outbox")" ]'
 reset; touch "$t/down-job-ops" "$t/deploying"; run 3; is "hands off during a deploy" '[ "$(count restart)" = 0 ]'
 reset; touch "$t/down-job-ops" "$t/home/pause"; run 3; is "and when you paused it" '[ "$(count restart)" = 0 ]'
 reset; echo 3 > "$t/auto/failed"; touch "$t/no-search" "$t/no-backup"; run 2

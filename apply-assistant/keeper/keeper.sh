@@ -30,15 +30,23 @@ put() { printf '%s' "$2" > "$STATE/$1"; }
 send() {
   docker exec -e T="$TOPIC" -e TITLE="$1" -e TEXT="$2" job-ops node -e '
     fetch(process.env.NTFY_URL.replace(/\/+$/,""),{method:"POST",signal:AbortSignal.timeout(15000),headers:{authorization:"Bearer "+process.env.NTFY_TOKEN},
-    body:JSON.stringify({topic:process.env.T,title:process.env.TITLE,message:process.env.TEXT})}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))' >/dev/null 2>&1
+    body:JSON.stringify({topic:process.env.T,title:process.env.TITLE,message:process.env.TEXT})}).then(r=>process.exit(r.ok?0:r.status>=400&&r.status<500&&![401,403,429].includes(r.status)?2:1),()=>process.exit(1))' >/dev/null 2>&1
 }
 # What tell.sh left, from here and from the other scripts, oldest first; what can't be sent waits.
+# One message ntfy refuses (too long: over 4096 bytes) held up every one after it for two weeks: it's
+# cut short, and one still refused is put aside.
 flush() {
   [ -n "${TOPIC:-}" ] || return 0
-  local file
-  for file in $(ls "$OUTBOX" 2>/dev/null | sort | tail -n 20); do
-    send "$(head -n 1 "$OUTBOX/$file")" "$(tail -n +2 "$OUTBOX/$file")" || return 0
-    rm -f "$OUTBOX/$file"
+  local file text code
+  for file in $(ls "$OUTBOX" 2>/dev/null | sort | head -n 20); do
+    text=$(tail -n +2 "$OUTBOX/$file")
+    [ "$(printf '%s' "$text" | wc -c)" -le 3500 ] || text="$(printf '%s' "$text" | head -c 3400 | iconv -c -f UTF-8 -t UTF-8)… (cut short)"
+    code=0; send "$(head -n 1 "$OUTBOX/$file")" "$text" || code=$?
+    case $code in
+      0) rm -f "$OUTBOX/$file" ;;
+      2) say "ntfy refused a message: put aside"; mkdir -p "$DIR/refused"; mv "$OUTBOX/$file" "$DIR/refused/" ;;
+      *) return 0 ;;
+    esac
   done
 }
 

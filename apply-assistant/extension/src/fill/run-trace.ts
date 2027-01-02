@@ -8,7 +8,7 @@ import type {
 import { captureDom, MAX_DOM_CHARS } from "../trace/dom";
 import type { Capture, TraceRecorder } from "../trace/recorder";
 import type { RunEvent, Step } from "./supervisor";
-import type { FormDriver } from "./trusted";
+import { type FormDriver, within } from "./trusted";
 
 /**
  * What a supervised run adds to the trace besides its steps: the page's navigations, console
@@ -29,6 +29,34 @@ export function plainUrl(url: string): string {
     return url.slice(0, 200);
   }
 }
+
+const REFUSAL_WAIT_MS = 5_000;
+/** Why the site's own server refused what was sent, without what was sent: no emails, numbers or tokens. */
+export function refusalText(body: string): string {
+  return body
+    .replace(/<(script|style)\b[\s\S]*?<\/\1>|<[^>]+>/gi, " ")
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "[email]")
+    .replace(/\b[\w-]{32,}\b/g, "[token]")
+    .replace(/\+?\d[\d\s()-]{5,}\d/g, "[number]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 400);
+}
+/** The names of what was sent, never the values. */
+function sentNames(body: string | undefined): string[] {
+  try {
+    return Object.keys(JSON.parse(body ?? "") as object).slice(0, 40);
+  } catch {
+    return [];
+  }
+}
+const siteOf = (url: string): string => {
+  try {
+    return new URL(url).hostname.split(".").slice(-2).join(".");
+  } catch {
+    return "";
+  }
+};
 
 /** Listens to the page for the run's trace; returns a function that stops listening. */
 export function watchPage(page: Page, recorder: TraceRecorder): () => void {
@@ -74,11 +102,17 @@ export function watchPage(page: Page, recorder: TraceRecorder): () => void {
     const request = response.request();
     if (response.status() < 400 || !API_TYPES.has(request.resourceType()))
       return;
-    pageEvent(
-      "http-error",
-      `${request.method()} ${plainUrl(response.url())} → ${response.status()}`,
-      { status: response.status(), type: request.resourceType() },
-    );
+    const line = `${request.method()} ${plainUrl(response.url())} → ${response.status()}`;
+    const data = { status: response.status(), type: request.resourceType() };
+    // A save the application's own site refused (Oracle's education entries, 400): its words say why.
+    if (request.method() === "GET" || response.status() >= 500 || siteOf(response.url()) !== siteOf(page.url()))
+      return pageEvent("http-error", line, data);
+    void within(() => response.text(), REFUSAL_WAIT_MS)
+      .catch(() => "")
+      .then((body) => {
+        const said = refusalText(body);
+        pageEvent("http-error", said ? `${line}: ${said}` : line, { ...data, sent: sentNames(request.postData()) });
+      });
   };
   // "Page is now" is also said for a change of the page's history alone (pushState): a new
   // document (a reload, whose fields start again empty and lose an attached file) is said apart.

@@ -4,7 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { type Applied, applyingNow, type Attempt, claudeSpentToday, DAILY_CLAUDE, localDay, localHour, LIMITS, moreToday, NO_JOB_LEFT, openJobs, type Outcome, pickJob, type QueuedJob, summary, systemOf, type Tried } from "./pick.ts";
 import { confirmations, type InboxMessage } from "./confirm.ts";
-import { type Account, candidateHome, doTasks, type TaskEntry, type TaskField, workdayTasks } from "./tasks.ts";
+import { type Account, candidateHome, doTasks, type TaskEntry, type TaskField, workdayTasks, YOURS_TO_DO } from "./tasks.ts";
 
 /**
  * One round (auto-apply.sh, every ten minutes): picks one job and applies to it with the extension,
@@ -28,9 +28,9 @@ const TIME_ZONE = process.env.TZ ?? "Asia/Kolkata";
 const LOG = path.join(STATE, "log.jsonl");
 const FIRST = path.join(STATE, "first");
 const SUMMARY = path.join(STATE, "summary-day");
-/** Workday task emails: one line per try (tasks.ts); two tries at most. */
+/** Task emails (tasks.ts), a line each: "<id> <day>" per try, two a day; "<id> clear" when nothing is left. */
 const TASK_TRIES = path.join(STATE, "task-tries");
-/** The emails whose tasks all went through: self-heal counts the others (finish-mails.ts). */
+/** The emails with nothing left that auto-apply could do: self-heal counts the others (finish-mails.ts). */
 const TASK_DONE = path.join(STATE, "task-done");
 /** The extension gives a job up after 25 minutes. */
 const JOB_MS = Number(process.env.JOB_MINUTES ?? 30) * 60_000;
@@ -284,26 +284,39 @@ async function confirmByEmail(now: Date): Promise<void> {
   }
 }
 
-/** "A Task Awaits You: Complete Questionnaire": done in the company's Candidate Home (tasks.ts). */
+/**
+ * What employers ask for after the application, done in the company's Candidate Home (tasks.ts).
+ * Each account is looked at once a day until its list is clear, so what only you can do is
+ * told again every day, and nothing is given up on without a word.
+ */
 async function workdayQuestionnaires(now: Date): Promise<void> {
   const tries = existsSync(TASK_TRIES) ? readFileSync(TASK_TRIES, "utf8").split("\n").filter(Boolean) : [];
-  const done = new Set(tries.filter((id, i) => tries.indexOf(id) !== i));
+  const today = localDay(now, TIME_ZONE);
+  const note = (ids: readonly string[], what: string): void => appendFileSync(TASK_TRIES, ids.map((id) => `${id} ${what}\n`).join(""));
+  const over = new Set(tries.filter((line, i) => line.endsWith(" clear") || (line.endsWith(` ${today}`) && tries.indexOf(line) !== i)).map((line) => line.split(" ")[0] as string));
   const { items } = await call<{ items: { message: InboxMessage }[] }>(JOB_OPS, "/api/post-application/inbox?limit=200");
   const homes = await Promise.all(
-    workdayTasks(items.map((i) => i.message), done, now).map(async (task) => ({
+    workdayTasks(items.map((i) => i.message), over, now).map(async (task) => ({
       ...task,
       home: candidateHome((await call<{ events: { message: string }[] }>(SERVER, `/trace/jobs/${task.jobId}`)).events.map((e) => e.message)),
     })),
   );
-  const first = homes[0];
-  if (!first) return;
+  // Nowhere to look: the email itself is all there is, told once.
+  for (const { messageId } of homes.filter((t) => !t.home)) {
+    note([messageId], "clear");
+    tell("An employer asks for something", items.find((i) => i.message.id === messageId)?.message.subject ?? "");
+  }
+  const first = homes.find((t) => t.home);
+  if (!first?.home) return;
   // One sign-in shows every task of that account.
-  const same = homes.filter((t) => t.home === first.home);
-  appendFileSync(TASK_TRIES, same.map((t) => `${t.messageId}\n`).join(""));
-  if (!first.home) return say(`Workday task for ${first.jobId}: its run never reached a Workday site`);
+  const same = homes.filter((t) => t.home === first.home).map((t) => t.messageId);
+  note(same, today);
   const host = new URL(first.home).host;
   const account = await call<Account & { ready: boolean }>(SERVER, `/jobs/${first.jobId}/account`, { method: "POST", body: { host } });
-  if (!account.ready) return tell("Workday task", `${host}: no working account there, so its questionnaire is yours to do`);
+  if (!account.ready) {
+    note(same, today);
+    return tell("Workday task", `${host}: no working account there, so its task is yours to do`);
+  }
   const browser = await openBrowser(false);
   try {
     // shortcut: every task is answered with the first email's job, fine while questions are the employer's own.
@@ -311,11 +324,17 @@ async function workdayQuestionnaires(now: Date): Promise<void> {
     const answer = async (fields: readonly TaskField[]) =>
       (await call<{ entries: TaskEntry[] }>(SERVER, `/plans/${first.jobId}/page`, { method: "POST", body: { system: "workday", step: "Questionnaire", fields: fields.map((f) => ({ ...f, required: true })) } })).entries;
     const { done: finished, left } = await doTasks(await browser.newPage(), first.home, account, answer);
-    // Tried once more only when it broke; a finished or answered-as-far-as-possible task isn't.
-    appendFileSync(TASK_TRIES, same.map((t) => `${t.messageId}\n`).join(""));
-    if (!left.length) appendFileSync(TASK_DONE, same.map((t) => `${t.messageId}\n`).join(""));
+    // Tried once more today only when it broke.
+    note(same, left.length ? today : "clear");
+    const settled = existsSync(TASK_DONE) ? readFileSync(TASK_DONE, "utf8").split("\n") : [];
+    const fresh = same.filter((id) => !settled.includes(id));
+    if (fresh.length && left.every((l) => l.startsWith(YOURS_TO_DO))) appendFileSync(TASK_DONE, fresh.map((id) => `${id}\n`).join(""));
     say(`Workday tasks at ${host}: ${finished} done${left.length ? `, left: ${left.join("; ")}` : ""}`);
-    tell("Workday task", `${host}: ${finished} questionnaire(s) submitted${left.length ? `; still to do: ${left.join("; ")}` : ""}`);
+    if (finished || left.length) tell("Workday task", `${host}: ${finished} done${left.length ? `. ${left.join("; ")}` : ", nothing left there"}`);
+  } catch (error) {
+    // The second time today: said, as it's tried again only tomorrow.
+    if (tries.includes(`${same[0]} ${today}`)) tell("Workday task", `${host}: couldn't look at your tasks there (${String(error).slice(0, 150)}); tried again tomorrow`);
+    throw error;
   } finally {
     await Promise.race([browser.close().catch(() => {}), sleep(15_000)]);
     browser.process()?.kill("SIGKILL");

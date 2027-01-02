@@ -765,6 +765,8 @@ export class RunController {
         if (await this.recheck()) return this.loop();
         if (await this.saveEntries()) return this.loop();
         if (await this.fillNewFields()) return;
+        if (this.wizard instanceof GenericDriver && (await this.wizard.cancelEmailEdit().catch(() => false)))
+          this.trace.event("decision", "The account's email was left open for editing: cancelled, its address stays");
         await this.driver.highlight(
           null,
           this.wizard?.system === "generic"

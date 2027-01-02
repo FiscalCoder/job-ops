@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { confirmations, type InboxMessage } from "../../auto-apply/confirm.js";
 import { claudeSpentToday, type Attempt, companyOf, LIMITS, moreToday, type PickInput, pickJob, type QueuedJob, summary, systemOf, type Tried } from "../../auto-apply/pick.js";
-import { candidateHome, choiceFor, workdayTasks } from "../../auto-apply/tasks.js";
+import { candidateHome, choiceFor, taskKind, workdayTasks } from "../../auto-apply/tasks.js";
 import { endedOnHomePage, notOurs } from "../src/links.js";
 
 const NOON = new Date("2026-12-21T06:30:00Z"); // 12:00 in India
@@ -269,8 +269,15 @@ describe("Workday questionnaire tasks", () => {
     receivedAt: now.getTime() - 2 * 3600_000, messageType: "update", matchedJobId: `job-${id}`, ...over,
   });
   it("takes a matched task email, not one done, unmatched, old, or about something else", () => {
-    const items = [mail("a"), mail("done"), mail("free", { matchedJobId: null }), mail("old", { receivedAt: now.getTime() - 20 * 86_400_000 }), mail("other", { subject: "A Task Awaits You: Review Offer" }), mail("fake", { fromDomain: "example.com" })];
+    const items = [mail("a"), mail("done"), mail("free", { matchedJobId: null }), mail("old", { receivedAt: now.getTime() - 40 * 86_400_000 }), mail("other", { subject: "Thank you for applying" })];
     expect(workdayTasks(items, new Set(["done"]), now)).toEqual([{ messageId: "a", jobId: "job-a" }]);
+  });
+  it("looks also when the company's own email asks, or the task is another kind", () => {
+    const items = [mail("q", { subject: "A Task Awaits You: Acknowledge Anti-Nepotism Policy" }), mail("p", { fromDomain: "acme.example", subject: "ACTION NEEDED – Acme Online Assessment (R1)" })];
+    expect(workdayTasks(items, new Set(), now).map((t) => t.messageId)).toEqual(["q", "p"]);
+  });
+  it("does questionnaires and policies to acknowledge; tests, offers and the unknown are yours", () => {
+    expect(["Complete Questionnaire", "Acknowledge Anti-Nepotism Policy", "Take Candidate Assessment", "Review Offer", "Acknowledge Offer Letter", "Background Check Questionnaire", "Something new"].map(taskKind)).toEqual(["questionnaire", "acknowledge", "yours", "yours", "yours", "yours", "yours"]);
   });
   it("picks the list's choice that is the answer: the same words first, then one containing the other", () => {
     const options = ["Bachelor's Degree", "Master's Degree", "No"];

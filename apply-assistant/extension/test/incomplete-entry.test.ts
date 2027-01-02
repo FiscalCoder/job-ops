@@ -64,3 +64,14 @@ it("is a problem before Submit while it stays closed", async () => {
   document.querySelector("[data-profile-item-invalid]")?.removeAttribute("data-profile-item-invalid");
   expect(await driver.problems()).toEqual([]);
 });
+
+it("the account's email isn't opened for editing, and is cancelled when left open (Emerson)", async () => {
+  document.body.innerHTML = '<button aria-label="Edit email address"></button><button aria-label="Edit">Edit</button><button aria-label="Cancel editing education"></button><button aria-label="Cancel editing email address"></button>';
+  expect(readGenericPage().revealers?.map((r) => r.label)).toEqual(["Edit"]);
+  const clicked: string[] = [];
+  for (const b of document.querySelectorAll("button")) b.addEventListener("click", () => { clicked.push(b.getAttribute("aria-label") ?? ""); b.remove(); });
+  const frame = { $$: async (s: string) => [...document.querySelectorAll(s)].map((el) => ({ evaluate: async (fn: (el: Element) => unknown) => fn(el) })) };
+  const driver = Object.assign(Object.create(GenericDriver.prototype) as object, { frame }) as unknown as GenericDriver;
+  expect([await driver.cancelEmailEdit(), await driver.cancelEmailEdit()]).toEqual([true, false]);
+  expect(clicked).toEqual(["Cancel editing email address"]);
+});

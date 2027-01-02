@@ -148,6 +148,13 @@ ${request.text || "(none)"}
   ];
 }
 
+/** The element signs in with an account of yours elsewhere (Google, LinkedIn…), by its words or link: never clicked. */
+const signsInElsewhere = (outline: string, ref: string): boolean =>
+  outline.split("\n").some((line) => {
+    const [at = "", , words = "", link = ""] = line.split("|");
+    return at.trim() === ref && (/\b(google|linkedin|microsoft|apple|facebook|github|indeed)\b/i.test(words) || /(accounts\.google|linkedin|facebook|appleid\.apple|microsoftonline|login\.live|github|indeed)\.com/i.test(link));
+  });
+
 const replyText = (message: Anthropic.Message) =>
   message.content
     .filter((b): b is Anthropic.TextBlock => b.type === "text")
@@ -199,7 +206,7 @@ export function createNavigator(options: {
       const answer = reply.parse(JSON.parse(replyText(message)));
       return {
         action: answer.action,
-        ref: answer.action === "click" ? answer.ref : "",
+        ref: answer.action === "click" || (answer.action === "login" && !signsInElsewhere(request.outline, answer.ref)) ? answer.ref : "",
         why: answer.why.slice(0, 200),
         cost,
         spent: spentOn(key),

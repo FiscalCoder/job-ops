@@ -1431,6 +1431,21 @@ export class GenericDriver extends TrustedDriver {
     return saved;
   }
 
+  /**
+   * The account's email left open for editing ("Save or cancel your changes", Oracle): cancelled,
+   * which keeps the address the account was made with. Only the email's: another's may be an entry.
+   */
+  async cancelEmailEdit(): Promise<boolean> {
+    for (const button of await this.frame.$$("button[aria-label^='Cancel editing' i]").catch(() => [])) {
+      const open = await button.evaluate((el) => /^cancel editing (your )?e-?mail/i.test(el.getAttribute("aria-label") ?? "") && el.checkVisibility());
+      if (!open) continue;
+      await button.evaluate((el) => (el as HTMLElement).click());
+      await sleep(REVEAL_WAIT_MS);
+      return true;
+    }
+    return false;
+  }
+
   /** The element is on the page still. */
   async onPage(ref: string): Promise<boolean> {
     return (await deepFind(this.frame, ref)) !== null;

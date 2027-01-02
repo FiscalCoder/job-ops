@@ -127,6 +127,19 @@ describe("finding the form", () => {
     expect(res.json.data).toMatchObject({ action: "closed", ref: "" });
   });
 
+  it("a sign-in keeps the button that opens it, never one of an account elsewhere", async () => {
+    const { call } = await serve([
+      reply({ action: "login", ref: "e1", why: "Sign in first" }),
+      reply({ action: "login", ref: "e2", why: "Sign in first" }),
+      reply({ action: "login", ref: "e1", why: "Sign in first" }),
+    ]);
+    expect((await call("/plans/job-1/navigate", page)).json.data).toMatchObject({ action: "login", ref: "e1" });
+    expect((await call("/plans/job-1/navigate", page)).json.data).toMatchObject({ action: "login", ref: "" });
+    // Microsoft's own careers site: its address says Microsoft, its button doesn't.
+    const own = { ...page, outline: "e1 | link | Create an account | https://careers.microsoft.com/signup" };
+    expect((await call("/plans/job-1/navigate", own)).json.data).toMatchObject({ ref: "e1" });
+  });
+
   it("stops at the application's budget for finding the form", async () => {
     // Each call costs well over the cap's share: the next one is refused.
     const { call } = await serve([

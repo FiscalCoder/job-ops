@@ -6,7 +6,7 @@ The owner is offline from 2026-12-20 for about ten days and wants applications s
 
 - `auto-apply.sh` (systemd, every 10 min) gets a 2-hour Job Ops login (`token.ts`, run in the `job-ops` container), then runs `apply.ts` in the `auto-apply` image with `--network container:auto-apply-exit`. One round at a time (`flock` on `/opt/auto-apply/state/lock`).
 - Switch: Job Ops → Settings → Automatic runs → "Apply to jobs by itself" (`GET/PATCH /api/automation`). On since 2026-12-14 evening.
-- A round: confirmation emails for unconfirmed applications (`confirm.ts`) → hours check (09:00–22:00 IST) → exit IP check → Claude room (`claudeRoom`: stop at 90% 5-hour / 98% week; extra applications while the week is behind pace) → Workday "Complete Questionnaire" tasks (`tasks.ts`) → pick a job (`pick.ts`) → apply → record the outcome in `state/log.jsonl`.
+- A round: confirmation emails for unconfirmed applications (`confirm.ts`) → hours check (09:00–22:00 IST) → exit IP check → Claude room (`claudeRoom`: stop at 90% 5-hour / 98% week; extra applications while the week is behind pace) → tasks employers set after the application (`tasks.ts`) → pick a job (`pick.ts`) → apply → record the outcome in `state/log.jsonl`.
 - `pick.ts` decides which job and how many (protected from self-heal):
   - `LIMITS`: 15 sent a day, score ≥70, 3 restarts per job, 3 unconfirmed in a row stops the day, big employers once in 30 days.
   - `moreToday(pace, used)`: one more application per 2 points the week is behind its pace, up to +15.
@@ -25,7 +25,7 @@ The owner is offline from 2026-12-20 for about ten days and wants applications s
 
 ## Post-application steps
 
-- Done by auto-apply: JOIN links (as above), Workday task emails (`tasks.ts`: finds the tenant from the job's trace, signs in with the stored account, answers through `/plans/:jobId/page`, submits; `state/task-tries` allows two tries per email, `state/task-done`).
+- Done by auto-apply: JOIN links (as above), tasks employers set after the application (`tasks.ts`): any email asking for something, matched to a job that went through Workday, has that Candidate Home looked at once a day (two tries) until its list is clear (`state/task-tries`: `<id> <day>` or `<id> clear`; `state/task-done`: nothing left auto-apply could do). Questionnaires are answered through `/plans/:jobId/page`, a policy to acknowledge is ticked; tests, offers and anything unknown are told to the phone every day. An asking email with no Workday behind it is told once.
 - Found by self-heal: `self-heal/finish-mails.ts` (in `job-ops`) → `server/src/tools/finish-mails.ts` groups "finish your application" emails per site into `finish:` issues, ranked among the failures by how many applications wait on them. On such an issue `heal.sh` gets the link and job (`finish-link.ts`, link kept only in shell variables), runs a look run through auto-apply, and Claude writes the automation from what the site showed.
 - Old JOIN applications from before the fix get a fresh link only in the daily reminder (~08:00 UTC); finishing them needs a run within an hour of it (not built).
 

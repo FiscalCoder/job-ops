@@ -23,6 +23,11 @@ change its line here too. New fixes add a line.
 - Every incomplete entry is opened, one after the other | extension/test/incomplete-entry.test.ts | opens one incomplete entry after the other, each once
 - A saved entry's fields, gone with its editor, aren't "empty again" | extension/test/incomplete-entry.test.ts | fields gone with their saved entry aren't empty again
 - Sign-in fields taken away mid-click ("not clickable") are looked at again (athenahealth, Dover) | extension/test/wall-detached.test.ts | Node is either not clickable or not an Element
+- A sign-in Claude points at keeps its button, never one of an account elsewhere (Rezifi, Microsoft) | server/test/navigate.test.ts | a sign-in keeps the button that opens it, never one of an account elsewhere
+- Any email asking for something after the application has the Candidate Home looked at (Q2, P&G) | server/test/auto-apply.test.ts | looks also when the company's own email asks, or the task is another kind
+- Tests, offers and tasks it doesn't know are left to you and told every day | server/test/auto-apply.test.ts | does questionnaires and policies to acknowledge; tests, offers and the unknown are yours
+- The account's email isn't opened for editing, and one left open is cancelled before review (Emerson) | extension/test/incomplete-entry.test.ts | the account's email isn't opened for editing, and is cancelled when left open (Emerson)
+- A save the site refused is kept in the trace with the site's words, never with your values | extension/test/refused-save-words.test.ts | a save the site refused is kept with its words and the names sent, never the values
 - A freehire link to a job board is never opened: where freehire found it says so | server/test/auto-apply.test.ts | never a freehire link to a job board, unless the employer's own posting was found
 - Two fillers never type into the same fields | extension/test/one-filler.test.ts | a field being made ready holds off a second filler
 - A required location field gets Claude's try when nobody is there | extension/test/takeover-policy.test.ts | lets Claude try a location when nobody is there to fill it

@@ -8,7 +8,7 @@ As of 2026-12-19. Remove an item when it's done; date what you add.
 - **First live look run**: not happened yet. Candidate: the American Express finish email. Check its trace and what self-heal made of it.
 - **Top-up**: worked live on 2026-12-19 (10 tailored, applying resumed). Watch Claude use from tailoring and that failed jobs aren't retried within a day.
 - **Company boards**: first daily search with the 52 Lever/Ashby/Greenhouse boards on 2026-12-19 21:00 UTC. Check how many jobs they bring and that the location filter drops the far-away ones.
-- **Workday task emails**: first live run was due 2026-12-19 09:00 IST (Citi); check `state/task-done`.
+- **Oracle education entries**: every save got a 400 though Submit was confirmed; since 2027-01-02 the trace keeps the site's words (`http-error` events), so read one and fix the cause.
 - **Extra subscription accounts**: none signed in yet (2026-12-19). When the first Claude backup is connected, check its usage reading works on its plan (only Pro was seen) and that self-heal's `room.json` names it once the main is at its caps.
 
 ## Known gaps
