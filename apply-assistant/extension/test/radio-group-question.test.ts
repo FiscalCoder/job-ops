@@ -55,3 +55,24 @@ it("a group read well already, or with no words of its own, stays as it was", ()
     ["Yes", false, "Yes/No"],
   ]);
 });
+
+it("questions sharing one section are named by their own label, which points at the group (Pinpoint)", () => {
+  // Infor: every one read as "3.Questions", the section's heading.
+  const question = (n: number, words: string) =>
+    `<div class="pad"><label class="external-form__label" for="answers_${n}_boolean"><span>${words}</span></label>` +
+    ["true", "false"]
+      .map(
+        (v) =>
+          `<div><div id="l-${n}-${v}">${words} ${v}</div><input type="radio" id="answers_${n}_boolean_${v}" name="answers[${n}]" value="${v}" ${v === "true" ? "required" : ""} aria-labelledby="l-${n}-${v}">` +
+          `<label for="answers_${n}_boolean_${v}">${v === "true" ? "Yes" : "No"}</label></div>`,
+      )
+      .join("") +
+    `</div>`;
+  const form = `<fieldset><legend><span>3.</span>Questions</legend>${question(0, "Are you at least 18 years old?")}${question(1, "Do you have a non-compete?")}</fieldset>`;
+  expect(read(form)).toEqual([
+    ["Are you at least 18 years old?", true, "Yes/No"],
+    ["Do you have a non-compete?", true, "Yes/No"],
+  ]);
+  // A label for a field that is there names that field, not the group.
+  expect(read(`<fieldset><legend>Shift</legend><label for="s">Notes</label><input id="s"><input type="radio" id="s_a" name="s1" value="a"><label for="s_a">Day</label><input type="radio" id="s_b" name="s1" value="b"><label for="s_b">Night</label></fieldset>`)).toContainEqual(["Shift", false, "Day/Night"]);
+});

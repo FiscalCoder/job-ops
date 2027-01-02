@@ -317,6 +317,16 @@ export function readGenericPage(): GenericPage {
     }
     return "";
   };
+  /**
+   * The label made for the group itself: its "for" is what every choice's id starts with, and no
+   * field has that id (Pinpoint, Rails forms: "answer" for "answer_true" and "answer_false").
+   */
+  const groupLabel = (members: HTMLInputElement[]): string =>
+    text(
+      [...document.querySelectorAll<HTMLLabelElement>("label[for]")].find(
+        (l) => l.htmlFor && !document.getElementById(l.htmlFor) && members.every((m) => m.id.startsWith(`${l.htmlFor}_`)),
+      ),
+    );
   const optionLabel = (input: HTMLInputElement) =>
     text(input.labels?.[0]) ||
     text(input.closest("label")) ||
@@ -616,7 +626,7 @@ export function readGenericPage(): GenericPage {
     )
       kind = "search";
     else kind = "text";
-    const read = labelOf(el);
+    const read = (group && members.length > 1 && groupLabel(members)) || labelOf(el);
     // A group of choices named only by one of its own choices ("Yes"): its question is read
     // from the words before its first choice instead (a "*" there still says it's required).
     const label =
