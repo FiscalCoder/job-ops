@@ -21,6 +21,17 @@ function markNewPasswords(): number {
   return boxes.length;
 }
 
+/** The email has an account already, as an error says it: never a form's "Already have an account?". */
+export const ACCOUNT_EXISTS =
+  /\bexisting account with\b|\bthere(['’]s| is) already an account\b|\b(account|user|e-?mail( address)?)\b.{0,60}\b(already exists?|(already|is) (registered|in use|taken))\b/i;
+
+/** The site's own sign-in, as the page links to it (Avature's "My profile", with the job in it). Runs in the page. */
+export function readSignInLink(): string | null {
+  const links = [...document.querySelectorAll<HTMLAnchorElement>("a[href]")].filter((a) => a.host === location.host);
+  const byPath = links.find((a) => /\/(log|sign)-?in\b/i.test(a.pathname));
+  return (byPath ?? links.find((a) => /^(log|sign) ?in$/i.test((a.textContent ?? "").trim())))?.href ?? null;
+}
+
 /** Types the site's own password (kept by the server) into them; how many there were. */
 export async function fillNewPasswords(
   page: Page,

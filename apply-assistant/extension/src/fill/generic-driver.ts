@@ -179,6 +179,11 @@ export class GenericDriver extends TrustedDriver {
    */
   private readonly doneOnPage = new Set<string>();
 
+  /** The site's form begins again from its first page (signed in meanwhile): nothing is done there yet. */
+  startOver(): void {
+    this.doneOnPage.clear();
+  }
+
   private pageKey(what: string): string {
     let path = "";
     try {

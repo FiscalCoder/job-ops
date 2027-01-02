@@ -69,6 +69,7 @@ Pitfalls already hit, so nobody hits them again. Newest topics are not first; se
 - heal.sh hands `$io` to uid 1000 before the look run; anything it writes there afterwards as root needs `chown 1000:1000`.
 
 - Two password boxes don't make a sign-up page: Avature (Tesco) asks for a new account's password inside its long application form. Read as a sign-up, a refused page waited for an email never sent.
+- "There is an existing account" is for auto-apply to solve, not the person: "Forgot your password?", the emailed link, a new password kept for the site, then the form again (the owner's call, 2027-01-02).
 - A saved answer that is a whole group ("Asian") must not pick a part of it by its words ("not Indian"): where a list asks for more than the answer says, Claude picks from everything saved.
 
 ## Tools and environment

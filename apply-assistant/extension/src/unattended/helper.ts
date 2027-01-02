@@ -11,7 +11,7 @@ export interface UnattendedHelp {
   pass(
     page: Page,
     trace: TraceRecorder,
-    options: { since: Date; stopped: () => boolean; codeOnly?: boolean },
+    options: { since: Date; stopped: () => boolean; codeOnly?: boolean; accountExists?: boolean },
   ): Promise<WallResult>;
   /** The link `host` emailed since then (JOIN's to finish an application), or null after a while. */
   emailedLink(host: string, since: Date, stopped: () => boolean): Promise<string | null>;

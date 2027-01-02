@@ -20,6 +20,8 @@ change its line here too. New fixes add a line.
 - A confirmation counts however "successfully" is spelled (GE HealthCare) | extension/test/confirmation-words.test.ts | a confirmation counts however its 'successfully' is spelled
 - A saved "Asian" never picks a narrower group ("not Indian", "East Asian"); Claude picks from everything saved (Uber) | extension/test/race-narrower-group.test.ts | a plain Asian never picks a narrower group by itself
 - The same on the server, where "Caucasian" holds the letters of "Asian" | server/test/plan-options.test.ts | never takes a narrower group, nor Caucasian, by its words
+- A form that says you already have an account: signed in to, with a new password by email when ours isn't the one, and the form begun again (Avature, Tesco) | extension/test/account-exists.test.ts | signs in and begins the form again, once
+- A sign-in refused without a word is reset too | extension/test/account-exists.test.ts | is signed in to by a new password set from its email
 - The same buttons are clicked themselves, never their group | extension/test/radio-buttons-read.test.ts | clicks the answer's own button, never the group
 - Workday's box to make an account is ticked though it only says "Yes" or "I accept" | extension/test/unattended.test.ts | ticks the box a site needs to make the account
 - Boxes marked one-time-code only against autofill are no emailed code (PayPal) | extension/test/unattended.test.ts | marked one-time-code only to keep autofill out is no code

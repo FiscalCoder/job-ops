@@ -209,6 +209,8 @@ export async function passWall(
     readonly stopped: () => boolean;
     /** After Submit: only a code is expected, never a sign-up. */
     readonly codeOnly?: boolean;
+    /** The site said you have an account: signed in to, never made. */
+    readonly accountExists?: boolean;
     readonly timing?: WallTiming;
   },
 ): Promise<WallResult> {
@@ -216,7 +218,7 @@ export async function passWall(
   let since = options.since.toISOString();
   let account: SiteAccount | null = null;
   /** The account exists now: sign in, don't sign up. */
-  let signIn = false;
+  let signIn = options.accountExists ?? false;
   let touched = false;
   /** When an account was made here just now: its confirmation email comes after that. */
   let madeAt = "";
@@ -381,7 +383,8 @@ export async function passWall(
       return null;
     }
     // Signed in and refused: the saved password isn't the site's (yours from before, or one it lost).
-    if (wall.kind === "signin" && !creating && wall.message && tried.has("signin") && canReset(wall))
+    // Refused without a word: after the second try.
+    if (wall.kind === "signin" && !creating && (wall.message ? tried.has("signin") : (tried.get("signin") ?? 0) > 1) && canReset(wall))
       return startReset(frame, wall);
     if (again(wall.kind) > (wall.kind === "email" ? 1 : 2))
       return held(`${host} didn't accept the ${wall.kind === "signup" ? "new account" : "sign-in"}${wall.message ? `: ${wall.message}` : ""}`);

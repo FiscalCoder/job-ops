@@ -43,7 +43,7 @@ import {
 import { answerDialogs, UNDOES } from "../unattended/dialogs";
 import { type Notice, readNotice } from "./notice";
 import type { UnattendedHelp } from "../unattended/helper";
-import { fillNewPasswords } from "../unattended/form-password";
+import { ACCOUNT_EXISTS, fillNewPasswords, readSignInLink } from "../unattended/form-password";
 import { type Onward, readOnward } from "../unattended/page-parts";
 import { captchaShowing, unsolvedCaptcha } from "../unattended/wall";
 import { challengeAfterSubmit, imageCaptchaShowing } from "./challenge";
@@ -289,6 +289,7 @@ export class RunController {
     this.pageEntries = this.state.steps.map((s) => s.entry);
     this.resumeFirst = runOptions.resumeFirst;
     this.autopilot = runOptions.autopilot ?? false;
+    this.startUrl = page.url();
     this.stopWatching = watchPage(page, trace);
     chrome.tabs.onRemoved.addListener(this.onTabRemoved);
   }
@@ -1013,7 +1014,54 @@ export class RunController {
       this.trace.event("error", `Couldn't set the new account's password: ${errorText(error)}`);
       return 0;
     });
-    if (count) this.trace.event("account", `Set a password for a new account on ${new URL(frame.url()).hostname}`);
+    if (!count) return;
+    this.trace.event("account", `Set a password for a new account on ${new URL(frame.url()).hostname}`);
+    if (!this.signedInInstead) this.signInPage = await frame.evaluate(readSignInLink).catch(() => null);
+  }
+
+  /** The sign-in of the site whose form is making an account; the page the form began on. */
+  private signInPage: string | null = null;
+  private signedInInstead = false;
+  private startUrl = "";
+
+  /**
+   * The form was making an account and the site says you have one: signed in to (a new password
+   * through its "Forgot your password?" when ours isn't the one), then the form from its start.
+   * Once per run, and never after Submit.
+   */
+  private async signInInstead(help: UnattendedHelp): Promise<boolean> {
+    const { signInPage } = this;
+    if (!signInPage || this.signedInInstead || this.sent) return false;
+    const said = this.state.steps.length
+      ? this.problems.join(" ")
+      : await this.page.evaluate(() => document.body?.innerText ?? "").catch(() => "");
+    if (!ACCOUNT_EXISTS.test(said)) return false;
+    this.signedInInstead = true;
+    const { hostname } = new URL(signInPage);
+    this.trace.event("account", `You already have an account on ${hostname}: signing in, then the form from its start`);
+    const stopped = () => this.closed || this.holding;
+    const since = new Date();
+    await this.page.goto(signInPage, { waitUntil: "domcontentloaded" }).catch(() => null);
+    await sleep(PAGE_SETTLE_MS);
+    const wall = await help.pass(this.page, this.trace, { since, stopped, accountExists: true });
+    if (stopped()) return true;
+    if (wall.kind !== "passed") {
+      await this.hold(wall.kind === "held" ? wall.reason : `You already have an account on ${hostname}, and its sign-in didn't show`);
+      return true;
+    }
+    await this.page.goto(this.startUrl, { waitUntil: "domcontentloaded" }).catch(() => null);
+    await sleep(PAGE_SETTLE_MS);
+    if (stopped()) return true;
+    this.samePage = 0;
+    this.settledSteps.clear();
+    this.repaired.clear();
+    const { wizard } = this;
+    if (wizard instanceof GenericDriver) {
+      wizard.startOver();
+      await wizard.findFormFrame();
+    }
+    await this.nextPage((await wizard?.step()) || "this page");
+    return true;
   }
 
   /**
@@ -1056,6 +1104,7 @@ export class RunController {
       if (this.sent && this.state.steps.length === 0) await this.traceUnseenErrors();
       if (this.sent && !this.state.steps.length)
         return await this.hold("No confirmation after Submit");
+      if (await this.signInInstead(help)) return;
       const why = holdReason([...this.settledSteps.values()], this.problems);
       if (why) return await this.hold(why);
       for (const step of this.settledSteps.values())
