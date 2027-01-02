@@ -405,6 +405,15 @@ export const MIGRATIONS: readonly string[] = [
   // Confirmation links already opened (a hash of each, never the link): an older email's link is
   // used only when it wasn't.
   `alter table site_accounts add column opened_links text not null default '[]';`,
+  // Sign-ins you shared from your own Chrome, a site's cookies sealed like its password.
+  `create table site_logins (
+     user_id text not null,
+     host text not null,
+     sealed text not null,
+     until text,
+     saved_at text not null,
+     primary key (user_id, host)
+   );`,
 ];
 
 export function openStore(target: string | DatabaseSync): DatabaseSync {

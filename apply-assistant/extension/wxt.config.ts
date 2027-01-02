@@ -18,6 +18,7 @@ export default defineConfig({
     // webNavigation: tab addresses only, to follow the tab LinkedIn's Apply button opens.
     // scripting: the apply kit fills the field you selected (allowed sites only, never LinkedIn).
     // downloads: the kit saves the tailored resume to Downloads/JobOps/... for upload dialogs.
+    // cookies: "Share my sign-in" for auto-apply, only on a site you allow for it.
     // clipboardWrite: the kit copies answers and the resume's path.
     permissions: [
       "storage",
@@ -28,6 +29,7 @@ export default defineConfig({
       "scripting",
       "downloads",
       "clipboardWrite",
+      "cookies",
     ],
     host_permissions: [
       "https://apply.hueint.com/*",

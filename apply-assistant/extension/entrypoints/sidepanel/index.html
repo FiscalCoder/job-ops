@@ -116,6 +116,14 @@
         <ul id="captures" class="list"></ul>
       </details>
 
+      <details id="logins-card" class="card">
+        <summary><strong>Sign-ins for auto-apply</strong> <span id="logins-count" class="muted"></span></summary>
+        <p class="muted">For sites that only let you in with Google, Microsoft or LinkedIn: sign in on the site's tab, then share it here. Only that site's sign-in is shared, kept encrypted on your server. Don't sign out on the site afterwards: that can end the shared one too.</p>
+        <button type="button" id="login-share" class="primary" disabled>Open the site you signed in to</button>
+        <p id="login-note" role="status"></p>
+        <ul id="logins" class="list"></ul>
+      </details>
+
       <details id="blocked-card" class="card">
         <summary><strong>Blocked companies</strong> <span id="blocked-count" class="muted"></span></summary>
         <p class="muted">Job Ops' own list (Settings): their jobs aren't found while blocked, and blocking skips the ones you have. Unblock puts those back. Days count from your last application there; leave it empty to block until you unblock.</p>

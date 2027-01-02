@@ -39,14 +39,14 @@ export function loadAccountKey(file: string): Buffer {
   return key;
 }
 
-function seal(text: string, key: Buffer, context: string): string {
+export function seal(text: string, key: Buffer, context: string): string {
   const iv = randomBytes(IV_BYTES);
   const cipher = createCipheriv("aes-256-gcm", key, iv).setAAD(Buffer.from(context));
   const data = Buffer.concat([cipher.update(text, "utf8"), cipher.final()]);
   return Buffer.concat([iv, cipher.getAuthTag(), data]).toString("base64");
 }
 
-function open(sealed: string, key: Buffer, context: string): string {
+export function open(sealed: string, key: Buffer, context: string): string {
   const raw = Buffer.from(sealed, "base64");
   const decipher = createDecipheriv("aes-256-gcm", key, raw.subarray(0, IV_BYTES))
     .setAAD(Buffer.from(context))

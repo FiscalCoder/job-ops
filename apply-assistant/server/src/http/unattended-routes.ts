@@ -4,6 +4,7 @@ import type { JobOpsApi } from "../jobops/client.js";
 import { resumeFacts } from "../plan/resume-facts.js";
 import { ATTEMPT_STATUSES, type AttemptsRepo } from "../store/attempts-repo.js";
 import type { SiteAccountsRepo } from "../store/site-accounts-repo.js";
+import type { SiteLoginsRepo } from "../store/site-logins-repo.js";
 import type { TraceRecord } from "../store/trace-store.js";
 import { type AuthedRequest, sendJobOpsFailure } from "./auth.js";
 import { sendError, sendOk } from "./envelope.js";
@@ -22,6 +23,27 @@ const host = z
   // Never an account of yours elsewhere: job boards and mail aren't application sites.
   .refine((h) => !/(^|\.)(linkedin|indeed|naukri|glassdoor|google|microsoftonline|live|facebook)\.(com|co\.in|in)$/.test(h));
 const accountBody = z.object({ host });
+const loginBody = z.object({
+  host,
+  cookies: z
+    .array(
+      z.object({
+        name: z.string().max(500),
+        value: z.string().max(10_000),
+        domain: z.string().min(1).max(300),
+        path: z.string().startsWith("/").max(1_000),
+        secure: z.boolean(),
+        httpOnly: z.boolean(),
+        hostOnly: z.boolean(),
+        sameSite: z.enum(["no_restriction", "lax", "strict", "unspecified"]),
+        expirationDate: z.number().positive().optional(),
+      }),
+    )
+    .min(1)
+    .max(200),
+  until: z.string().datetime().nullable(),
+// Only the site's own cookies, whatever was sent.
+}).refine((b) => b.cookies.every((c) => `.${c.domain}`.endsWith(`.${b.host}`)));
 /** older: no new email came; an older one's confirmation link, if it was never opened. */
 const codeBody = z.object({ host, since: z.string().datetime(), older: z.boolean().default(false) });
 const attemptBody = z.object({
@@ -33,13 +55,14 @@ const attemptBody = z.object({
 export function createUnattendedRoutes(deps: {
   readonly jobOps: JobOpsApi;
   readonly accounts: SiteAccountsRepo;
+  readonly logins: SiteLoginsRepo;
   /** Where you live, from your saved answers: some sites ask before the sign-up. */
   readonly country: () => string | null;
   readonly attempts: AttemptsRepo;
   readonly trace: TraceRecord;
 }) {
   const router = Router();
-  const { jobOps, accounts, attempts, trace } = deps;
+  const { jobOps, accounts, logins, attempts, trace } = deps;
   const bad = (res: Response, why: string) => sendError(res, 400, "INVALID_REQUEST", why);
   const tokenOf = (req: AuthedRequest) => req.jobOpsToken ?? "";
 
@@ -109,6 +132,27 @@ export function createUnattendedRoutes(deps: {
   router.get("/attempts", (_req, res) => sendOk(res, attempts.list()));
 
   router.get("/site-accounts", (_req, res) => sendOk(res, accounts.list()));
+
+  router.get("/site-logins", (_req, res) => sendOk(res, logins.list()));
+
+  router.post("/site-logins", (req: AuthedRequest, res: Response) => {
+    const body = loginBody.safeParse(req.body);
+    if (!body.success) return bad(res, "This site's sign-in can't be shared");
+    logins.save(body.data.host, body.data.cookies, body.data.until);
+    return sendOk(res, { host: body.data.host });
+  });
+
+  /** For the server's own browser, before a run. */
+  router.get("/site-logins/cookies", (_req, res) => {
+    res.set("cache-control", "no-store");
+    return sendOk(res, logins.withCookies());
+  });
+
+  router.delete("/site-logins/:host", (req: AuthedRequest, res: Response) => {
+    if (!logins.remove(String(req.params.host)))
+      return sendError(res, 404, "NOT_FOUND", "No sign-in shared for this site");
+    return sendOk(res, { host: req.params.host });
+  });
 
   router.post("/jobs/:jobId/attempt", (req: AuthedRequest, res: Response) => {
     const body = attemptBody.safeParse(req.body);

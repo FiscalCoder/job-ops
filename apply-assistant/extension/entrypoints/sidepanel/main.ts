@@ -35,6 +35,8 @@ import {
 } from "./autopilot-view";
 import { setUpClaudeSettings } from "./claude-settings";
 import { renderHere } from "./here-view";
+import { loadSharedLogins } from "../../src/unattended/shared-login";
+import { setUpLoginsCard } from "./logins-card";
 import { setUpImport } from "./import-view";
 import { kitDrawer, showKit } from "./kit-view";
 import {
@@ -397,6 +399,19 @@ async function startAutopilot(only?: ReadonlySet<string>, look?: QueueItem) {
       : {}),
   });
   autopilot = pilot;
+  // Only the server's own browser: in yours, they'd replace the sign-ins you're using.
+  if (import.meta.env.MODE === "server" && only) {
+    const [jobId] = only;
+    const note = (message: string) =>
+      jobId &&
+      void api
+        .traceEvents([{ jobId, runId: null, ts: new Date().toISOString(), source: "extension", kind: "account", stepSeq: null, message }])
+        .catch(() => {});
+    await loadSharedLogins(api).then(
+      (sites) => sites.length && note(`Your shared sign-ins are loaded: ${sites.join(", ")}`),
+      (error: unknown) => note(`Couldn't load your shared sign-ins: ${message(error)}`),
+    );
+  }
   await pilot.run().finally(() => alive?.done());
 }
 
@@ -771,6 +786,8 @@ $("run").addEventListener("click", async () => {
     button.textContent = "Run now";
   }
 });
+
+setUpLoginsCard(() => client);
 
 $("allow-sites").addEventListener("click", async () => {
   const granted = await chrome.permissions.request({

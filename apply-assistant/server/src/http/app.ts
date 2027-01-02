@@ -15,6 +15,7 @@ import { createPlans } from "../plan/plans-service.js";
 import { createAnswerBankRepo } from "../store/answer-bank-repo.js";
 import { createAttemptsRepo } from "../store/attempts-repo.js";
 import { createSiteAccountsRepo } from "../store/site-accounts-repo.js";
+import { createSiteLoginsRepo } from "../store/site-logins-repo.js";
 import { createApplyTargetsRepo } from "../store/apply-targets-repo.js";
 import { createAtsBoardsRepo } from "../store/ats-boards-repo.js";
 import { createCapturedLinksRepo } from "../store/captured-links-repo.js";
@@ -325,6 +326,7 @@ export function createApp({
     createUnattendedRoutes({
       jobOps,
       accounts: createSiteAccountsRepo(db, accountKey),
+      logins: createSiteLoginsRepo(db, accountKey),
       country: () => answers.get("location.current_country")?.value ?? null,
       attempts: createAttemptsRepo(db),
       trace: record,

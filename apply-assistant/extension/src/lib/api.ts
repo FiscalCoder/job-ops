@@ -557,6 +557,27 @@ export class ApplyClient implements TraceApi {
     });
   }
 
+  /** Sign-ins you shared for auto-apply, without their cookies. */
+  siteLogins(): Promise<{ host: string; until: string | null; savedAt: string }[]> {
+    return this.request("/site-logins");
+  }
+
+  saveSiteLogin(login: {
+    host: string;
+    cookies: readonly chrome.cookies.Cookie[];
+    until: string | null;
+  }): Promise<unknown> {
+    return this.request("/site-logins", login);
+  }
+
+  siteLoginCookies(): Promise<{ host: string; savedAt: string; cookies: chrome.cookies.Cookie[] }[]> {
+    return this.request("/site-logins/cookies");
+  }
+
+  removeSiteLogin(host: string): Promise<unknown> {
+    return this.request(`/site-logins/${encodeURIComponent(host)}`, undefined, "DELETE");
+  }
+
   /** The code or link the site emailed you since then (read from your Gmail). */
   verification(
     jobId: string,

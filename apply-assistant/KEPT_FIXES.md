@@ -36,6 +36,8 @@ change its line here too. New fixes add a line.
 - A list of resumes beside an upload never gets your birth date, though its label names it (Microsoft) | server/test/plan-classify.test.ts | a list of your resumes beside the upload is the page's to fill
 - A company, title or school the site misread from the resume is replaced with yours | server/test/generic-site.test.ts | a school or company the site misread is replaced with yours
 - Your text the site replaced after it was filled is filled again, when you're away | extension/test/resume-carried-over.test.ts | knows a text the site replaced from one it only wrote its own way
+- A sign-in you share is kept sealed, only that site's cookies, never Google's or LinkedIn's | server/test/site-logins.test.ts | keeps a shared sign-in sealed, per user, and only that site's own cookies
+- A shared sign-in the site renewed in the server's browser isn't put back to the older one | extension/test/shared-login.test.ts | a newly shared sign-in replaces; after that only missing cookies are put back
 - A freehire link to a job board is never opened: where freehire found it says so | server/test/auto-apply.test.ts | never a freehire link to a job board, unless the employer's own posting was found
 - Two fillers never type into the same fields | extension/test/one-filler.test.ts | a field being made ready holds off a second filler
 - A required location field gets Claude's try when nobody is there | extension/test/takeover-policy.test.ts | lets Claude try a location when nobody is there to fill it
