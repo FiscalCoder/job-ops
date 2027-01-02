@@ -22,7 +22,7 @@ const JOIN_LINK = `${JOIN}/auth/candidates/complete-application/tok?applicationI
 const LOOK_TOKEN = "tok0123456789abcdefghijkl";
 const at = (id, p = "/job") => `https://careers.${id}.example:8443${p}`;
 
-const IDS = ["code", "signup", "silent", "captcha", "salary", "unsure", "exists", "refused", "closed", "dead", "workday", "slow", "school", "late", "hung", "sentbefore", "twice", "upload", "notasked", "reset", "gate", "earlier", "latecode", "join"].filter((id) => !process.env.ONLY || process.env.ONLY.split(",").includes(id));
+const IDS = ["code", "signup", "silent", "captcha", "salary", "unsure", "exists", "refused", "closed", "dead", "workday", "slow", "school", "late", "hung", "sentbefore", "twice", "upload", "notasked", "reset", "gate", "earlier", "latecode", "join", "sf", "icims"].filter((id) => !process.env.ONLY || process.env.ONLY.split(",").includes(id));
 const JOBS = IDS.map((jobId, i) => ({
   jobId,
   score: 99 - i,
@@ -96,7 +96,45 @@ const CODE = `document.body.innerHTML = '<h1>Security code</h1><p>We sent a secu
     if (code === "481920") { ${THANKS} } else document.getElementById("say").textContent = "Wrong code";
   };`;
 
+// SuccessFactors' sign-up: a retyped email, your name, phone and country, a privacy statement to
+// accept in a window of its own, and a hint over the next box that takes its first click.
+const SF_LABELS = { user: "Email Address", again: "Retype Email Address", pwd: "Choose Password", pwd2: "Retype Password", first: "First Name", last: "Last Name", tel: "Phone Number" };
+const SF_SIGNUP = page(
+  `<h1>Career Opportunities: Create an Account</h1><div id="say" role="alert"></div><p>Already a registered user? <a href="/signin">Please sign in</a></p>
+   ${Object.entries(SF_LABELS).map(([id, label]) => `<p style="position:relative"><label for="${id}">${label}:</label><input id="${id}" aria-required="true" type="${id.startsWith("pwd") ? "password" : "text"}"></p>`).join("")}
+   <p><label for="itu">Country/Region Code:</label><select id="itu"><option value="">- Select -</option><option value="AL">Albania (+355)</option><option value="IN">India (+91)</option></select></p>
+   <p><label for="home">Country/Region of Residence:</label><select id="home"><option value="">- Select -</option><option value="AL">Albania</option><option value="IN">India</option></select></p>
+   <p><label><input type="checkbox" id="news">Receive new job posting notifications</label></p>
+   <a id="dp" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Terms of Use Read and accept the data privacy statement. Required">Read and accept the data privacy statement.</a>
+   <input type="hidden" id="dpcs" name="fbclc_dpcsId"><p><button id="go">Create Account</button></p>`,
+  `const el = (id) => document.getElementById(id);
+   const hint = document.createElement("div"); hint.style = "position:absolute;inset:0;background:#eee";
+   el("pwd2").parentElement.append(hint); hint.onclick = () => hint.remove();
+   el("dp").onclick = () => setTimeout(() => {
+     const box = document.createElement("div"); box.setAttribute("role", "dialog");
+     box.innerHTML = "<p>Statement for " + el("home").value + "</p><button>Cancel</button><button id='yes'>Accept</button>";
+     document.body.prepend(box);
+     document.getElementById("yes").onclick = () => { el("dpcs").value = "7-" + el("home").value; box.remove(); };
+   }, 700);
+   el("go").onclick = async () => {
+     const d = Object.fromEntries([...document.querySelectorAll("input, select")].map((i) => [i.id, i.type === "checkbox" ? i.checked : i.value]));
+     await fetch("/hit?what=signup&data=" + encodeURIComponent(JSON.stringify(d)));
+     if (Object.entries(d).some(([id, v]) => id !== "news" && !v) || d.user !== d.again || d.pwd !== d.pwd2) el("say").textContent = "Please complete all required fields and re-submit.";
+     else location.href = "/form";
+   };`,
+);
+// iCIMS: the email's Next does nothing while an invisible captcha waits for an answer.
+const ICIMS = page(
+  `<h1>Enter Your Information</h1><form id="f"><label>Email <input type="email" name="email"></label><textarea name="h-captcha-response" style="display:none"></textarea><button type="submit">Next</button></form>`,
+  `document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); ${hit("next")}; });`,
+);
+
 const SITES = {
+  [at("sf")]: jobPage("/signup"),
+  [at("sf", "/signup")]: SF_SIGNUP,
+  [at("sf", "/form")]: form("", THANKS),
+  [at("icims")]: jobPage("/login"),
+  [at("icims", "/login")]: ICIMS,
   [at("code")]: jobPage("/form"),
   [at("code", "/form")]: form("", CODE + LINKED),
   [at("signup")]: jobPage("/signin"),
@@ -367,7 +405,7 @@ function stubServer(route, url) {
     }
     const host = body().host;
     if (what === "account") {
-      if (!accounts.has(host)) accounts.set(host, { host, email: "testy@example.com", password: PASSWORD, ready: host.includes("reset") || host.includes("gate") });
+      if (!accounts.has(host)) accounts.set(host, { host, email: "testy@example.com", password: PASSWORD, country: "India", firstName: "Testy", lastName: "T", phone: "+91 98765 43210", ready: host.includes("reset") || host.includes("gate") });
       return ok(route, accounts.get(host));
     }
     if (what === "account/renew") return accounts.set(host, { ...accounts.get(host), password: RENEWED, ready: false }), ok(route, accounts.get(host));
@@ -475,6 +513,9 @@ try {
   check("agrees to the site's terms, never to marketing", made?.terms === "on" && made.news === undefined, JSON.stringify(made));
   check("opens the emailed link, signs in, and goes through both pages to the confirmation", ["verified", "signin", "next", "submit"].every((w) => at_("signup").filter((h) => h.what === w).length === 1) && status("signup") === "submitted", about("signup"));
   check("the account is kept as working", accounts.get("careers.signup.example")?.ready === true);
+  const sf = at_("sf").filter((h) => h.what === "signup").map((h) => h.data);
+  check("SuccessFactors: one try fills every field, accepts the statement for your country, and never the job emails", sf.length === 1 && JSON.stringify(sf[0]) === JSON.stringify({ user: "testy@example.com", again: "testy@example.com", pwd: PASSWORD, pwd2: PASSWORD, first: "Testy", last: "T", tel: "9876543210", itu: "IN", home: "IN", news: false, dpcs: "7-IN" }) && status("sf") === "submitted", about("sf"));
+  check("iCIMS: an email page an invisible captcha keeps shut is held as a captcha", status("icims") === "held" && /captcha/i.test(why("icims")), about("icims"));
   check("no confirmation: Submit clicked once, never again, and reported unconfirmed", submits("silent") === 1 && status("silent") === "unconfirmed", about("silent"));
   check("a captcha: held, nothing sent", submits("captcha") === 0 && status("captcha") === "held" && /captcha/i.test(why("captcha")), about("captcha"));
   check("no saved salary: held, nothing sent, Claude not asked", submits("salary") === 0 && status("salary") === "held" && /salary/i.test(why("salary")) && !takeovers.some((t) => t.includes("salary")), about("salary") + takeovers);
@@ -495,8 +536,8 @@ try {
   check("only the posting that says it's closed is expired; a dead link is held", JSON.stringify(expired) === '["closed"]' && status("dead") === "held", JSON.stringify(expired) + about("dead"));
   check("a job it may have sent before is never opened again", !opened.has("careers.sentbefore.example"));
   check("a job not on the list is never opened", !opened.has("careers.notasked.example"));
-  check("\"sending\" is saved before every Submit", history.filter((h) => h.status === "sending").every((h) => h.submits === 0) && history.filter((h) => h.status === "sending").length === 17, JSON.stringify(history));
-  check("marked applied only when confirmed", ended.filter((o) => o === "submitted").length === 13, JSON.stringify(ended));
+  check("\"sending\" is saved before every Submit", history.filter((h) => h.status === "sending").every((h) => h.submits === 0) && history.filter((h) => h.status === "sending").length === 18, JSON.stringify(history));
+  check("marked applied only when confirmed", ended.filter((o) => o === "submitted").length === 14, JSON.stringify(ended));
   const wd = at_("workday");
   const wdMade = wd.find((h) => h.what === "signup")?.data;
   check("Workday: Apply Manually, sign in with email, makes the account with your email and the site's password", wdMade?.email === "testy@example.com" && wdMade.p1 === PASSWORD && wdMade.p2 === PASSWORD, about("workday"));

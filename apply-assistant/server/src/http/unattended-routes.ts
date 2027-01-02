@@ -56,8 +56,8 @@ export function createUnattendedRoutes(deps: {
   readonly jobOps: JobOpsApi;
   readonly accounts: SiteAccountsRepo;
   readonly logins: SiteLoginsRepo;
-  /** Where you live, from your saved answers: some sites ask before the sign-up. */
-  readonly country: () => string | null;
+  /** Where you live and your name, from your saved answers: some sites ask for them to sign up. */
+  readonly you: () => { readonly country: string | null; readonly firstName: string | null; readonly lastName: string | null };
   readonly attempts: AttemptsRepo;
   readonly trace: TraceRecord;
 }) {
@@ -70,7 +70,7 @@ export function createUnattendedRoutes(deps: {
     const body = accountBody.safeParse(req.body);
     if (!body.success) return bad(res, "Not a site to have an account on");
     try {
-      const email = resumeFacts(await jobOps.getDesignResume(tokenOf(req))).email;
+      const { email, phone } = resumeFacts(await jobOps.getDesignResume(tokenOf(req)));
       if (!email) return sendError(res, 409, "NO_EMAIL", "Your resume has no email address");
       const account = accounts.forSite(body.data.host, email);
       trace({
@@ -79,7 +79,7 @@ export function createUnattendedRoutes(deps: {
         message: `${account.ready ? "Your saved" : "A new"} account for ${account.host}`,
         data: { host: account.host, ready: account.ready },
       });
-      return sendOk(res, { ...account, country: deps.country() });
+      return sendOk(res, { ...account, ...deps.you(), phone });
     } catch (error) {
       return sendJobOpsFailure(res, error);
     }

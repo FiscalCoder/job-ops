@@ -3,11 +3,12 @@ import type {
   Frame,
   Page,
 } from "puppeteer-core/lib/puppeteer/puppeteer-core-browser.js";
+import { bestCountryOption } from "../fill/countries";
 import { sleep } from "../fill/options";
 import { DETACHED } from "../fill/run-tab";
 import { within } from "../fill/trusted";
 import { errorText } from "../trace/recorder";
-import { readWall, type Wall } from "./page-parts";
+import { readAccountHost, readAgreement, readWall, type Wall } from "./page-parts";
 
 /**
  * Past a site's sign-up, sign-in or emailed code on your behalf: your email, a password of the
@@ -23,6 +24,10 @@ export interface SiteAccount {
   readonly password: string;
   /** Where you live, from your saved answers: some sites ask before the sign-up. */
   readonly country?: string | null;
+  /** Your name and phone, for a sign-up that asks for them (SuccessFactors). */
+  readonly firstName?: string | null;
+  readonly lastName?: string | null;
+  readonly phone?: string | null;
   /** The site accepted it before: sign in rather than up. */
   readonly ready: boolean;
 }
@@ -130,6 +135,11 @@ export async function unsolvedCaptcha(page: Page): Promise<boolean> {
 
 async function type(page: Page, box: ElementHandle, value: string): Promise<void> {
   await box.click();
+  // Something over the box took the click (a cookie banner, the password's own hints): what was typed
+  // went nowhere (SuccessFactors).
+  await box.evaluate((b) => {
+    if (document.activeElement !== b) (b as HTMLElement).focus();
+  });
   // Only when there's something to clear: in a code's linked boxes Backspace in an empty one goes
   // back and empties the one before (Oracle).
   if (await box.evaluate((b) => (b as HTMLInputElement).value !== "")) {
@@ -157,6 +167,48 @@ async function pickCountry(page: Page, frame: Frame, country: string): Promise<b
     await sleep(200);
   }
   return false;
+}
+
+const AGREEMENT_WAIT_MS = 10_000;
+/** Opens the sign-up's privacy statement and accepts it; the site says so itself when that didn't work. */
+async function acceptStatement(frame: Frame): Promise<void> {
+  const [link] = await marked(frame, "agreement");
+  if (!link) return;
+  await link.click();
+  for (const until = Date.now() + AGREEMENT_WAIT_MS; Date.now() < until; await sleep(300)) {
+    if (!(await frame.evaluate(readAgreement))) continue;
+    await (await marked(frame, "accept"))[0]?.click();
+    await sleep(500);
+    return;
+  }
+}
+
+/** Picks the country in a list (also "India (+91)"); the choice's words, "" when there was none. */
+async function selectCountry(frame: Frame, as: string, country: string): Promise<string> {
+  const [list] = await marked(frame, as);
+  const options = (await list?.evaluate((s) => [...(s as HTMLSelectElement).options].map((o) => ({ value: o.value, text: o.text })))) ?? [];
+  const chosen = options[bestCountryOption(options.map((o) => o.text), country) ?? -1];
+  if (!list || !chosen) return "";
+  await list.select(chosen.value);
+  return chosen.text;
+}
+
+/** What a sign-up asks for besides email, password and terms. */
+async function fillDetails(page: Page, frame: Frame, account: SiteAccount): Promise<void> {
+  const country = account.country ?? "";
+  // First: the privacy statement is the country's own, and the page may draw its fields again.
+  if (await selectCountry(frame, "country", country)) {
+    await sleep(1_000);
+    await frame.evaluate(readWall);
+  }
+  const dial = /\+\s?(\d+)/.exec(await selectCountry(frame, "dial", country))?.[1];
+  const digits = (account.phone ?? "").replace(/\D/g, "");
+  const phone = !dial ? account.phone : account.phone?.trim().startsWith("+") && digits.startsWith(dial) ? digits.slice(dial.length) : digits;
+  for (const [as, value] of [["email-again", account.email], ["first-name", account.firstName], ["last-name", account.lastName], ["phone", phone]] as const) {
+    const [box] = await marked(frame, as);
+    if (box && value) await type(page, box, value);
+  }
+  for (const choice of await marked(frame, "choice")) await choice.evaluate((r) => (r as HTMLInputElement).click());
 }
 
 const marked = (frame: Frame, as: string) => frame.$$(`[data-ac-wall="${as}"]`);
@@ -258,7 +310,7 @@ export async function passWall(
       api.note(`${host} is emailing a link to set a new password`);
       const mail = await waitForMail(api, host, reset.askedAt, timing, options.stopped);
       if (mail === "gone" || !mail?.link) return held(`The email to set a new password on ${host} didn't arrive`);
-      account = await api.renew(host);
+      account = { ...account, ...(await api.renew(account?.host ?? host)) };
       renewing = true;
       await page.goto(mail.link, { waitUntil: "domcontentloaded" }).catch(() => null);
       found = await settled(page, "", timing.settleMs);
@@ -365,7 +417,7 @@ export async function passWall(
     }
     if (wall.kind === null) return held("The site wants the new account confirmed first");
 
-    account ??= await api.account(host);
+    account ??= await api.account(await frame.evaluate(readAccountHost, host));
     const creating = (!account.ready && !signIn) || renewing;
     if (wall.kind === "signup" && !creating) {
       if (!wall.toSignin || again("to-signin") > 2) return held(`Couldn't find the sign-in on ${host}`);
@@ -387,8 +439,10 @@ export async function passWall(
     if (wall.kind === "signin" && !creating && (wall.message ? tried.has("signin") : (tried.get("signin") ?? 0) > 1) && canReset(wall))
       return startReset(frame, wall);
     if (again(wall.kind) > (wall.kind === "email" ? 1 : 2))
-      return held(`${host} didn't accept the ${wall.kind === "signup" ? "new account" : "sign-in"}${wall.message ? `: ${wall.message}` : ""}`);
+      // Refused without a word while an invisible captcha waits for an answer (iCIMS).
+      return held(!wall.message && (await unsolvedCaptcha(page)) ? `${host} shows a captcha` : `${host} didn't accept the ${wall.kind === "signup" ? "new account" : "sign-in"}${wall.message ? `: ${wall.message}` : ""}`);
 
+    if (wall.kind === "signup") await fillDetails(page, frame, account);
     const [email] = await marked(frame, "email");
     if (email) await type(page, email, account.email);
     for (const box of await marked(frame, "password"))
@@ -399,6 +453,7 @@ export async function passWall(
       if (!(await box.evaluate((b) => (b as HTMLInputElement).checked)))
         await box.evaluate((b) => (b as HTMLInputElement).click());
     }
+    await acceptStatement(frame);
     const [go] = await marked(frame, "submit");
     if (!go) return held(`No button to go on with on ${host}`);
     since = new Date().toISOString();

@@ -337,7 +337,10 @@ export function createApp({
       jobOps,
       accounts: createSiteAccountsRepo(db, accountKey),
       logins: createSiteLoginsRepo(db, accountKey),
-      country: () => answers.get("location.current_country")?.value ?? null,
+      you: () => {
+        const saved = (key: string) => answers.get(key)?.value ?? null;
+        return { country: saved("location.current_country"), firstName: saved("identity.first_name"), lastName: saved("identity.last_name") };
+      },
       attempts: createAttemptsRepo(db),
       trace: record,
     }),

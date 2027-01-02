@@ -26,7 +26,7 @@ export interface Wall {
   readonly fingerprint: string;
 }
 
-/** Marks: data-ac-wall = email | password | terms | code | submit | to-signin | to-signup | to-reset. `method`: only ways to sign in, its email one marked submit. `country`: a window that asks only where you live before the sign-up (Microsoft), with the privacy choices that brings up (choice). */
+/** Marks: data-ac-wall = email | password | terms | code | submit | to-signin | to-signup | to-reset; on a sign-up that asks for more also email-again | first-name | last-name | country | dial | phone | choice | agreement. `method`: only ways to sign in, its email one marked submit. `country`: a window that asks only where you live before the sign-up (Microsoft), with the privacy choices that brings up (choice). */
 export function readWall(): Wall {
   const MARK = "data-ac-wall";
   const squash = (t: string | null | undefined) =>
@@ -120,7 +120,7 @@ export function readWall(): Wall {
   };
   const SIGN_IN = /^(sign|log) ?in( (here|now|to .*))?$|^already have an account\??( (sign|log) ?in)?$/i;
   const SIGN_UP =
-    /^(create (an |my |your |new )*(candidate )?(account|profile)|sign ?up( now)?|register( now)?|new user\??)$/i;
+    /^(create (an |my |your |new )*(candidate )?(account|profile)|sign ?up( now)?|register( now)?|new user\??|don['’]t have an account( yet)?\??)$/i;
   const ONWARD =
     /^(next|continue|verify( code| email)?|confirm|submit( code| application)?|proceed|(re)?set (my |your |a )?(new )?password|(change|update|save) (my |your )?(new )?password|send( (a |the )?(reset )?(link|e-?mail))?)$/i;
   const FORGOT = /^(forgot|reset) (your |my )?password\??$|^forgotten (your )?password\??$/i;
@@ -148,7 +148,7 @@ export function readWall(): Wall {
     submit = mark(onward ?? signIn, "submit");
   } else if (application) {
     kind = null;
-  } else if (passwords.length >= 2 || (passwords.length === 1 && signUp && !signIn)) {
+  } else if (passwords.length >= 2 || (passwords.length === 1 && signUp && !signIn && !find(FORGOT))) {
     kind = "signup";
     submit = mark(signUp ?? onward, "submit");
     if (signIn) mark(signIn, "to-signin");
@@ -188,6 +188,29 @@ export function readWall(): Wall {
         if (yes && !radios.some((r) => r.checked)) mark(yes, "choice");
       }
     }
+  }
+  if (kind === "signup") {
+    const empty = (i: HTMLInputElement) => i !== email && i.type !== "password" && i.value === "";
+    const field = (pattern: RegExp, never = /^$/) => typed.find((i) => empty(i) && pattern.test(labelOf(i)) && !never.test(labelOf(i)));
+    mark(typed.find((i) => i !== email && i.type !== "password" && /(re-?type|re-?enter|confirm|repeat|verify).{0,20}e-?mail|e-?mail.{0,12}(again|confirm)/i.test(labelOf(i))), "email-again");
+    mark(field(/\b(first|given)[ _-]?name/i, /preferred/i), "first-name");
+    mark(field(/\b(last|family)[ _-]?name|\bsurname/i), "last-name");
+    const required = (i: HTMLInputElement) => i.required || i.getAttribute("aria-required") === "true" || i.getAttribute("aria-invalid") === "true";
+    const phone = field(/phone|mobile/i, /\b(ext|extension|type)\b/i);
+    if (phone && required(phone)) mark(phone, "phone");
+    for (const list of [...document.querySelectorAll("select")].filter((s) => shown(s) && !s.disabled && s.selectedIndex <= 0)) {
+      const options = [...list.options];
+      if (options.filter((o) => /\+\s?\d/.test(o.text)).length > options.length / 2) mark(list, "dial");
+      else if (/country|residence/i.test(labelOf(list as unknown as HTMLInputElement))) mark(list, "country");
+    }
+    // Who may see your profile: every recruiter there (your call, 2027-01-02).
+    const radios = [...document.querySelectorAll<HTMLInputElement>("input[type='radio']")].filter((r) => !r.disabled && shown(r));
+    const all = radios.find((r) => /\b(any|all|every)\b.{0,40}\brecruit/i.test(labelOf(r)));
+    if (all && !radios.some((r) => r.name === all.name && r.checked)) mark(all, "choice");
+    // A privacy statement to be opened and accepted in a window of its own; its id is kept once it is.
+    const accepted = [...document.querySelectorAll<HTMLInputElement>("input[type='hidden']")].some((i) => /dpcs/i.test(i.name) && i.value !== "");
+    if (!accepted)
+      mark([...document.querySelectorAll<HTMLElement>("[aria-haspopup='dialog']")].find((e) => shown(e) && /\b(accept|agree|acknowledge)\b.{0,60}\b(privacy|terms)\b/i.test(`${e.getAttribute("aria-label") ?? ""} ${wordsOf(e)}`)), "agreement");
   }
   if (kind && kind !== "code") {
     if (email && kind !== "country") mark(email, "email");
@@ -259,6 +282,34 @@ export function readWall(): Wall {
   };
 }
 
+/** What an account here is kept under: SuccessFactors has many companies on one host, each with accounts of its own. Self-contained. */
+export function readAccountHost(host: string): string {
+  if (!/(^|\.)(successfactors|sapsf)\.(com|eu|cn)$/.test(host)) return host;
+  const named = document.querySelector<HTMLInputElement>("input[name='career_company'], input[type='hidden'][name='company']")?.value;
+  const company = (named || new URLSearchParams(location.search).get("company") || "").toLowerCase().replace(/[^a-z0-9-]/g, "");
+  return company ? `${company}.${host}` : host;
+}
+
+/** The Accept of the window a sign-up's privacy statement opened, marked `accept`; false while it can't be clicked. Self-contained. */
+export function readAgreement(): boolean {
+  const shown = (el: Element) => {
+    const box = el.getBoundingClientRect();
+    return box.width > 1 && box.height > 1 && getComputedStyle(el).visibility !== "hidden";
+  };
+  for (const box of [...document.querySelectorAll<HTMLElement>("[role='dialog'], [role='alertdialog'], dialog[open]")].filter(shown)) {
+    const accept = [...box.querySelectorAll<HTMLElement>("button, [role='button'], input[type='button'], input[type='submit']")].find(
+      (b) => shown(b) && /^(i )?(accept|agree|acknowledge)( (and|&) continue)?$/i.test((b.innerText || b.textContent || (b as HTMLInputElement).value || "").replace(/\s+/g, " ").trim()),
+    );
+    if (!accept) continue;
+    // Some only take it once the statement was scrolled to its end.
+    for (const part of [box, ...box.querySelectorAll<HTMLElement>("*")]) if (part.scrollHeight > part.clientHeight) part.scrollTop = part.scrollHeight;
+    if ((accept as HTMLButtonElement).disabled || accept.getAttribute("aria-disabled") === "true") return false;
+    accept.setAttribute("data-ac-wall", "accept");
+    return true;
+  }
+  return false;
+}
+
 /** Something on a sign-in page worded like a way to make an account. */
 export interface SignupHint {
   readonly tag: string;
@@ -288,7 +339,7 @@ export function readSignupHints(): { readonly passwords: number; readonly hints:
   const BUTTONS =
     "button, [role='button'], input[type='submit'], input[type='button'], a[href], [role='link'], [role='tab']";
   const SIGN_UP =
-    /^(create (an |my |your |new )*(candidate )?(account|profile)|sign ?up( now)?|register( now)?|new user\??)$/i;
+    /^(create (an |my |your |new )*(candidate )?(account|profile)|sign ?up( now)?|register( now)?|new user\??|don['’]t have an account( yet)?\??)$/i;
   const ACCOUNT = /account|regist|sign ?up|create|join|new (user|candidate)|first time|profile/i;
   const COOKIE = /cookie/i;
   const wordsOf = (el: HTMLElement) =>

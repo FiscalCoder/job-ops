@@ -539,7 +539,7 @@ export class ApplyClient implements TraceApi {
   siteAccount(
     jobId: string,
     host: string,
-  ): Promise<{ host: string; email: string; password: string; ready: boolean; country?: string | null }> {
+  ): Promise<{ host: string; email: string; password: string; ready: boolean; country?: string | null; firstName?: string | null; lastName?: string | null; phone?: string | null }> {
     return this.request(`/jobs/${encodeURIComponent(jobId)}/account`, { host });
   }
 

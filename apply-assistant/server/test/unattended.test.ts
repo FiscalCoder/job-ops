@@ -65,6 +65,13 @@ describe("accounts on application sites", () => {
     expect(JSON.stringify((await call("GET", "/site-accounts")).data)).not.toContain(password);
   });
 
+  it("comes with your name, phone and country, for a sign-up that asks (SuccessFactors)", async () => {
+    const { call } = await start();
+    for (const [key, value] of [["identity.first_name", "Testy"], ["identity.last_name", "T"], ["location.current_country", "India"]])
+      await call("PUT", `/answer-bank/${key}`, { value });
+    expect((await call("POST", "/jobs/j1/account", { host: HOST })).data).toMatchObject({ firstName: "Testy", lastName: "T", country: "India", phone: fakeDesignResume.basics.phone });
+  });
+
   it("a new password replaces the one the site refused, also sealed, and the account signs in again before it counts", async () => {
     const { call, db } = await start();
     expect((await call("POST", "/jobs/j1/account/renew", { host: HOST })).status).toBe(404);
