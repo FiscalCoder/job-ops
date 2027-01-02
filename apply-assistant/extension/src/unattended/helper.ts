@@ -15,6 +15,8 @@ export interface UnattendedHelp {
   ): Promise<WallResult>;
   /** The link `host` emailed since then (JOIN's to finish an application), or null after a while. */
   emailedLink(host: string, since: Date, stopped: () => boolean): Promise<string | null>;
+  /** The password kept for an account of yours on this site, made on first use. */
+  sitePassword(host: string): Promise<string>;
   /** A look run (self-heal): every step is filled and recorded, the final Submit never clicked. */
   readonly looking?: boolean;
 }
@@ -72,6 +74,7 @@ export function unattendedHelp(client: ApplyClient, jobId: string): UnattendedHe
         return { kind: "held", reason: `Couldn't get past the sign-in: ${errorText(error)}` };
       }
     },
+    sitePassword: async (host) => (await client.siteAccount(jobId, host)).password,
     async emailedLink(host, since, stopped) {
       const deadline = Date.now() + LINK_WAIT_MS;
       while (!stopped() && Date.now() < deadline) {

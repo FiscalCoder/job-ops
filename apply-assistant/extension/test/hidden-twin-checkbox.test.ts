@@ -87,3 +87,25 @@ describe("a checkbox with a hidden input of its name before it (Rails)", () => {
     expect(await driver().readBack({ ...entry, ref: 'input[name="token"]' } as PlanEntry)).toBe("abc");
   });
 });
+
+describe("a lone checkbox with no words of its own (Avature)", () => {
+  // Its question is in a description beside it: ticked, it read back as its value, "1".
+  const lone = { ...entry, ref: "#ack", label: "Tick the box above to confirm you have read the notice" } as PlanEntry;
+  const form = (boxes: string) => {
+    document.body.innerHTML = `<form><p>Tick the box above to confirm you have read the notice</p>${boxes}</form>`;
+  };
+
+  it("reads as its question once ticked, and as nothing before", async () => {
+    form(`<input type="checkbox" id="ack" value="1"><label for="ack"></label>`);
+    expect(await driver().readBack(lone)).toBe("");
+    document.querySelector<HTMLInputElement>("#ack")?.click();
+    expect(await driver().readBack(lone)).toBe(lone.label);
+  });
+
+  it("one with words, or one of several, still reads what it says", async () => {
+    form(`<input type="checkbox" id="ack" value="1" checked><label for="ack">I agree</label>`);
+    expect(await driver().readBack(lone)).toBe("I agree");
+    form(`<input type="checkbox" name="n" value="1" checked><input type="checkbox" name="n" value="2">`);
+    expect(await driver().readBack({ ...lone, ref: 'input[name="n"]' } as PlanEntry)).toBe("1");
+  });
+});

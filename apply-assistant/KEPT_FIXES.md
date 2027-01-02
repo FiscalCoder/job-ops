@@ -14,6 +14,8 @@ change its line here too. New fixes add a line.
 - A closed upload form is opened by the button named like its file field (Avature, Tesco's "From device") | extension/test/upload-closed-form.test.ts | the button named like the file field opens the form
 - A Submit the site says must be fixed first is on hold, not maybe sent (Oracle) | extension/test/refused-before-submit.test.ts | a Submit the site says it can't take yet is on hold
 - A resume upload's privacy window is agreed to with Confirm too (Applied Materials, Eightfold) | extension/test/upload-consent.test.ts | marks Confirm where that's how the privacy policy is agreed to
+- An application form that also makes an account gets the site's own password (Avature, Tesco) | extension/test/form-new-password.test.ts | a new account's password and its confirmation get the site's own password
+- A lone ticked checkbox with no words of its own counts as ticked, not "1" (Avature) | extension/test/hidden-twin-checkbox.test.ts | reads as its question once ticked, and as nothing before
 - The same buttons are clicked themselves, never their group | extension/test/radio-buttons-read.test.ts | clicks the answer's own button, never the group
 - Workday's box to make an account is ticked though it only says "Yes" or "I accept" | extension/test/unattended.test.ts | ticks the box a site needs to make the account
 - Boxes marked one-time-code only against autofill are no emailed code (PayPal) | extension/test/unattended.test.ts | marked one-time-code only to keep autofill out is no code

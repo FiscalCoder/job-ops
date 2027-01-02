@@ -149,6 +149,17 @@ const piercedRefs = new Set<string>();
 export const deep = (ref: string): string =>
   ref.includes('data-ac-ref="acs') || piercedRefs.has(ref) ? `pierce/${ref}` : ref;
 
+/** One ticked checkbox that nothing on the page names. Runs inside the page. */
+function bareTick(ref: string): boolean {
+  const boxes = document.querySelectorAll<HTMLInputElement>(ref);
+  const box = boxes[0];
+  return (
+    boxes.length === 1 && box?.type === "checkbox" && box.checked && !box.closest("label") &&
+    ![...(box.labels ?? [])].some((l) => l.textContent?.trim()) && !box.getAttribute("aria-label") &&
+    !box.nextElementSibling?.textContent?.trim()
+  );
+}
+
 export class GenericDriver extends TrustedDriver {
   readonly system = "generic" as const;
   protected readonly errorSelector =
@@ -1546,6 +1557,8 @@ export class GenericDriver extends TrustedDriver {
   }
 
   async readBack(entry: PlanEntry): Promise<string> {
-    return this.readBackRef(entry.ref);
+    const shown = await this.readBackRef(entry.ref);
+    // A lone ticked box with no words of its own (Avature) read as its value, "1": it's its question.
+    return shown && (await this.frame.evaluate(bareTick, entry.ref).catch(() => false)) ? entry.label : shown;
   }
 }

@@ -43,6 +43,7 @@ import {
 import { answerDialogs, UNDOES } from "../unattended/dialogs";
 import { type Notice, readNotice } from "./notice";
 import type { UnattendedHelp } from "../unattended/helper";
+import { fillNewPasswords } from "../unattended/form-password";
 import { type Onward, readOnward } from "../unattended/page-parts";
 import { captchaShowing, unsolvedCaptcha } from "../unattended/wall";
 import { challengeAfterSubmit, imageCaptchaShowing } from "./challenge";
@@ -787,6 +788,7 @@ export class RunController {
               ? "Apply Copilot: check this page, then click Save and Continue"
               : "Apply Copilot: review the form, then click Submit yourself",
         );
+        await this.newAccountPassword();
         this.problems = [
           // Only what the page still says a moment later: a late check takes back its message.
           ...(await stillShown(
@@ -1000,6 +1002,18 @@ export class RunController {
         this.trace.event("error", `Couldn't save why it was held: ${errorText(error)}`),
       );
     if (!this.closed) this.dispatch({ type: "abort" });
+  }
+
+  /** Unattended: an application form that also makes an account (Avature) gets the site's own password. */
+  private async newAccountPassword(): Promise<void> {
+    if (!this.unattended || !(this.driver instanceof TrustedDriver)) return;
+    const { sitePassword } = this.unattended;
+    const { page, frame } = this.driver.where();
+    const count = await fillNewPasswords(page, frame, sitePassword).catch((error: unknown) => {
+      this.trace.event("error", `Couldn't set the new account's password: ${errorText(error)}`);
+      return 0;
+    });
+    if (count) this.trace.event("account", `Set a password for a new account on ${new URL(frame.url()).hostname}`);
   }
 
   /**
