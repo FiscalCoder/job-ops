@@ -1,4 +1,5 @@
 import { AshbyDriver, ashbyFormUrl } from "../fill/ashby-driver";
+import { GenericDriver } from "../fill/generic-driver";
 import { LeverDriver, leverFormUrl } from "../fill/lever-driver";
 import type { PlanEntry } from "../fill/supervisor";
 import { CONFIRMATION, type FormDriver, type ResumeFile, sleep } from "../fill/trusted";
@@ -8,6 +9,8 @@ import { phonePage } from "./page";
  * Filling on the phone (Firefox with Violentmonkey), for sites that refuse the server's browser.
  * Opening a job's Lever or Ashby form fills it with the plan and tailored resume the server already
  * has. You solve the captcha and press Submit; the site's thank-you page marks the job applied.
+ * Google, Microsoft, Apple and IBM want your own account, which only this phone is signed in to: a job
+ * you started from Apply Copilot's list is filled there a page at a time, when you tap for it.
  * It runs in the add-on's own world ("@inject-into content"): the site can't read the login.
  */
 
@@ -38,7 +41,15 @@ interface QueuedJob {
   readonly target: { readonly postingUrl?: string | null };
 }
 
-const REQUEST_MS = 60_000;
+/** The job you tapped in the list ("On your phone"). */
+interface Started {
+  readonly jobId: string;
+  readonly name: string;
+  readonly at: number;
+}
+
+/** A page's answers may need Claude. */
+const REQUEST_MS = 180_000;
 /** After this a thank-you page is about something else. */
 const SENDING_MS = 3 * 60 * 60_000;
 /** Lever reads the resume and writes fields from it: what it writes is put right after. */
@@ -88,7 +99,7 @@ async function resumeOf(jobId: string): Promise<ResumeFile> {
 const REFUSAL = "The site refused this application, so nothing was sent.";
 
 /** A line at the bottom of the page; a tap folds it away. */
-function tell(text: string, again?: () => void): void {
+function tell(text: string, again?: () => void, label = "Fill again"): void {
   document.getElementById("ac-phone")?.remove();
   const box = document.createElement("div");
   box.id = "ac-phone";
@@ -100,9 +111,9 @@ function tell(text: string, again?: () => void): void {
   if (again) {
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = "Fill again";
+    button.textContent = label;
     button.style.cssText = "display:block;margin-top:8px;padding:8px 14px;font:inherit";
-    button.addEventListener("click", again);
+    button.addEventListener("click", (event) => (event.stopPropagation(), again()));
     box.append(button);
   }
   document.body.append(box);
@@ -115,6 +126,27 @@ async function jobsHere(): Promise<QueuedJob[]> {
   const posting = postingOf(location.href);
   if (!posting) return [];
   return (await api<QueuedJob[]>("/queue")).filter((j) => j.target.postingUrl && postingOf(j.target.postingUrl) === posting);
+}
+
+/** Fills what has an answer; what's left for you, and how many went in. */
+async function fillAll(driver: FormDriver, entries: readonly PlanEntry[], resume: ResumeFile): Promise<{ left: string[]; said: string }> {
+  const files = entries.filter((e) => e.type === "file" && e.status === "fill");
+  const fields = entries.filter((e) => e.type !== "file" && e.status === "fill" && e.value !== null);
+  const failed = new Map<string, string>();
+  const put = async (entry: PlanEntry): Promise<void> => {
+    const done = await driver.fill(entry, entry.type === "file" ? "resume" : entry.value, resume);
+    if (done.ok) failed.delete(entry.ref);
+    else failed.set(entry.ref, `${entry.label.slice(0, 60)}: ${done.reason}`);
+  };
+  for (const entry of files) await put(entry);
+  if (files.length && isLever) await sleep(RESUME_READ_MS);
+  for (const entry of fields) await put(entry);
+  // What the site emptied meanwhile goes in once more.
+  for (const entry of fields) if (!failed.has(entry.ref) && !(await driver.readBack(entry))) await put(entry);
+  const open = entries.filter((e) => e.required && e.status === "needs-you").map((e) => e.label.slice(0, 60));
+  const left = [...failed.values(), ...open];
+  const all = files.length + fields.length;
+  return { left, said: `${all - failed.size} of ${all} filled.${left.length ? `\nYours to do:\n- ${left.join("\n- ")}` : ""}` };
 }
 
 const isLever = /(^|\.)lever\.co$/.test(location.hostname);
@@ -133,29 +165,42 @@ async function fillHere(): Promise<void> {
   const driver: FormDriver | null = isLever ? await LeverDriver.attach(phonePage) : await AshbyDriver.attach(phonePage);
   if (!driver) return tell("Apply Copilot: the form didn't show. Reload the page to try again.");
 
-  const files = entries.filter((e) => e.type === "file" && e.status === "fill");
-  const fields = entries.filter((e) => e.type !== "file" && e.status === "fill" && e.value !== null);
-  const failed = new Map<string, string>();
-  const put = async (entry: PlanEntry): Promise<void> => {
-    const done = await driver.fill(entry, entry.type === "file" ? "resume" : entry.value, resume);
-    if (done.ok) failed.delete(entry.ref);
-    else failed.set(entry.ref, `${entry.label.slice(0, 60)}: ${done.reason}`);
-  };
-  for (const entry of files) await put(entry);
-  if (files.length && isLever) await sleep(RESUME_READ_MS);
-  for (const entry of fields) await put(entry);
-  // What the site emptied meanwhile goes in once more.
-  for (const entry of fields) if (!failed.has(entry.ref) && !(await driver.readBack(entry))) await put(entry);
-
-  const open = entries.filter((e) => e.required && e.status === "needs-you").map((e) => e.label.slice(0, 60));
-  const left = [...failed.values(), ...open];
+  const { said } = await fillAll(driver, entries, resume);
   const sending: Sending = { jobIds: jobs.map((j) => j.jobId), posting: postingOf(location.href), at: Date.now() };
   GM_setValue("sending", sending);
-  tell(
-    `${job.employer}: ${files.length + fields.length - failed.size} of ${files.length + fields.length} filled.${left.length ? `\nYours to do:\n- ${left.join("\n- ")}` : ""}\nCheck it, then press Submit.`,
-    () => void run(fillHere),
-  );
+  tell(`${job.employer}: ${said}\nCheck it, then press Submit.`, () => void run(fillHere));
   await watchForThanks(sending, CONFIRMATION.test(document.body.innerText));
+}
+
+/** A site with your own account: offered on each page, filled only when you tap. */
+async function offerHere(job: Started): Promise<void> {
+  let filled = false;
+  let thanked = CONFIRMATION.test(document.body.innerText);
+  const fill = async (): Promise<void> => {
+    tell(`${job.name}: reading this page…`);
+    const driver = await GenericDriver.attach(phonePage);
+    if (!driver) return offer("No form on this page yet. Open the application form, then tap.");
+    // shortcut: one entry per job and degree isn't added (run-page.ts does): yours, until a site asks for it here.
+    const [{ entries }, resume] = await Promise.all([
+      driver.readPage().then((page) => api<{ entries: PlanEntry[] }>(`/plans/${encodeURIComponent(job.jobId)}/page`, page)),
+      resumeOf(job.jobId),
+    ]);
+    filled = true;
+    offer(`${(await fillAll(driver, entries, resume)).said}\nCheck it, then go on yourself. On the next page, tap again.`);
+  };
+  const offer = (text: string): void => tell(`${job.name}\n${text}`, () => void run(fill), "Fill this page");
+  for (let path = ""; ; await sleep(WATCH_MS)) {
+    if (path !== location.pathname) {
+      path = location.pathname;
+      offer("Sign in if it asks, and open the application form.");
+    }
+    const thanks = CONFIRMATION.test(document.body.innerText.replace(document.getElementById("ac-phone")?.innerText ?? "", ""));
+    if (thanks && filled && !thanked) break;
+    thanked = thanks;
+  }
+  await api(`/kit/${encodeURIComponent(job.jobId)}/outcome`, { outcome: "applied" });
+  GM_setValue("started", null);
+  tell("Sent. Marked as applied in Job Ops.");
 }
 
 /** The site's own thank-you, on this page (Ashby) or the one after it (Lever). */
@@ -189,6 +234,10 @@ async function run(what: () => Promise<void>): Promise<void> {
 
 /** Signed in on the server's own page: this script uses that login, so it never asks for a password. */
 async function takeLogin(): Promise<void> {
+  document.addEventListener("click", (event) => {
+    const link = (event.target as Element).closest<HTMLElement>("a[data-phone-job]");
+    if (link) GM_setValue("started", { jobId: link.dataset.phoneJob ?? "", name: link.dataset.name ?? "", at: Date.now() } satisfies Started);
+  });
   for (;;) {
     const token = localStorage.getItem("apply-assistant.token") ?? "";
     if (token && token !== GM_getValue("token", "")) {
@@ -202,7 +251,10 @@ async function takeLogin(): Promise<void> {
 const sending = GM_getValue<Sending | null>("sending", null);
 const onForm = document.querySelector("form#application-form, [data-field-path]") !== null;
 if (location.origin === new URL(__SERVER__).origin) void takeLogin();
-else if (sending && !onForm && Date.now() - sending.at < SENDING_MS && postingOf(location.href) === sending.posting && CONFIRMATION.test(document.body.innerText))
+else if (!isLever && !/(^|\.)ashbyhq\.com$/.test(location.hostname)) {
+  const started = GM_getValue<Started | null>("started", null);
+  if (started && Date.now() - started.at < SENDING_MS) void run(() => offerHere(started));
+} else if (sending && !onForm && Date.now() - sending.at < SENDING_MS && postingOf(location.href) === sending.posting && CONFIRMATION.test(document.body.innerText))
   void run(() => watchForThanks(sending, false));
 else if (REFUSED.test(document.body.innerText)) tell(REFUSAL, () => void run(fillHere));
 else void run(fillHere);

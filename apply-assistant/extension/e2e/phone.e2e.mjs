@@ -50,6 +50,22 @@ createRoot(document.getElementById("root")).render(<App />);`,
   })
 ).outputFiles[0].text;
 
+// Google's, cut down and made up: the posting, then two pages of one app; a field inside a web component,
+// a list of its own making, and a sign-in on another address.
+const GOOGLE = `<!doctype html><title>Careers</title><body><div id="app"><h1>Engineer</h1><button id="apply">Apply</button></div><script>
+const app = document.getElementById("app"), sent = (window.sentWith = {});
+class CityBox extends HTMLElement { connectedCallback() { this.attachShadow({ mode: "open" }).innerHTML = '<label>City <input name="city" required></label>'; } }
+customElements.define("city-box", CityBox);
+document.getElementById("apply").onclick = () => { history.pushState({}, "", "/about/careers/applications/apply");
+  app.innerHTML = '<h1>Your application</h1><form id="f"><label>First name <input name="first" required></label><label>Email <input type="email" name="email" required></label><label>Phone <input type="tel" name="phone" required></label><city-box></city-box><label>Resume <input type="file" name="resume"></label><button>Next</button></form>';
+  document.getElementById("f").onsubmit = (e) => { e.preventDefault(); const d = new FormData(e.target); Object.assign(sent, { first: d.get("first"), email: d.get("email"), phone: d.get("phone"), resume: d.get("resume").name, city: document.querySelector("city-box").shadowRoot.querySelector("input").value });
+    history.pushState({}, "", "/about/careers/applications/apply/2");
+    app.innerHTML = '<h1>Questions</h1><form id="g"><label for="n">Notice period</label><select id="n" name="notice" required><option value="">Select</option><option>30 days</option><option>60 days</option></select><label>Why this role? <textarea name="why" required></textarea></label><label>Expected salary <input name="pay" required></label><button>Submit</button></form>';
+    document.getElementById("g").onsubmit = (e) => { e.preventDefault(); const d = new FormData(e.target); Object.assign(sent, { notice: d.get("notice"), why: d.get("why"), pay: d.get("pay") }); app.innerHTML = "<h1>Thank you for applying</h1>"; }; }; };
+</script>`;
+const LIST = `<!doctype html><body><a href="https://www.google.com/about/careers/applications/jobs/1" data-phone-job="j9" data-name="Google: Engineer">Google: Engineer</a>`;
+const ANSWERS = { "First name": "Testy", Email: "testy@example.com", Phone: "5550100", City: "Chennai", "Notice period": "30 days", "Why this role?": "Because.\nReally." };
+
 const entry = (ref, type, value, more = {}) => ({ ref, label: ref, section: "x", type, required: true, actionClass: "auto", status: "fill", value, optionValues: null, source: "test", ...more });
 const PLANS = {
   lever: [entry("resume", "file", null), entry("name", "text", "Testy McTest"), entry("email", "text", "testy@example.com"), entry("phone", "text", "5550100"), entry("location", "text", "Chennai"),
@@ -61,7 +77,7 @@ const browser = await firefox.launch(process.env.FIREFOX ? { executablePath: pro
 async function open(site, { token = "t", leverAnswer = "thanks" } = {}) {
   const context = await browser.newContext({ viewport: { width: 412, height: 915 } });
   const calls = [];
-  const host = site === "lever" ? "https://jobs.lever.co" : "https://jobs.ashbyhq.com";
+  const host = site === "list" ? "https://apply.example" : site === "lever" ? "https://jobs.lever.co" : "https://jobs.ashbyhq.com";
   const store = { token };
   await context.exposeFunction("gmSet", (k, v) => void (store[k] = v));
   await context.exposeFunction("gmStore", () => store);
@@ -71,6 +87,11 @@ async function open(site, { token = "t", leverAnswer = "thanks" } = {}) {
     if (auth !== "Bearer t") return { status: 401, text: "{}" };
     const ok = (d) => ({ status: 200, text: JSON.stringify({ ok: true, data: d }) });
     if (path === "/queue") return ok(["j1", "j2", "j3"].map((jobId) => ({ jobId, employer: "Acme", target: { postingUrl: `${host}/acme/${jobId === "j3" ? ID.replace("1111", "9999") : ID}` } })));
+    if (path === "/plans/j9/page")
+      return ok({ entries: JSON.parse(data).fields.map((f) => {
+        const value = ANSWERS[f.label.replace(/\s*\*$/, "")] ?? null;
+        return { ...entry(f.ref, f.kind === "file" ? "file" : f.options?.length ? "select" : "text", value), label: f.label, status: value || f.kind === "file" ? "fill" : "needs-you" };
+      }) });
     if (path === "/plans/j1") return ok({ entries: PLANS[site] });
     if (path.endsWith("/resume.pdf")) return { status: 200, pdf: true };
     return ok({});
@@ -78,6 +99,8 @@ async function open(site, { token = "t", leverAnswer = "thanks" } = {}) {
   await context.route("**/*", (route) => {
     const url = new URL(route.request().url());
     const html = (body) => route.fulfill({ contentType: "text/html", body });
+    if (url.hostname === "apply.example") return html(LIST);
+    if (url.hostname === "www.google.com") return html(GOOGLE);
     if (url.pathname.endsWith("/thanks")) return html("<body><h1>Application submitted!</h1>");
     if (site === "lever" && route.request().method() === "POST")
       return leverAnswer === "thanks" ? html(`<script>location.href = "/acme/${ID}/thanks"</script>`) : html(LEVER.replace("<h1>", "<p>There was an error verifying your application. Please try again.</p><h1>"));
@@ -100,7 +123,7 @@ async function open(site, { token = "t", leverAnswer = "thanks" } = {}) {
       [script],
     ).catch(() => {});
   });
-  await page.goto(`${host}/acme/${ID}`);
+  await page.goto(site === "list" ? `${host}/#phone` : `${host}/acme/${ID}`);
   const says = (text) => page.waitForFunction((t) => document.getElementById("ac-phone")?.textContent.includes(t), text, { timeout: 30_000 }).catch(async () => {
     throw new Error(`Never said "${text}", but: ${await page.evaluate(() => document.getElementById("ac-phone")?.textContent)} ${errors}`);
   });
@@ -108,6 +131,28 @@ async function open(site, { token = "t", leverAnswer = "thanks" } = {}) {
 }
 
 await Promise.all([
+  (async () => {
+    const { page, calls, says } = await open("list");
+    await page.waitForTimeout(1_000);
+    await page.click("a");
+    await says("Google: Engineer");
+    await page.waitForTimeout(2_500);
+    assert.ok(!calls.some((c) => c.includes("/plans/")), "nothing is read before you tap");
+    await page.click("#apply");
+    await page.click("#ac-phone button");
+    await says("5 of 5 filled");
+    await page.click("#f button");
+    await says("open the application form");
+    await page.click("#ac-phone button");
+    await says("Expected salary");
+    await page.fill("[name=pay]", "100");
+    assert.ok(!calls.some((c) => c.includes("outcome")), "not marked before Submit");
+    await page.click("#g button");
+    await says("Marked as applied");
+    assert.deepEqual(await page.evaluate(() => window.sentWith), { first: "Testy", email: "testy@example.com", phone: "5550100", resume: "Testy_Resume_Acme.pdf", city: "Chennai", notice: "30 days", why: "Because.\nReally.", pay: "100" });
+    assert.ok(calls.includes('POST /kit/j9/outcome {"outcome":"applied"}'));
+    console.log("ok: a job tapped in the list is filled a page at a time where you're signed in, only when you tap");
+  })(),
   (async () => {
     const { page, calls, says } = await open("lever");
     await says("8 of 8 filled");

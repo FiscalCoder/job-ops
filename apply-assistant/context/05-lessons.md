@@ -73,6 +73,7 @@ Pitfalls already hit, so nobody hits them again. Newest topics are not first; se
 - heal.sh hands `$io` to uid 1000 before the look run; anything it writes there afterwards as root needs `chown 1000:1000`.
 
 - A run left to the owner becomes one they watch, and that mode lets Claude take over a stuck field: what it was held for is marked as tried first, or Claude is paid to try it again.
+- In a web component `document.activeElement` is the outer element: typing goes to the box inside only through its `shadowRoot.activeElement` (phone script).
 - SuccessFactors' privacy statement belongs to the country: choose the country first, then open and accept it. Something over a box can take the first click, so a box without the focus gets it before typing ("Retype Password" stayed empty).
 - Two password boxes don't make a sign-up page: Avature (Tesco) asks for a new account's password inside its long application form. Read as a sign-up, a refused page waited for an email never sent.
 - "There is an existing account" is for auto-apply to solve, not the person: "Forgot your password?", the emailed link, a new password kept for the site, then the form again (the owner's call, 2027-01-02).

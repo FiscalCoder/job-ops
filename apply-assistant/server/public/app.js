@@ -2,6 +2,7 @@
 // Talks only to this server's API with your Job Ops session token. Every value is rendered with
 // textContent, never as HTML.
 
+import { createPhoneList } from "./phone.js";
 import { createProgress } from "./progress.js";
 import { createTimeline } from "./timeline.js";
 
@@ -107,7 +108,8 @@ async function raw(path) {
 
 // ---- views & routing -------------------------------------------------------------------
 
-const VIEWS = ["login", "queue", "bank", "timeline", "progress"];
+const VIEWS = ["login", "queue", "phone", "bank", "timeline", "progress"];
+const loadPhoneList = createPhoneList({ api, el });
 const timeline = createTimeline({ api, raw, el, go });
 const progress = createProgress({ api, el, toast });
 
@@ -132,6 +134,9 @@ async function route() {
     if (view === "progress") {
       show("progress");
       await progress.loadProgress($("progress-box"));
+    } else if (view === "phone") {
+      show("phone");
+      await loadPhoneList($("phone-box"));
     } else if (view === "timeline") {
       show("timeline");
       if (arg) await timeline.loadJob($("timeline-box"), arg);

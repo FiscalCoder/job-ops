@@ -12,6 +12,7 @@
       <h1>Apply Assistant</h1>
       <nav id="tabs" hidden>
         <button type="button" data-tab="queue" class="tab">Queue</button>
+        <button type="button" data-tab="phone" class="tab">On your phone</button>
         <button type="button" data-tab="bank" class="tab">Answer bank</button>
         <button type="button" data-tab="timeline" class="tab">Timeline</button>
         <button type="button" data-tab="progress" class="tab">Progress</button>
@@ -43,6 +44,16 @@
         </div>
         <div id="queue-list" class="card"></div>
         <div id="plan" class="card" hidden></div>
+      </section>
+
+      <section id="phone" hidden>
+        <div class="section-head">
+          <div>
+            <h2>On your phone</h2>
+            <p class="muted">Jobs the server can't send by itself. Open this page in the phone's Firefox and tap one.</p>
+          </div>
+        </div>
+        <div id="phone-box" class="card"></div>
       </section>
 
       <section id="progress" hidden>
