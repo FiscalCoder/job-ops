@@ -93,7 +93,7 @@ async function start() {
   // From before there were users: one answer, one remembered answer, one trace event.
   db.exec(`insert into answer_bank (key, value, updated_by) values ('identity.first_name', 'Bharghav', 'you');
            insert into learned_answers (question_norm, label, field_type, answer_json, how)
-             values ('postal code', 'Postal Code', 'text', '"600100"', 'edited');
+             values ('postal code', 'Postal Code', 'text', '"12345"', 'edited');
            insert into trace_events (job_id, ts, source, kind, message)
              values ('job-yours', '2026-10-20T10:00:00Z', 'server', 'plan', 'Plan built before users');`);
   const dir = mkdtempSync(path.join(tmpdir(), "users-trace-"));
@@ -194,7 +194,7 @@ describe("several users on one apply-assistant", () => {
       ).status,
     ).toBe(200);
     expect((await you("GET", "/learned")).body.data.map((a: any) => a.value)).toEqual([
-      "600100",
+      "12345",
     ]);
     expect((await friend("GET", "/learned")).body.data.map((a: any) => a.value)).toEqual([
       "110001",

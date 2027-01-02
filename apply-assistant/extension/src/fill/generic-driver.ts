@@ -535,7 +535,7 @@ export class GenericDriver extends TrustedDriver {
           attachedBefore.add(resume);
           this.doneOnPage.add(fileKey);
           // The file is in either way; a Next that stays closed is said when going on.
-          await this.openUpload(entry.ref, resume).catch(() => undefined);
+          await this.openUpload(entry.ref, resume, entry.label).catch(() => undefined);
         }
         return attached;
       }
@@ -547,18 +547,19 @@ export class GenericDriver extends TrustedDriver {
 
   /**
    * The file is in, but the part of the form with it and its Next is still closed: a person opens
-   * it with the page's own "Upload your resume" (Avature). That button is clicked, with the
+   * it with the page's own "Upload your resume" (Avature), or one named like the field ("From
+   * device"). That button is clicked, with the
    * computer's file window kept shut, and the file goes in again, now with the part open.
    */
-  private async openUpload(ref: string, resume: ResumeFile): Promise<void> {
+  private async openUpload(ref: string, resume: ResumeFile, label: string): Promise<void> {
     await sleep(UPLOAD_SETTLE_MS);
     if ((await this.frame.evaluate(readOnward)) || !(await this.frame.evaluate(readOnward, true))?.hidden) return;
-    const found = await this.frame.evaluate((ms) => {
+    const found = await this.frame.evaluate((ms, label) => {
       for (const old of document.querySelectorAll("[data-ac-upload]")) old.removeAttribute("data-ac-upload");
       const [button] = [...document.querySelectorAll<HTMLElement>("a, button, label, [role='button']")].filter((b) => {
         const words = (b.innerText || b.textContent || b.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
         const box = b.getBoundingClientRect();
-        return box.width > 1 && box.height > 1 && !b.closest("header, nav, footer") && /\b(upload|attach|choose|select|browse|add)\b.{0,30}\b(resume|cv|file|curriculum)/i.test(words) && !/linkedin|indeed|dropbox|google|drive|another|remove/i.test(words);
+        return box.width > 1 && box.height > 1 && !b.closest("header, nav, footer") && (words.toLowerCase() === label || /\b(upload|attach|choose|select|browse|add)\b.{0,30}\b(resume|cv|file|curriculum)/i.test(words)) && !/linkedin|indeed|dropbox|google|drive|another|remove/i.test(words);
       });
       if (!button) return false;
       const shut = (e: Event) => e.target instanceof HTMLInputElement && e.target.type === "file" && e.preventDefault();
@@ -566,7 +567,7 @@ export class GenericDriver extends TrustedDriver {
       setTimeout(() => document.removeEventListener("click", shut, true), ms);
       button.setAttribute("data-ac-upload", "1");
       return true;
-    }, UPLOAD_SETTLE_MS * 2);
+    }, UPLOAD_SETTLE_MS * 2, label.replace(/\s*\*\s*$/, "").trim().toLowerCase());
     if (!found) return;
     await this.frame.click("[data-ac-upload]");
     await sleep(UPLOAD_SETTLE_MS / 3);
