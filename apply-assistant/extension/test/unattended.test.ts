@@ -15,6 +15,11 @@ describe("a window that asks where you live before the sign-up (Microsoft)", () 
     expect(document.querySelector("[data-ac-wall=country]")?.getAttribute("role")).toBe("combobox");
     expect(document.querySelector("[data-ac-wall=submit]")?.textContent).toBe("Submit");
   });
+  it("its offers of emails aren't ticked, though their ids say consent", () => {
+    document.body.innerHTML = ask("Sign-up").replace("<button>", '<div><input type="checkbox" id="campaign_consent" aria-label="Yes, I would like to receive electronic communications"></div><div><input type="checkbox" id="alerts_consent" aria-label="Yes, I would like to receive email notifications when new jobs open"></div><div><input type="checkbox" id="t" aria-label="I agree to the privacy notice"></div><button>');
+    readWall();
+    expect([...document.querySelectorAll("[data-ac-wall=terms]")].map((b) => b.id)).toEqual(["t"]);
+  });
   it("an address form's country list isn't", () => {
     document.body.innerHTML = ask("Your address");
     expect(readWall().kind).toBeNull();

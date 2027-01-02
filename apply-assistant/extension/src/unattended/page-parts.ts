@@ -185,7 +185,7 @@ export function readWall(): Wall {
         `${labelOf(box)} ${box.closest("label, div")?.textContent ?? ""}`,
       ).slice(0, 600);
       if (
-        /market|newsletter|job alerts?|promot|offers|sms|text message|remember me|keep me/i.test(label)
+        /market|newsletter|job alerts?|promot|offers|sms|text message|like to receive|email notifications|remember me|keep me/i.test(label)
       )
         continue;
       // Workday's own box to make the account says only "Yes" or "I accept"; any box the site
