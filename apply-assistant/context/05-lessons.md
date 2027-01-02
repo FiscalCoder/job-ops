@@ -43,6 +43,7 @@ Pitfalls already hit, so nobody hits them again. Newest topics are not first; se
 - Oracle Recruiting answers its validation-only calls with 400 even when all is well ("IRC-Education Validation Successful (IRC--1)"): no failure. "ORA_ATTACHMENT_LIMIT_EXCEEDED" means earlier tries left files on the draft.
 - A field that shows the right text isn't always answered: Oracle's lists keep typed text that was never picked, and say so only at Submit (`aria-expanded` or `aria-invalid` still true).
 - Workday was down for everyone on the afternoon of 2027-01-02 (406, "currently unavailable"): such jobs are put back a day later by themselves.
+- Eightfold opens a "Data Privacy Agreement" window as a file is attached; until its button (I Agree, or Confirm) is pressed the resume isn't in. Some say in it that job recommendations come by email: a notice with no way out, needed to apply, and the owner OK'd it. Marketing or a newsletter is still never agreed to.
 - This repo is public: sample values in tests are made up, never copied from a trace (postal code, city, phone).
 - Company boards write places short ("Pune", "Bengaluru - BLR1", "Remote - India"): the location filter dropped them until 2027-01-02 (`cityIsIn`, `saysRemote` in `shared/src/job-matching-guards.ts`).
 - The 52 boards selected on 2026-12-19 brought 2 jobs in two weeks: mostly US companies, and the 24-hour window hid every job that was already open.

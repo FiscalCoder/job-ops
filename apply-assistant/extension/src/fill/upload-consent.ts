@@ -19,7 +19,9 @@ export function readUploadConsent(): string | null {
     const text = (box.textContent ?? "").replace(/\s+/g, " ");
     if (!/privacy|personal (data|information)/i.test(text) || /\bcookies?\b|marketing|newsletter|job alerts?|promotion/i.test(text)) continue;
     const buttons = [...box.querySelectorAll("button, [role='button']")].filter(shown);
-    const agree = buttons.filter((b) => AGREE.test(name(b)));
+    // "Confirm" only where the words ask to agree (Applied Materials).
+    const asks = /\bagree to\b.{0,80}\b(privacy|personal)/i.test(text);
+    const agree = buttons.filter((b) => AGREE.test(name(b)) || (asks && /^confirm$/i.test(name(b))));
     if (agree.length !== 1 || buttons.some((b) => b !== agree[0] && !LEAVE.test(name(b)))) continue;
     agree[0]?.setAttribute("data-ac-consent", "1");
     return name(agree[0] as Element);

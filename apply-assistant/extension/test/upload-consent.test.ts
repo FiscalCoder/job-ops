@@ -24,6 +24,14 @@ describe("readUploadConsent", () => {
     expect(document.querySelector("[data-ac-consent]")?.id).toBe("yes");
   });
 
+  it("marks Confirm where that's how the privacy policy is agreed to (Applied Materials)", () => {
+    const confirm = `<button aria-label="Close"></button><button>Cancel</button><button id="yes">Confirm</button>`;
+    expect(read(`<p>You will also receive job recommendations by email.</p><p>Please confirm that you agree to the Data Privacy Policy.</p>${confirm}`)).toBe("Confirm");
+    // Confirm of something that isn't an agreement, or that signs you up for marketing: left alone.
+    expect(read(`<p>Remove your personal information?</p>${confirm}`)).toBeNull();
+    expect(read(`<p>Please confirm that you agree to our privacy policy and newsletter.</p>${confirm}`)).toBeNull();
+  });
+
   it("leaves alone anything else: hidden, about something else, marketing, a field, another choice", () => {
     expect(read(WORDS + BUTTONS, "hidden")).toBeNull();
     expect(read(`<p>Withdraw your application?</p>${BUTTONS}`)).toBeNull();
