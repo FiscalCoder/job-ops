@@ -8,7 +8,7 @@ import type { PlanEntry } from "./planner.js";
 /**
  * What a field showed in the end, when that wasn't what was planned: "Are you legally able to work
  * in India?" planned as "India", and Claude, on the page, set it to "Yes". Kept per job, so the next
- * visit (the server's, or the phone's) plans "Yes" and the plain filler sets it: no Claude. The
+ * visit (the server's, or the phone's; what you changed on the phone counts too) plans "Yes" and the plain filler sets it: no Claude. The
  * value is kept and not the clicks: those break when the page changes. Used only while the plan
  * itself still says what it said then, so an answer you correct comes first.
  */
@@ -68,7 +68,7 @@ export function createSettled(store: ClaudeAnswersRepo) {
         optionValues: listed.length ? listed.map((o) => o.value) : null,
         actionClass: entry.actionClass === "auto" ? "confirm" : entry.actionClass,
         reason: "What this field took the last time this form was opened",
-        check: "Claude set this on the page last time",
+        check: "Set on the page last time",
       };
     },
   };

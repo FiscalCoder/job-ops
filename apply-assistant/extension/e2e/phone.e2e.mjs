@@ -69,7 +69,7 @@ const COMPANY = `<!doctype html><body><h1>Apply</h1><form id="c"><label>Email <i
 document.getElementById("shift").oninput = (e) => { e.target.value = ""; };
 document.getElementById("opener").onclick = () => { document.getElementById("menu").innerHTML = '<div role="option">Early</div><div role="option">Late</div>';
   for (const o of document.querySelectorAll("#menu div")) o.onclick = () => { document.getElementById("shift").value = o.textContent; document.getElementById("menu").innerHTML = ""; }; };
-document.getElementById("c").onsubmit = (e) => { e.preventDefault(); window.sentWith = { email: document.querySelector("[name=email]").value, shift: document.getElementById("shift").value }; document.body.innerHTML = "<h1>Thank you for applying</h1>"; };
+document.getElementById("c").onsubmit = (e) => { e.preventDefault(); sessionStorage.sent = JSON.stringify({ email: document.querySelector("[name=email]").value, shift: document.getElementById("shift").value }); location.href = "/done"; };
 </script>`;
 const LIST = `<!doctype html><body><a href="https://www.google.com/about/careers/applications/jobs/1" data-phone-job="j9" data-name="Google: Engineer">Google: Engineer</a>`;
 const ANSWERS = { "First name": "Testy", Email: "testy@example.com", Phone: "5550100", City: "Chennai", "Notice period": "30 days", "Why this role?": "Because.\nReally.", "Preferred rota": "Late" };
@@ -109,7 +109,7 @@ async function open(site, { token = "t", leverAnswer = "thanks", started } = {})
     const url = new URL(route.request().url());
     const html = (body) => route.fulfill({ contentType: "text/html", body });
     if (url.hostname === "apply.example") return html(LIST);
-    if (url.hostname === "careers.example.net") return html(COMPANY);
+    if (url.hostname === "careers.example.net") return html(url.pathname === "/done" ? "<!doctype html><body><h1>Thank you for applying</h1>" : COMPANY);
     if (url.hostname === "www.google.com") return html(GOOGLE);
     if (url.pathname.endsWith("/thanks")) return html("<body><h1>Application submitted!</h1>");
     if (site === "lever" && route.request().method() === "POST")
@@ -157,8 +157,8 @@ await Promise.all([
     assert.ok(!calls.some((c) => c === "POST /recipes" || c.startsWith("POST /recipes ")), "how it went on the phone isn't counted against the site's steps");
     await page.click("#c button");
     await says("Marked as applied");
-    assert.deepEqual(await page.evaluate(() => window.sentWith), { email: "testy@example.com", shift: "Late" });
-    console.log("ok: any company's form, with the steps saved for that site");
+    assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.sent)), { email: "testy@example.com", shift: "Late" });
+    console.log("ok: any company's form, with the steps saved for that site; a thank-you on a page of its own counts");
   })(),
   (async () => {
     const { page, calls, says } = await open("company", { started: { jobId: "j9", name: "Other Co: Engineer", at: Date.now() } });
@@ -185,6 +185,13 @@ await Promise.all([
     await page.click("#ac-phone button");
     await says("Expected salary");
     await page.fill("[name=pay]", "100");
+    await page.waitForTimeout(4_500);
+    const told = () => calls.filter((c) => c.startsWith("POST /trace/")).join("\n");
+    assert.match(told(), /"kind":"phone-filled","stepSeq":null,"message":"On the phone: 5 of 5 filled"/);
+    assert.match(told(), /yours: Expected salary/);
+    assert.match(told(), /Expected salary: changed to \\"100\\" \(it had \\"\\"\)/);
+    assert.match(told(), /POST \/trace\/snapshots .*"kind":"dom","content"/);
+    assert.ok(calls.some((c) => c.startsWith("POST /plans/j9/settled ") && c.includes('"planned":null,"value":"100"')), "what you put is planned that way if you come back");
     assert.ok(!calls.some((c) => c.includes("outcome")), "not marked before Submit");
     await page.click("#g button");
     await says("Marked as applied");

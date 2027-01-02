@@ -2,7 +2,7 @@
 // page snapshots. Snapshots open in a sandboxed frame: nothing in them can run.
 // Every value is rendered with textContent, never as HTML.
 
-const FAILURES = new Set(["step-failed", "stall", "error", "trace-problem"]);
+const FAILURES = new Set(["step-failed", "phone-failed", "stall", "error", "trace-problem"]);
 // The page's own errors: often harmless (analytics, sign-in checks), sometimes the cause.
 const PAGE_ISSUES = new Set(["console-error", "request-failed", "http-error"]);
 

@@ -5,7 +5,10 @@ import { helpPicking, siteHelp } from "../fill/run-page";
 import type { PlanEntry } from "../fill/supervisor";
 import { CONFIRMATION, type FormDriver, type ResumeFile, sleep } from "../fill/trusted";
 import { ApplyClient } from "../lib/api";
+import { plainUrl } from "../fill/run-trace";
 import { recipeHost } from "../fill/site-help";
+import { captureDom, MAX_DOM_CHARS } from "../trace/dom";
+import { errorText, TraceRecorder } from "../trace/recorder";
 import { phonePage } from "./page";
 
 /**
@@ -52,6 +55,8 @@ interface Started {
   readonly jobId: string;
   readonly name: string;
   readonly at: number;
+  /** The site a page of it was filled on: its thank-you may come on a page of its own. */
+  readonly filledOn?: string;
 }
 
 /** A page's answers may need Claude. */
@@ -98,6 +103,59 @@ const api = async <T>(route: string, body?: unknown): Promise<T> => (JSON.parse(
 const client = new ApplyClient("", null, async (route, init) =>
   new Response((await send(String(route), init?.body ? JSON.parse(String(init.body)) : undefined)).text),
 );
+
+/**
+ * What happens to a job here goes to its timeline, like the server's own runs: what was filled,
+ * what wasn't and why, what you changed, with the page itself when something went wrong. Only from
+ * the moment a form is filled: nothing about other pages, and passwords and codes never.
+ */
+let trace: TraceRecorder | null = null;
+const traceOf = (jobId: string): TraceRecorder => {
+  if (trace?.jobId !== jobId) trace = new TraceRecorder(client, jobId);
+  return trace;
+};
+addEventListener("pagehide", () => void trace?.flush());
+const keepPage = (why: string): void => {
+  const html = captureDom(MAX_DOM_CHARS)?.html;
+  void trace?.snapshot(`phone: ${why}`.slice(0, 200), async () => ({ html, url: plainUrl(location.href) }));
+};
+
+/** Never recorded, whatever the form calls them. */
+const SECRET = /pass(word|code|phrase)|\botp\b|one.?time|verification code|security code/i;
+/** The same answer, written the site's way ("555-0100"). */
+const bare = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+/** Quick, as you may press Next right after a change. */
+const CHANGES_MS = 700;
+let watching = 0;
+/** What you change after a fill: shows what it got wrong, and is planned that way if you come back. */
+async function watchChanges(driver: FormDriver, entries: readonly PlanEntry[], jobId: string): Promise<void> {
+  const mine = ++watching;
+  const path = location.pathname;
+  const fields = entries.filter((e) => e.type !== "file" && e.label.trim() && !SECRET.test(e.label));
+  const read = (e: PlanEntry) => driver.readBack(e).catch(() => "");
+  const known = new Map(await Promise.all(fields.map(async (e) => [e, await read(e)] as const)));
+  const typing = new Map<PlanEntry, string>();
+  for (;;) {
+    await sleep(CHANGES_MS);
+    // Another page's fields can have the same names.
+    if (mine !== watching || location.pathname !== path) return;
+    for (const entry of fields) {
+      const now = (await read(entry)).trim();
+      const was = (known.get(entry) ?? "").trim();
+      if (!now || bare(now) === bare(was)) typing.delete(entry);
+      // Still being typed: once it stays the same between two looks.
+      else if (typing.get(entry) !== now) typing.set(entry, now);
+      else {
+        typing.delete(entry);
+        known.set(entry, now);
+        trace?.event("phone-changed", `${entry.label}: changed to "${now.slice(0, 300)}" (it had "${was.slice(0, 300)}")`, {
+          data: { ref: entry.ref, type: entry.type, planned: entry.value, source: entry.source },
+        });
+        void client.settled(jobId, { ref: entry.ref, label: entry.label, planned: entry.value, value: now }).catch(() => {});
+      }
+    }
+  }
+}
 
 async function resumeOf(jobId: string): Promise<ResumeFile> {
   const { response, headers } = await send(`/jobs/${encodeURIComponent(jobId)}/resume.pdf`, undefined, true);
@@ -148,6 +206,7 @@ async function fillAll(driver: FormDriver, entries: readonly PlanEntry[], resume
   const files = entries.filter((e) => e.type === "file" && e.status === "fill");
   const fields = entries.filter((e) => e.type !== "file" && e.status === "fill" && e.value !== null);
   const failed = new Map<string, string>();
+  const log = traceOf(jobId);
   const put = async (entry: PlanEntry): Promise<void> => {
     const filled = await driver.fill(entry, entry.type === "file" ? "resume" : entry.value, resume);
     const done = filled.ok ? filled : ((await driver.rescue?.(entry, entry.value, filled.reason).catch(() => null)) ?? filled);
@@ -164,6 +223,17 @@ async function fillAll(driver: FormDriver, entries: readonly PlanEntry[], resume
   const open = entries.filter((e) => e.required && e.status === "needs-you").map((e) => e.label.slice(0, 60));
   const left = [...failed.values(), ...open];
   const all = files.length + fields.length;
+  for (const entry of entries) {
+    const reason = failed.get(entry.ref);
+    if (!reason) continue;
+    const shown = await driver.readBack(entry).catch(() => null);
+    log.event("phone-failed", reason, { data: { ref: entry.ref, type: entry.type, widget: entry.widget, wanted: entry.value, shown, source: entry.source } });
+  }
+  log.event("phone-filled", `On the phone: ${all - failed.size} of ${all} filled${open.length ? `; yours: ${open.join(", ")}` : ""}`, {
+    data: { url: plainUrl(location.href), browser: navigator.userAgent, entries: entries.map((e) => ({ label: e.label, ref: e.ref, type: e.type, status: e.status, source: e.source })) },
+  });
+  if (left.length) keepPage(`${left.length} left after filling`);
+  void watchChanges(driver, entries, jobId);
   return { left, said: `${all - failed.size} of ${all} filled.${left.length ? `\nYours to do:\n- ${left.join("\n- ")}` : ""}` };
 }
 
@@ -176,12 +246,17 @@ async function fillHere(): Promise<void> {
   const form = isLever ? leverFormUrl(location.href) : ashbyFormUrl(location.href);
   if (new URL(form).pathname.replace(/\/$/, "") !== location.pathname.replace(/\/$/, "")) return location.assign(form);
   tell(`Filling for ${job.employer}…`);
+  traceOf(job.jobId).event("phone-started", `Filling on the phone: ${plainUrl(location.href)}`);
   const [{ entries }, resume] = await Promise.all([
     api<{ entries: PlanEntry[] }>(`/plans/${encodeURIComponent(job.jobId)}`),
     resumeOf(job.jobId),
   ]);
   const driver: FormDriver | null = isLever ? await LeverDriver.attach(phonePage) : await AshbyDriver.attach(phonePage);
-  if (!driver) return tell("Apply Copilot: the form didn't show. Reload the page to try again.");
+  if (!driver) {
+    traceOf(job.jobId).event("phone-failed", "The form didn't show", { data: { url: plainUrl(location.href) } });
+    keepPage("the form didn't show");
+    return tell("Apply Copilot: the form didn't show. Reload the page to try again.");
+  }
 
   const { said } = await fillAll(driver, entries, resume, job.jobId);
   const sending: Sending = { jobIds: jobs.map((j) => j.jobId), posting: postingOf(location.href), at: Date.now() };
@@ -192,19 +267,25 @@ async function fillHere(): Promise<void> {
 
 /** A site with your own account: offered on each page, filled only when you tap. */
 async function offerHere(job: Started): Promise<void> {
-  let filled = false;
+  let filled = job.filledOn === location.hostname;
   let stopped = false;
-  let thanked = CONFIRMATION.test(document.body.innerText);
+  let thanked = !filled && CONFIRMATION.test(document.body.innerText);
   const fill = async (): Promise<void> => {
     tell(`${job.name}: reading this page…`);
+    traceOf(job.jobId).event("phone-started", `Filling on the phone: ${plainUrl(location.href)}`);
     const driver = await GenericDriver.attach(phonePage);
-    if (!driver) return offer("No form on this page yet. Open the application form, then tap.");
+    if (!driver) {
+      traceOf(job.jobId).event("phone-failed", "No form was found on this page", { data: { url: plainUrl(location.href), frames: document.querySelectorAll("iframe").length } });
+      keepPage("no form found");
+      return offer("No form on this page yet. Open the application form, then tap.");
+    }
     // shortcut: one entry per job and degree isn't added (run-page.ts does): yours, until a site asks for it here.
     const [{ entries }, resume] = await Promise.all([
       driver.readPage().then((page) => api<{ entries: PlanEntry[] }>(`/plans/${encodeURIComponent(job.jobId)}/page`, page)),
       resumeOf(job.jobId),
     ]);
     filled = true;
+    GM_setValue("started", { ...job, filledOn: location.hostname } satisfies Started);
     helpPicking(driver, client, job.jobId);
     // A site's saved steps, but no new ones from Claude: what they can't set is quicker by hand.
     // How they went here isn't counted: this stand-in browser can do less than the server's.
@@ -215,6 +296,8 @@ async function offerHere(job: Started): Promise<void> {
   const offer = (text: string): void => tell(`${job.name}\n${text}`, () => void run(fill), "Fill this page", stop);
   const stop = (): void => {
     stopped = true;
+    watching++;
+    trace?.event("phone-ended", "You stopped it for this job");
     GM_setValue("started", null);
     document.getElementById("ac-phone")?.remove();
   };
@@ -228,6 +311,7 @@ async function offerHere(job: Started): Promise<void> {
     thanked = thanks;
   }
   if (stopped) return;
+  traceOf(job.jobId).event("phone-ended", "The site confirmed the application");
   await api(`/kit/${encodeURIComponent(job.jobId)}/outcome`, { outcome: "applied" });
   GM_setValue("started", null);
   tell("Sent. Marked as applied in Job Ops.");
@@ -240,6 +324,8 @@ async function watchForThanks(sending: Sending, saidBefore: boolean): Promise<vo
   while (!CONFIRMATION.test(document.body.innerText)) {
     if (!refused && REFUSED.test(document.body.innerText)) {
       refused = true;
+      trace?.event("phone-failed", REFUSAL);
+      keepPage("refused at Submit");
       tell(REFUSAL);
     }
     await sleep(WATCH_MS);
@@ -253,6 +339,7 @@ async function run(what: () => Promise<void>): Promise<void> {
   try {
     await what();
   } catch (error) {
+    trace?.event("phone-failed", `The script stopped: ${errorText(error)}`, { data: { url: plainUrl(location.href) } });
     tell(
       error instanceof NeedsLogin
         ? `Apply Copilot: open ${__SERVER__} in this browser and sign in, then reload this page.`
