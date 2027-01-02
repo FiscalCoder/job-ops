@@ -86,6 +86,7 @@ const app = createApp({
   db,
   authCacheSeconds: config.authCacheSeconds,
   accountKey: loadAccountKey(path.join(config.dataDir, ".account-key")),
+  phoneScript: path.resolve(config.dataDir, "phone.user.js"),
   claude: {
     messages: config.claude.apiKey
       ? new Anthropic({ apiKey: config.claude.apiKey }).messages

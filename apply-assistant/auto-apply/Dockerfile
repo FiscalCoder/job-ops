@@ -7,7 +7,7 @@ RUN cd apply-assistant/extension && npm ci --no-audit --no-fund --ignore-scripts
 COPY career-boards/greenhouse career-boards/greenhouse
 COPY apply-assistant/server/src apply-assistant/server/src
 COPY apply-assistant/extension apply-assistant/extension
-RUN cd apply-assistant/extension && npx wxt build --mode server
+RUN cd apply-assistant/extension && npx wxt build --mode server && node src/phone/build.mjs /src/phone.user.js
 
 FROM node:24.14.0-bookworm-slim
 ENV PLAYWRIGHT_BROWSERS_PATH=/browsers CHROMIUM=/usr/local/bin/chromium EXTENSION_DIR=/app/extension TZ=Asia/Kolkata
@@ -18,6 +18,7 @@ RUN npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1.59.1
   && apt-get install -y --no-install-recommends xvfb xauth openssl tzdata && rm -rf /var/lib/apt/lists/* \
   && ln -s "$(node -p "require('playwright').chromium.executablePath()")" "$CHROMIUM"
 COPY --from=extension /src/apply-assistant/extension/.output/chrome-mv3-server /app/extension
+COPY --from=extension /src/phone.user.js /app/phone.user.js
 COPY apply-assistant/server/src/links.ts apply-assistant/server/src/
 COPY apply-assistant/auto-apply/*.ts apply-assistant/auto-apply/practice*.mjs apply-assistant/auto-apply/
 RUN echo '{"type":"module"}' > apply-assistant/package.json && mkdir /state && chown node:node /state

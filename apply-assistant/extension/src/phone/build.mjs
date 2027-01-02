@@ -17,6 +17,8 @@ await build({
 // @namespace   ${server}
 // @version     1.${stamp.slice(0, 8)}.${Number(stamp.slice(8, 14))}
 // @description Fills Lever and Ashby forms with your saved answers and tailored resume. You press Submit.
+// @downloadURL ${server}/phone.user.js
+// @updateURL   ${server}/phone.user.js
 // @match       https://jobs.lever.co/*
 // @match       https://jobs.eu.lever.co/*
 // @match       https://jobs.ashbyhq.com/*

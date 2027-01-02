@@ -61,6 +61,11 @@ jobs:
           bash apply-assistant/keeper/install.sh
           bash apply-assistant/self-heal/install.sh
 
+      - name: Put the phone's script on the web server
+        run: |
+          docker run --rm auto-apply:new cat /app/phone.user.js | docker exec -i apply-assistant sh -c \
+            'cat > /data/phone.user.js.new && grep -q "==/UserScript==" /data/phone.user.js.new && mv /data/phone.user.js.new /data/phone.user.js'
+
       - name: Start the way out and install applying
         run: |
           mkdir -p /opt/auto-apply

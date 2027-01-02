@@ -81,6 +81,8 @@ export interface AppDeps {
   readonly authCacheSeconds: number;
   /** Seals the passwords of accounts made on application sites; tests leave it out. */
   readonly accountKey?: Buffer;
+  /** The phone's script (extension/src/phone/), put there by the auto-apply deploy. */
+  readonly phoneScript?: string;
   /**
    * Claude for unrecognised questions: each user's own key, or for Job Ops' admin the server's
    * (`messages`, null without one). Absent: no Claude at all.
@@ -125,6 +127,7 @@ export function createApp({
   db,
   authCacheSeconds,
   accountKey = randomBytes(32),
+  phoneScript,
   claude,
   log,
   trace = createTraceStore({
@@ -166,6 +169,13 @@ export function createApp({
   app.set("trust proxy", 1);
   app.use(securityHeaders);
   app.use(express.static(PUBLIC_DIR, { index: "index.html" }));
+  // Without a login: Violentmonkey installs and updates it from here, and it holds no secrets.
+  if (phoneScript)
+    app.get("/phone.user.js", (_req, res, next) => {
+      res.sendFile(phoneScript, { cacheControl: false }, (error) => {
+        if (error && !res.headersSent) next();
+      });
+    });
   app.use(createApiLimiter());
   // Lookup results can carry several job descriptions.
   app.use(express.json({ limit: "5mb" }));

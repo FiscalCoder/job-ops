@@ -1,4 +1,7 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/http/app.js";
 import type { JobOpsApi } from "../src/jobops/client.js";
@@ -34,9 +37,10 @@ function fakeJobOps(overrides: Partial<JobOpsApi> = {}): JobOpsApi {
 let close: (() => void) | undefined;
 afterEach(() => close?.());
 
-async function start(jobOps: JobOpsApi = fakeJobOps()) {
+async function start(jobOps: JobOpsApi = fakeJobOps(), phoneScript?: string) {
   const app = createApp({
     jobOps,
+    ...(phoneScript ? { phoneScript } : {}),
     db: openStore(":memory:"),
     authCacheSeconds: 60,
   });
@@ -207,6 +211,17 @@ describe("apply-assistant HTTP app", () => {
     expect(page.headers.get("x-content-type-options")).toBe("nosniff");
     const script = await call("/app.js");
     expect(script.headers.get("content-type")).toMatch(/javascript/);
+  });
+
+  it("gives the phone's script without a login, once a deploy has put it there", async () => {
+    const file = path.join(mkdtempSync(path.join(tmpdir(), "phone-script-")), "phone.user.js");
+    const { call } = await start(fakeJobOps(), file);
+    expect((await call("/phone.user.js")).status).toBe(401);
+    writeFileSync(file, "// ==UserScript==");
+    const script = await call("/phone.user.js");
+    expect(script.status).toBe(200);
+    expect(script.headers.get("content-type")).toMatch(/javascript/);
+    expect(await script.text()).toBe("// ==UserScript==");
   });
 
   it("slows down repeated failed sign-ins", async () => {
