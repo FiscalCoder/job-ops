@@ -73,6 +73,7 @@ Pitfalls already hit, so nobody hits them again. Newest topics are not first; se
 - heal.sh hands `$io` to uid 1000 before the look run; anything it writes there afterwards as root needs `chown 1000:1000`.
 
 - A run left to the owner becomes one they watch, and that mode lets Claude take over a stuck field: what it was held for is marked as tried first, or Claude is paid to try it again.
+- Cloudflare keeps `.js` files for four hours unless the server says `private, no-cache`: after a deploy the phone's script was still the old one (2027-01-02). Check what the public address serves, not the file on the server.
 - A second visit to a form cost as much Claude as the first (151 jobs measured on 2027-01-02: 10.6M tokens against 9.3M). Two causes, both fixed: every kept answer was thrown away when any saved answer was added (now only when what it rests on changed: `stillHolds`), and a field Claude set to something else than planned kept nothing (now its final value is planned next time: `settled.ts`). Keep results, not clicks: clicks break when the page changes, and only steps that set the owner's own answer are kept (`site_recipes`).
 - Measure reuse per job from `ai_calls`: group by gaps in time (it has no run id) and compare the stored prompts to see what changed between two visits.
 - In a web component `document.activeElement` is the outer element: typing goes to the box inside only through its `shadowRoot.activeElement` (phone script).

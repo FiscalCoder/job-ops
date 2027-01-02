@@ -169,11 +169,13 @@ export function createApp({
   // One hop: nginx (CloudPanel) is the only way in, so its X-Forwarded-For is the client.
   app.set("trust proxy", 1);
   app.use(securityHeaders);
-  app.use(express.static(PUBLIC_DIR, { index: "index.html" }));
+  // Cloudflare in front keeps a .js for four hours unless told not to: an update came hours late.
+  const fresh = { "cache-control": "private, no-cache" };
+  app.use(express.static(PUBLIC_DIR, { index: "index.html", setHeaders: (res) => void res.set(fresh) }));
   // Without a login: Violentmonkey installs and updates it from here, and it holds no secrets.
   if (phoneScript)
     app.get("/phone.user.js", (_req, res, next) => {
-      res.sendFile(phoneScript, { cacheControl: false }, (error) => {
+      res.sendFile(phoneScript, { cacheControl: false, headers: fresh }, (error) => {
         if (error && !res.headersSent) next();
       });
     });

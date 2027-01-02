@@ -211,6 +211,8 @@ describe("apply-assistant HTTP app", () => {
     expect(page.headers.get("x-content-type-options")).toBe("nosniff");
     const script = await call("/app.js");
     expect(script.headers.get("content-type")).toMatch(/javascript/);
+    // Cloudflare kept the old one for hours after an update.
+    expect(script.headers.get("cache-control")).toBe("private, no-cache");
   });
 
   it("gives the phone's script without a login, once a deploy has put it there", async () => {
@@ -222,6 +224,7 @@ describe("apply-assistant HTTP app", () => {
     expect(script.status).toBe(200);
     expect(script.headers.get("content-type")).toMatch(/javascript/);
     expect(await script.text()).toBe("// ==UserScript==");
+    expect(script.headers.get("cache-control")).toBe("private, no-cache");
   });
 
   it("slows down repeated failed sign-ins", async () => {
