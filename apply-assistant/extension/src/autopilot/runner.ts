@@ -65,6 +65,8 @@ export interface AutopilotDeps {
     readonly countStart: (jobId: string) => Promise<number>;
     /** Ends the run on screen, whatever it is stuck on. */
     readonly abandon: () => void;
+    /** The run on screen was left to you (hand-over.ts): it may take as long as you do. */
+    readonly isYours?: () => boolean;
   };
 }
 
@@ -242,7 +244,7 @@ export class Autopilot {
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<"late">((resolve) => {
-      timer = setTimeout(() => resolve("late"), JOB_LIMIT_MS);
+      timer = setTimeout(() => !away.isYours?.() && resolve("late"), JOB_LIMIT_MS);
     });
     const end = await Promise.race([this.runJob(item, status), late])
       .catch(async (error: unknown) => {

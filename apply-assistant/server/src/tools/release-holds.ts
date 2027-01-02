@@ -14,6 +14,8 @@ export const MAX_RELEASES = 2;
 /** Claude's share for the application was spent or Claude was away: both are back a day later. */
 const TEMPORARY = /application's budget|daily (limit|share|cap|token)|couldn't be reached|is still blank: /i;
 const TEMPORARY_MS = 24 * 3_600_000;
+/** Left open for you in auto-apply's browser (two hours, auto-apply/hand-over.ts): applied to again meanwhile, it could be sent twice. */
+const YOURS_MS = 130 * 60_000;
 const JOB_ID = /^[\w-]{1,64}$/;
 const SENT_BY_YOU = /^You submitted|^Marked Applied|^You clicked "[^"]*(submit|apply now|send|finish)/i;
 
@@ -41,6 +43,7 @@ export function releaseHolds(db: DatabaseSync, { userId, jobs, why, now = new Da
     if (!due) return [];
     const events = eventsOf.all(userId, id) as unknown as { ts: string; kind: string; message: string }[];
     if (events.some((e) => Date.parse(e.ts) >= since && SENT_BY_YOU.test(e.message))) return [];
+    if (events.some((e) => e.kind === "handed-over" && now.getTime() - Date.parse(e.ts) < YOURS_MS)) return [];
     if (events.filter((e) => e.kind === "requeued").length >= MAX_RELEASES) return [];
     if (!Number(clear.run(userId, id).changes)) return [];
     note.run(userId, id, now.toISOString(), `Back in the queue: ${why}`);

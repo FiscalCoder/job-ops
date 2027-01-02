@@ -15,7 +15,7 @@ WORKDIR /app
 # Playwright only brings the browser; the round uses the Puppeteer the extension uses.
 RUN npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1.59.1 puppeteer-core@25.12.0 \
   && npx playwright install --with-deps --no-shell chromium \
-  && apt-get install -y --no-install-recommends xvfb xauth openssl tzdata && rm -rf /var/lib/apt/lists/* \
+  && apt-get install -y --no-install-recommends xvfb xauth openssl tzdata x11vnc novnc websockify openbox && rm -rf /var/lib/apt/lists/* \
   && ln -s "$(node -p "require('playwright').chromium.executablePath()")" "$CHROMIUM"
 COPY --from=extension /src/apply-assistant/extension/.output/chrome-mv3-server /app/extension
 COPY --from=extension /src/phone.user.js /app/phone.user.js

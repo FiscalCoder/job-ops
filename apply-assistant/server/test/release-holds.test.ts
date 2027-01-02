@@ -26,6 +26,17 @@ it("puts a job back once what held it is fixed, never one that may have been sen
   expect(left()).toEqual(["by-hand", "other", "sending", "submitted", "theirs", "unconfirmed"]);
 });
 
+it("a form left open for you isn't applied to again meanwhile: it could be sent twice", () => {
+  const { db, attempt } = start();
+  const handed = (job: string, ts: string) => {
+    attempt(job, "held");
+    db.prepare("insert into trace_events (user_id, job_id, ts, source, kind, message) values ('u1', ?, ?, 'extension', 'handed-over', 'Left open for you')").run(job, ts);
+  };
+  handed("open", "2026-12-14T10:30:00Z");
+  handed("over", "2026-12-14T09:30:00Z");
+  expect(releaseHolds(db, { userId: "u1", jobs: ["open", "over"], why: "fixed", now })).toEqual(["over"]);
+});
+
 it("a job that keeps being held is put back twice at most", () => {
   const { db, attempt } = start();
   const again = () => {

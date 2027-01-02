@@ -102,6 +102,9 @@ export interface PickInput {
 }
 export type Pick = { readonly job: QueuedJob; readonly why: string } | { readonly job: null; readonly why: string };
 
+/** You finished it in the browser left open for you (extension hand-over.ts): it isn't one of auto-apply's for the day. */
+const FINISHED_BY_YOU = "Finished by you";
+
 export const applyingNow = (now: Date, timeZone: string): boolean => {
   const hour = localHour(now, timeZone);
   return hour >= FROM_HOUR && hour < UNTIL_HOUR;
@@ -208,7 +211,7 @@ export function pickJob(input: PickInput): Pick {
   const none = (why: string): Pick => ({ job: null, why });
   if (!input.extra && !applyingNow(now, timeZone)) return none(`Applications go out from ${FROM_HOUR}:00 to ${UNTIL_HOUR}:00`);
   const day = localDay(now, timeZone);
-  const sent = attempts.filter((a) => a.status !== "held" && !captchaAtSubmit(a) && !refusedAtSubmit(a) && localDay(utc(a.updatedAt), timeZone) === day).length;
+  const sent = attempts.filter((a) => a.status !== "held" && a.reason !== FINISHED_BY_YOU && !captchaAtSubmit(a) && !refusedAtSubmit(a) && localDay(utc(a.updatedAt), timeZone) === day).length;
   if (sent >= LIMITS.sentPerDay + (input.extra ?? 0) + (input.more ?? 0)) return none(`Today's ${sent} applications are sent`);
   const started = startedToday(input);
   const mostTries = LIMITS.startedPerDay + (input.extra ?? 0);

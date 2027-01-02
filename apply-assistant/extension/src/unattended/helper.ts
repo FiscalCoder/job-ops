@@ -19,6 +19,8 @@ export interface UnattendedHelp {
   sitePassword(host: string): Promise<string>;
   /** A look run (self-heal): every step is filled and recorded, the final Submit never clicked. */
   readonly looking?: boolean;
+  /** A stuck form is left to you in this browser instead of ending the run (hand-over.ts). */
+  readonly stays?: boolean;
 }
 
 /**
@@ -42,8 +44,9 @@ async function openLink(url: string): Promise<void> {
   await chrome.tabs.remove(tab.id).catch(() => {});
 }
 
-export function unattendedHelp(client: ApplyClient, jobId: string): UnattendedHelp {
+export function unattendedHelp(client: ApplyClient, jobId: string, stays = false): UnattendedHelp {
   return {
+    stays,
     async attempt(runId, status, reason = "") {
       try {
         await client.attempt(jobId, { runId, status, reason: reason.slice(0, 500) });

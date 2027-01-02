@@ -4,6 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { type Applied, applyingNow, type Attempt, claudeSpentToday, DAILY_CLAUDE, localDay, localHour, LIMITS, moreToday, NO_JOB_LEFT, openJobs, type Outcome, pickJob, type QueuedJob, summary, systemOf, type Tried } from "./pick.ts";
 import { confirmations, type InboxMessage } from "./confirm.ts";
+import { waitForYou } from "./hand-over.ts";
 import { withoutSentCopies } from "./sent-copies.ts";
 import { type Account, candidateHome, doTasks, type TaskEntry, type TaskField, workdayTasks, YOURS_TO_DO } from "./tasks.ts";
 
@@ -27,6 +28,9 @@ const STATE = process.env.STATE_DIR ?? "/state";
 const EXTENSION = process.env.EXTENSION_DIR ?? "/app/extension";
 const TIME_ZONE = process.env.TZ ?? "Asia/Kolkata";
 const LOG = path.join(STATE, "log.jsonl");
+/** Set while fewer than two stuck forms wait for you: this round's place, and where your phone reaches it. */
+const STAY = process.env.STAY ?? "";
+const PHONE_HOST = process.env.PHONE_HOST ?? "";
 const FIRST = path.join(STATE, "first");
 const SUMMARY = path.join(STATE, "summary-day");
 /** Task emails (tasks.ts), a line each: "<id> <day>" per try, two a day; "<id> clear" when nothing is left. */
@@ -114,7 +118,7 @@ async function everything(now: Date) {
 }
 
 async function openBrowser(withExtension = true): Promise<Browser> {
-  const profile = path.join(STATE, "profile");
+  const profile = process.env.PROFILE_DIR ?? path.join(STATE, "profile");
   mkdirSync(profile, { recursive: true });
   // Left by a browser that was cut off; its container is gone.
   for (const lock of ["SingletonLock", "SingletonCookie", "SingletonSocket"]) rmSync(path.join(profile, lock), { force: true });
@@ -150,7 +154,7 @@ const panels = async (browser: Browser, jobId: string): Promise<Page[]> =>
  * run instead: that emailed link of an application already sent, every step filled and recorded,
  * the final Submit never clicked (the extension's ?look=).
  */
-async function apply(jobId: string, link?: string): Promise<boolean> {
+async function apply(jobId: string, link?: string, stuck?: (browser: Browser, reason: string, ended: () => Promise<boolean>) => Promise<void>): Promise<boolean> {
   const browser = await openBrowser();
   try {
     const target = await browser.waitForTarget((t) => t.type() === "service_worker" && t.url().startsWith("chrome-extension://"), { timeout: 60_000 });
@@ -168,13 +172,24 @@ async function apply(jobId: string, link?: string): Promise<boolean> {
       link ? { jobId, link } : null,
     );
     const page = await browser.newPage();
-    await page.goto(`chrome-extension://${new URL(target.url()).host}/sidepanel.html?${link ? "look" : "unattended"}=${encodeURIComponent(jobId)}`);
+    await page.goto(`chrome-extension://${new URL(target.url()).host}/sidepanel.html?${link ? "look" : "unattended"}=${encodeURIComponent(jobId)}${stuck ? "&stays=1" : ""}`);
+    const ended = async (): Promise<boolean> => {
+      for (const panel of await panels(browser, jobId))
+        if (await panel.evaluate(() => /Autopilot finished/.test((globalThis as unknown as { document: { body: { innerText: string } } }).document.body.innerText)).catch(() => false)) return true;
+      return false;
+    };
     const until = Date.now() + JOB_MS;
     while (Date.now() < until && browser.connected) {
       await sleep(LOOK_MS);
       // The extension opens its tab again when it died, so it's looked for each time.
-      for (const panel of await panels(browser, jobId))
-        if (await panel.evaluate(() => /Autopilot finished/.test((globalThis as unknown as { document: { body: { innerText: string } } }).document.body.innerText)).catch(() => false)) return true;
+      if (await ended()) return true;
+      if (!stuck) continue;
+      for (const panel of await panels(browser, jobId)) {
+        const reason = await panel.evaluate(() => (globalThis as unknown as { document: { documentElement: { dataset: Record<string, string | undefined> } } }).document.documentElement.dataset.handedOver ?? "").catch(() => "");
+        if (!reason) continue;
+        await stuck(browser, reason, ended);
+        return true;
+      }
     }
     return false;
   } finally {
@@ -250,19 +265,38 @@ async function round(): Promise<void> {
   const connection = watchConnection();
   let finished = false;
   let broke = "";
+  const log = (ended: Ended): void =>
+    appendFileSync(LOG, `${JSON.stringify({ at: new Date().toISOString(), jobId: job.jobId, employer: job.employer, title: job.title, system: systemOf(job), ...ended } satisfies Tried)}\n`);
+  let yours = false;
+  const stuck = async (browser: Browser, reason: string, ended: () => Promise<boolean>): Promise<void> => {
+    yours = true;
+    connection.stop();
+    const end = await waitForYou(browser, {
+      slot: STAY,
+      host: PHONE_HOST,
+      // Logged first: once auto-apply.sh reads STAYS it looks at the log and starts the next round.
+      ready: (link) => {
+        log({ outcome: "held", reason });
+        process.stdout.write(`STAYS\tNeeds you: ${job.employer.replace(/\s+/g, " ")}\t${`${job.title}: ${reason}`.replace(/\s+/g, " ").slice(0, 300)}\t${link}\n`);
+      },
+      ended,
+      sent: async () => (await call<Attempt[]>(SERVER, "/attempts")).some((a) => a.jobId === job.jobId && a.status === "submitted"),
+    });
+    say(`waited for you: ${end}: ${job.jobId}`);
+  };
   try {
-    finished = await apply(job.jobId);
+    finished = await apply(job.jobId, undefined, STAY && PHONE_HOST ? stuck : undefined);
   } catch (error) {
     broke = `The browser failed: ${String(error).slice(0, 200)}`;
     say(broke);
   } finally {
     connection.stop();
   }
+  if (yours) return;
   // Held within seconds of the connection going: the watch hasn't seen it yet.
   const seen = await outcomeOf(job, finished, connection.wentAway() || !(await exitIp()));
   const ended = broke && seen.outcome === "nothing" ? { ...seen, reason: broke } : seen;
-  const entry: Tried = { at: new Date().toISOString(), jobId: job.jobId, employer: job.employer, title: job.title, system: systemOf(job), ...ended };
-  appendFileSync(LOG, `${JSON.stringify(entry)}\n`);
+  log(ended);
   say(`${ended.outcome}: ${job.jobId}`);
   // On your list, and something self-heal looks at, instead of quietly never applied to.
   const starts = history().filter((t) => t.jobId === job.jobId && (t.outcome === "offline" || t.outcome === "nothing")).length;

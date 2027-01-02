@@ -47,6 +47,8 @@ reset; touch "$t/exit-idle"; run 2; is "shown as offline but working: fine" '[ !
 reset; touch "$t/exit-off"; run 4; is "the other machine offline: told, nothing restarted, no case" '! ls "$t/home/state/"*.open 2>/dev/null && [ "$(count "docker restart")" = 0 ] && [ "$(grep -c "Needs a look" "$t/sent")" = 1 ]'
 reset; touch "$t/signed-out"; run 4; is "Tailscale signed out: told, nothing restarted" '[ "$(count "docker restart")" = 0 ] && grep -q "Needs a look: The exit" "$t/sent"'
 reset; touch "$t/down-ntfy" "$t/stuck" "$t/no-ntfy"; run 6; rm "$t/no-ntfy"; run; is "an alert that couldn't be sent is sent later" 'grep -q "Needs a look: Phone alerts" "$t/sent"'
+reset; (OUTBOX=$t/home/outbox; . "$here/tell.sh"; tell_link "Needs you: Acme" "GPA is empty" "http://100.64.0.1:6091/vnc.html?a=1"); run
+is "a message with a link opens it, and doesn't print it" 'grep -q "T=me .*TITLE=Needs you: Acme -e TEXT=GPA is empty -e LINK=http://100.64.0.1:6091/vnc.html?a=1 " "$t/topics"'
 reset; mkdir -p "$t/home/outbox"; printf 'Long\n%s\n' "$(head -c 6000 /dev/zero | tr '\0' x)" > "$t/home/outbox/1"; printf 'REFUSE\nx\n' > "$t/home/outbox/2"; printf 'After\nx\n' > "$t/home/outbox/3"; run
 is "a message too long is cut, one refused put aside: those after it still go out" 'grep -q "TITLE=Long" "$t/sent" && grep -q "TITLE=After" "$t/sent" && [ -e "$t/home/refused/2" ] && [ -z "$(ls "$t/home/outbox")" ]'
 reset; touch "$t/down-job-ops" "$t/deploying"; run 3; is "hands off during a deploy" '[ "$(count restart)" = 0 ]'

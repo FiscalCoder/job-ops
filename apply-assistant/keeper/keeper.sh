@@ -31,21 +31,22 @@ put() { printf '%s' "$2" > "$STATE/$1"; }
 send() {
   local topic=$TOPIC priority=3
   [ -z "$3" ] || { topic=$TOPIC-updates; priority=2; }
-  docker exec -e T="$topic" -e PRIORITY="$priority" -e TITLE="$1" -e TEXT="$2" job-ops node -e '
+  docker exec -e T="$topic" -e PRIORITY="$priority" -e TITLE="$1" -e TEXT="$2" -e LINK="${4:-}" job-ops node -e '
     fetch(process.env.NTFY_URL.replace(/\/+$/,""),{method:"POST",signal:AbortSignal.timeout(15000),headers:{authorization:"Bearer "+process.env.NTFY_TOKEN},
-    body:JSON.stringify({topic:process.env.T,title:process.env.TITLE,message:process.env.TEXT,priority:Number(process.env.PRIORITY)})}).then(r=>process.exit(r.ok?0:r.status>=400&&r.status<500&&![401,403,429].includes(r.status)?2:1),()=>process.exit(1))' >/dev/null 2>&1
+    body:JSON.stringify({topic:process.env.T,title:process.env.TITLE,message:process.env.TEXT,priority:Number(process.env.PRIORITY),...(process.env.LINK?{click:process.env.LINK,actions:[{action:"view",label:"Open",url:process.env.LINK}]}:{})})}).then(r=>process.exit(r.ok?0:r.status>=400&&r.status<500&&![401,403,429].includes(r.status)?2:1),()=>process.exit(1))' >/dev/null 2>&1
 }
 # What tell.sh left, from here and from the other scripts, oldest first; what can't be sent waits.
 # One message ntfy refuses (too long: over 4096 bytes) held up every one after it for two weeks: it's
 # cut short, and one still refused is put aside.
 flush() {
   [ -n "${TOPIC:-}" ] || return 0
-  local file text code quiet
+  local file text code quiet link
   for file in $(ls "$OUTBOX" 2>/dev/null | sort | head -n 20); do
     text=$(tail -n +2 "$OUTBOX/$file")
+    link=; [[ $file != *.link ]] || { link=${text%%$'\n'*}; text=${text#*$'\n'}; }
     [ "$(printf '%s' "$text" | wc -c)" -le 3500 ] || text="$(printf '%s' "$text" | head -c 3400 | iconv -c -f UTF-8 -t UTF-8)… (cut short)"
     quiet=; [[ $file != *.quiet ]] || quiet=1
-    code=0; send "$(head -n 1 "$OUTBOX/$file")" "$text" "$quiet" || code=$?
+    code=0; send "$(head -n 1 "$OUTBOX/$file")" "$text" "$quiet" "$link" || code=$?
     case $code in
       0) rm -f "$OUTBOX/$file" ;;
       2) say "ntfy refused a message: put aside"; mkdir -p "$DIR/refused"; mv "$OUTBOX/$file" "$DIR/refused/" ;;

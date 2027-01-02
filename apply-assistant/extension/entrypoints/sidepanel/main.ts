@@ -308,6 +308,7 @@ async function startLook(jobId: string) {
 }
 
 async function startAutopilot(only?: ReadonlySet<string>, look?: QueueItem) {
+  const stays = new URLSearchParams(location.search).has("stays");
   if (!client || autopilot?.running || activeRun) return;
   const statusBox = $("autopilot-status");
   const askBox = $("autopilot-ask");
@@ -351,7 +352,7 @@ async function startAutopilot(only?: ReadonlySet<string>, look?: QueueItem) {
       return new Promise<RunEnd>((resolve) => {
         void startFill(item, tabId, paged ?? null, {
           onEnd: resolve,
-          ...(only ? { unattended: look ? lookingHelp(unattendedHelp(api, item.jobId)) : unattendedHelp(api, item.jobId) } : {}),
+          ...(only ? { unattended: look ? lookingHelp(unattendedHelp(api, item.jobId)) : unattendedHelp(api, item.jobId, stays) } : {}),
         });
       });
     },
@@ -390,6 +391,7 @@ async function startAutopilot(only?: ReadonlySet<string>, look?: QueueItem) {
           unattended: {
             help: (jobId: string) => (look ? lookingHelp(unattendedHelp(api, jobId)) : unattendedHelp(api, jobId)),
             countStart: (jobId: string) => alive.start(jobId),
+            isYours: () => activeRun?.isYours ?? false,
             abandon: () => {
               activeRun?.abandon();
               closeActiveRun?.();

@@ -59,6 +59,11 @@ describe("which job the server applies to", () => {
     expect(pick({ queue, attempts: [attempt("one", "held")] }).job?.jobId).toBe("other");
   });
 
+  it("the ones you finished in the browser left open for you don't count for the day", () => {
+    const attempts = Array.from({ length: LIMITS.sentPerDay }, (_, i) => ({ ...attempt(`j${i}`, "submitted"), reason: "Finished by you" }));
+    expect(pick({ attempts }).job).not.toBeNull();
+  });
+
   it("a run by hand may go over the day's 15", () => {
     const attempts = Array.from({ length: LIMITS.sentPerDay }, (_, i) => attempt(`j${i}`, "submitted"));
     expect(pick({ attempts }).job).toBeNull();

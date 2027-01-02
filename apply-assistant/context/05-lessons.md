@@ -72,6 +72,7 @@ Pitfalls already hit, so nobody hits them again. Newest topics are not first; se
 - Code shared by the server and one-off scripts must not wait on an `unref()`'d timer: a script (retailor) exits mid-wait with code 13 ("unsettled top-level await").
 - heal.sh hands `$io` to uid 1000 before the look run; anything it writes there afterwards as root needs `chown 1000:1000`.
 
+- A run left to the owner becomes one they watch, and that mode lets Claude take over a stuck field: what it was held for is marked as tried first, or Claude is paid to try it again.
 - SuccessFactors' privacy statement belongs to the country: choose the country first, then open and accept it. Something over a box can take the first click, so a box without the focus gets it before typing ("Retype Password" stayed empty).
 - Two password boxes don't make a sign-up page: Avature (Tesco) asks for a new account's password inside its long application form. Read as a sign-up, a refused page waited for an email never sent.
 - "There is an existing account" is for auto-apply to solve, not the person: "Forgot your password?", the emailed link, a new password kept for the site, then the form again (the owner's call, 2027-01-02).

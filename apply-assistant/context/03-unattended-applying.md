@@ -4,7 +4,7 @@ The owner is offline from 2026-12-20 for about ten days and wants applications s
 
 ## Auto-apply (`apply-assistant/auto-apply/`)
 
-- `auto-apply.sh` (systemd, every 10 min) gets a 2-hour Job Ops login (`token.ts`, run in the `job-ops` container), then runs `apply.ts` in the `auto-apply` image with `--network container:auto-apply-exit`. One round at a time (`flock` on `/opt/auto-apply/state/lock`).
+- `auto-apply.sh` (systemd, every 10 min) gets a 200-minute Job Ops login (`token.ts`, run in the `job-ops` container), then runs `apply.ts` in the `auto-apply` image with `--network container:auto-apply-exit`. One round at a time (`flock` on `/opt/auto-apply/state/lock`).
 - Switch: Job Ops → Settings → Automatic runs → "Apply to jobs by itself" (`GET/PATCH /api/automation`). On since 2026-12-14 evening.
 - A round: confirmation emails for unconfirmed applications (`confirm.ts`) → hours check (09:00–22:00 IST) → exit IP check → Claude room (`claudeRoom`: stop at 90% 5-hour / 98% week; extra applications while the week is behind pace) → tasks employers set after the application (`tasks.ts`) → pick a job (`pick.ts`) → apply → record the outcome in `state/log.jsonl`.
 - `pick.ts` decides which job and how many (protected from self-heal):

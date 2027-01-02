@@ -42,6 +42,7 @@ import {
 } from "../unattended/gate";
 import { answerDialogs, UNDOES } from "../unattended/dialogs";
 import { type Notice, readNotice } from "./notice";
+import { FINISHED_BY_YOU, handsOver } from "../unattended/hand-over";
 import type { UnattendedHelp } from "../unattended/helper";
 import { ACCOUNT_EXISTS, fillNewPasswords, readSignInLink } from "../unattended/form-password";
 import { type Onward, readOnward } from "../unattended/page-parts";
@@ -278,7 +279,7 @@ export class RunController {
     private readonly onChange: (view: RunView) => void,
     private readonly trace: TraceRecorder,
     private readonly page: Page,
-    private readonly unattended: UnattendedHelp | null = null,
+    private unattended: UnattendedHelp | null = null,
   ) {
     if (unattended)
       this.limit = setTimeout(
@@ -1002,6 +1003,7 @@ export class RunController {
       .catch((error: unknown) =>
         this.trace.event("error", `Couldn't save why it was held: ${errorText(error)}`),
       );
+    if (!this.closed && !this.sent && this.unattended.stays && handsOver(reason)) return this.overToYou(this.unattended, reason);
     if (!this.closed) this.dispatch({ type: "abort" });
   }
 
@@ -1068,6 +1070,28 @@ export class RunController {
    * Unattended, the page is filled: sends it on when nothing on it would have needed you.
    * "sending" is saved before Submit is clicked, so it can't be sent twice, even after a crash.
    */
+  /** Set once a stuck form was left to you. */
+  private handedFrom: UnattendedHelp | null = null;
+
+  /** From here it's a run you watch: it fills the pages you go on to, and every click that sends is yours. */
+  private overToYou(help: UnattendedHelp, reason: string): void {
+    if (this.limit) clearTimeout(this.limit);
+    this.handedFrom = help;
+    this.unattended = null;
+    this.holding = false;
+    // What it got stuck on is yours: Claude isn't paid to try it again.
+    const waits = nextAction(this.state);
+    if (waits.kind === "wait-for-you") this.escalated.set(waits.step.seq, MAX_CLAUDE_TRIES);
+    this.trace.event("handed-over", `Left open for you: ${reason}`);
+    // auto-apply's round reads it here (apply.ts).
+    document.documentElement.dataset.handedOver = reason;
+    this.timer = setTimeout(() => void this.loop(), REVIEW_POLL_MS);
+  }
+
+  get isYours(): boolean {
+    return this.handedFrom !== null;
+  }
+
   private async sendOn(help: UnattendedHelp): Promise<void> {
     if (this.onward) return;
     // A field is being filled (Claude's read alongside came back while the review waited on the
@@ -2491,7 +2515,7 @@ export class RunController {
     const unanswered =
       step.entry.status === "needs-you" || step.value === null;
     // Work rights, pay and legal questions are never Claude's to settle without you.
-    if (unanswered && step.entry.required && this.unattended && SENSITIVE.test(`${step.entry.label} ${step.entry.reason ?? ""}`))
+    if (unanswered && step.entry.required && (this.unattended || this.handedFrom) && SENSITIVE.test(`${step.entry.label} ${step.entry.reason ?? ""}`))
       return false;
     if (unanswered && step.entry.required)
       return this.escalate(step, step.note ?? "no saved answer");
@@ -2631,6 +2655,7 @@ export class RunController {
     try {
       await this.logFinishedSteps();
       await this.client.completeRun(this.runId, outcome);
+      if (outcome === "submitted") await this.handedFrom?.attempt(this.runId, "submitted", FINISHED_BY_YOU);
       this.notice =
         outcome === "submitted"
           ? "Marked as applied in Job Ops."
