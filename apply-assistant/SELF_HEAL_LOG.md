@@ -590,3 +590,9 @@ What self-heal changed, newest last. How it works: `self-heal/README.md`.
 - Cause: After an answer, the site drew the required currency list just after the extension looked for new fields but before it read the page to plan them. The plan had the list, but the extension kept only what the earlier look had seen, and the read marked the list as known, so it was never filled and the 
 - Fix: In `fillNewFields`, besides the fields the look reported, a planned field whose ref isn't among the page's earlier entries (filled or skipped) and isn't marked to skip is now also filled. When nothing new is on the page, the check still ends.
 - Files: `apply-assistant/extension/src/fill/controller.ts`, `apply-assistant/extension/test/new-field-drawn-during-read.test.ts`
+
+## 2027-01-02
+- Problem: held: Claude: Page says "…"
+- Cause: The posting's page said "This position is not currently accepting applications.", which no closed wording matched, because the known wording is "not accepting applications" without "currently". So plain code read nothing as closed, and the check on the model's correct quote threw the quote out on th
+- Fix: A new pattern for "not / currently not (currently / presently / now) accepting applications / applicants / candidates" is tried only after all existing closed wordings find nothing, near the top of the page and in the model's quote, so such a posting expires in the page's own words.
+- Files: `apply-assistant/extension/src/autopilot/nav-page.ts`, `apply-assistant/extension/src/autopilot/navigator.ts`, `apply-assistant/extension/test/nav-closed-not-currently-accepting.test.ts`

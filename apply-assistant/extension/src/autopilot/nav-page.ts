@@ -73,6 +73,15 @@ export const PAGE_GONE =
   /\bpage (that )?you(['’]re| are) (searching|looking) for (does not|no longer) exists?\b|\bpage (that )?you(['’]re| are) (searching|looking) for (could ?n[o']?t|can ?n[o']?t|can['’]t) be found\b/i;
 
 /**
+ * A posting that says it isn't taking applications for now ("This position is not currently
+ * accepting applications.", a hosted careers site's page for a posting taken down), which CLOSED
+ * spells only without "currently". Not a way of applying it refuses ("... by email", "... from
+ * agencies"), nor "not yet". Tried only when every other closed wording finds nothing.
+ */
+export const NOT_ACCEPTING =
+  /(?:\bnot|n't) (?:currently|presently|now) accepting (?:new |any |further |more )?(?:applications|applicants|candidates)\b(?! (?:from|via|through|by|over)\b)|\b(?:currently|presently) not accepting (?:new |any |further |more )?(?:applications|applicants|candidates)\b(?! (?:from|via|through|by|over)\b)/i;
+
+/**
  * A stated application deadline with its date ("Apply By 18 December 2026", "Closing date:
  * 2026-12-18"). Read only when no closed wording was found and nothing looks like Apply.
  */
@@ -234,6 +243,12 @@ export function readNavPage(): NavPage {
           : pageGoneMatch
             ? pageGoneMatch[0]
             : null;
+  // Nothing at all: a posting not taking applications for now, worded with "currently" (near the top too).
+  const NOT_ACCEPTING_IN =
+    /(?:\bnot|n't) (?:currently|presently|now) accepting (?:new |any |further |more )?(?:applications|applicants|candidates)\b(?! (?:from|via|through|by|over)\b)|\b(?:currently|presently) not accepting (?:new |any |further |more )?(?:applications|applicants|candidates)\b(?! (?:from|via|through|by|over)\b)/i;
+  const notAcceptingMatch = closed
+    ? null
+    : `${document.title} · ${headings} · ${text.slice(0, 1_200)}`.replace(/[‘’]/g, "'").match(NOT_ACCEPTING_IN);
 
   const inputs = [
     ...document.querySelectorAll<HTMLInputElement>("input, select, textarea"),
@@ -316,7 +331,7 @@ export function readNavPage(): NavPage {
   return {
     url: location.href,
     title: document.title.slice(0, 200),
-    closed,
+    closed: closed ?? notAcceptingMatch?.[0] ?? null,
     form,
     widgetsOnly,
     fields: inputs.length,

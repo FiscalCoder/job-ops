@@ -23,6 +23,7 @@ import {
   MISSING,
   NEVER,
   type NavPage,
+  NOT_ACCEPTING,
   PAGE_GONE,
   pastDeadline,
   readNavPage,
@@ -705,7 +706,9 @@ export async function closedQuoteOnPage(
     .map((m) => m[1]!.trim().replace(/[.!]+$/, ""))
     .filter((q) => [CLOSED, MISSING, CLOSED_ELSEWHERE, SOUGHT_GONE, PAGE_GONE].some((p) => p.test(q)) ||
       // The same wording with a typographic apostrophe ("can’t"): findQuotesOnPage reads both alike.
-      [CLOSED, MISSING].some((p) => p.test(q.replace(/[‘’]/g, "'"))));
+      [CLOSED, MISSING].some((p) => p.test(q.replace(/[‘’]/g, "'"))) ||
+      // Not taking applications "currently" (CLOSED spells it without): tried after all of those.
+      NOT_ACCEPTING.test(q.replace(/[‘’]/g, "'")));
   if (!quotes.length) return null;
   const main = page.mainFrame();
   const frames = [main, ...main.childFrames()].slice(0, 6);
