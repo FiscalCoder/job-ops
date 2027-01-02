@@ -1465,10 +1465,13 @@ export class GenericDriver extends TrustedDriver {
   async saveEntries(): Promise<string[]> {
     await ensureLocator(this.frame);
     const saves = await this.frame.evaluate(entrySaves).catch(() => [] as [string, string][]);
+    if (!saves.length) return [];
     const saved: string[] = [];
+    // The button that takes the page on may be worded Save too (a numbered step's): marked by this.
+    await this.frame.evaluate(readOnward).catch(() => null);
     for (const [mark, name] of saves) {
       const button = await deepFind(this.frame, mark);
-      if (!button) continue;
+      if (!button || (await button.evaluate((el) => el.hasAttribute("data-ac-send")).catch(() => false))) continue;
       await button
         .click()
         .catch(() => button.evaluate((el) => (el as HTMLElement).click()))

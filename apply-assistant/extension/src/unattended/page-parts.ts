@@ -406,7 +406,15 @@ export function readOnward(closedToo = false): Onward | null {
         filled.some((f) => (f.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0),
     );
   };
-  const button = (useNext ? next.button : submit.button) ?? ownApply();
+  // A numbered step whose form has no button but its own Save (Avature, signed in): on to the next
+  // step, or on the last one the Submit, with every check a Submit gets.
+  const step = document.querySelector("[aria-current='step'][aria-valuenow][aria-valuemax]");
+  const saves = step
+    ? all.filter((b) => (b as HTMLButtonElement).type === "submit" && /^save$/i.test(words(b)) && hasFields(b.closest("form")))
+    : [];
+  const stepSave = saves.length === 1 ? saves[0] : undefined;
+  const button = (useNext ? next.button : submit.button) ?? ownApply() ?? stepSave;
+  const isNext = useNext || (button === stepSave && Number(step?.getAttribute("aria-valuenow")) < Number(step?.getAttribute("aria-valuemax")));
   if (!button) {
     // Next in a part of the form that stayed closed though its field is filled (Avature's upload):
     // never a Submit, which may belong to a later step.
@@ -455,7 +463,7 @@ export function readOnward(closedToo = false): Onward | null {
   const jobPage =
     !useNext && /^(apply( now)?|jetzt bewerben)$/i.test(words(button)) && filledHere().length === 0;
   return {
-    kind: useNext ? "next" : "submit",
+    kind: isNext ? "next" : "submit",
     text: words(button),
     disabled:
       (button as HTMLButtonElement).disabled === true ||
