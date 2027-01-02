@@ -189,6 +189,8 @@ const YOURS_TO_TYPE =
 const REDRAWN =
   /cannot find context|execution context was destroyed|detached frame|node is detached|target closed/i;
 const REDRAW_SETTLE_MS = 800;
+/** The site's own words that a Submit it was given went nowhere (Oracle). */
+const NOT_SENT = /needs? to be fixed before you can submit/i;
 /** The field's ref matches nothing now (the page re-rendered it: Oracle's address after Country). */
 const NOT_FOUND = /field not found on the page/i;
 
@@ -986,6 +988,7 @@ export class RunController {
     if (!this.unattended || this.closed || this.holding) return;
     this.holding = true;
     this.clearTimer();
+    if (NOT_SENT.test(reason)) this.sent = false;
     this.trace.event(
       "held",
       this.sent ? `Submit clicked, not confirmed: ${reason}` : `Held, nothing sent: ${reason}`,

@@ -12,6 +12,7 @@ change its line here too. New fixes add a line.
 - Yes / No questions sharing one section are read by their own label, not its heading (Pinpoint, Infor) | extension/test/radio-group-question.test.ts | questions sharing one section are named by their own label
 - Text typed into a list but never picked isn't taken for an answer already given (Oracle's Pin Code) | extension/test/typed-not-picked.test.ts | text left in a list that's still open was never picked
 - A closed upload form is opened by the button named like its file field (Avature, Tesco's "From device") | extension/test/upload-closed-form.test.ts | the button named like the file field opens the form
+- A Submit the site says must be fixed first is on hold, not maybe sent (Oracle) | extension/test/refused-before-submit.test.ts | a Submit the site says it can't take yet is on hold
 - The same buttons are clicked themselves, never their group | extension/test/radio-buttons-read.test.ts | clicks the answer's own button, never the group
 - Workday's box to make an account is ticked though it only says "Yes" or "I accept" | extension/test/unattended.test.ts | ticks the box a site needs to make the account
 - Boxes marked one-time-code only against autofill are no emailed code (PayPal) | extension/test/unattended.test.ts | marked one-time-code only to keep autofill out is no code
