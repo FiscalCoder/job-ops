@@ -282,8 +282,8 @@ describe.sequential("Watchlist API routes", () => {
       );
     });
 
-    it("accepts up to 50 watchlist sources", async () => {
-      const selections = Array.from({ length: 50 }, (_, index) => ({
+    it("accepts up to 150 watchlist sources", async () => {
+      const selections = Array.from({ length: 150 }, (_, index) => ({
         sourceType: "workday",
         careersUrl: `https://company${index}.wd1.myworkdayjobs.com/External`,
       }));
@@ -296,7 +296,7 @@ describe.sequential("Watchlist API routes", () => {
       const acceptedBody = await acceptedRes.json();
 
       expect(acceptedRes.status).toBe(200);
-      expect(acceptedBody.data.selectedSources).toHaveLength(50);
+      expect(acceptedBody.data.selectedSources).toHaveLength(150);
 
       const rejectedRes = await fetch(`${baseUrl}/api/watchlist/sources`, {
         method: "PUT",
@@ -306,7 +306,7 @@ describe.sequential("Watchlist API routes", () => {
             ...selections,
             {
               sourceType: "workday",
-              careersUrl: "https://company50.wd1.myworkdayjobs.com/External",
+              careersUrl: "https://company150.wd1.myworkdayjobs.com/External",
             },
           ],
         }),

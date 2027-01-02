@@ -70,6 +70,36 @@ describe("stale-jobs pipeline step", () => {
       ]);
     });
 
+    it("keeps an old posting a company board has just shown for the first time", async () => {
+      vi.stubEnv("JOB_DISCOVERY_MAX_AGE_HOURS", "24");
+      const { dropStalePostings } = await import("./stale-jobs");
+
+      const kept = dropStalePostings([
+        posting({
+          jobUrl: "https://example.com/new-board",
+          datePosted: "2026-06-01",
+          newOnBoard: true,
+        }),
+        posting({
+          jobUrl: "https://example.com/seen",
+          datePosted: "2026-10-05",
+        }),
+        posting({
+          jobUrl: "https://example.com/old",
+          datePosted: "2026-06-01",
+        }),
+        posting({
+          jobUrl: "https://example.com/today",
+          datePosted: "2026-10-11",
+        }),
+      ]);
+
+      expect(kept.map((job) => job.jobUrl)).toEqual([
+        "https://example.com/new-board",
+        "https://example.com/today",
+      ]);
+    });
+
     it("honours JOB_MAX_POSTING_AGE_DAYS", async () => {
       vi.stubEnv("JOB_MAX_POSTING_AGE_DAYS", "0");
       const { dropStalePostings } = await import("./stale-jobs");

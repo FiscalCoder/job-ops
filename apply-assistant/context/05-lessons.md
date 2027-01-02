@@ -40,6 +40,8 @@ Pitfalls already hit, so nobody hits them again. Newest topics are not first; se
 - StartupJobs maps "Bengaluru" to Kerala; "Bangalore" is right.
 - Naukri's 40-per-run cap took the first 40 in search order and starved later cities: round-robin before capping.
 - The daily search's top 20 went to LinkedIn-only jobs while jobs with company links waited (fixed 2026-12-19).
+- Company boards write places short ("Pune", "Bengaluru - BLR1", "Remote - India"): the location filter dropped them until 2027-01-02 (`cityIsIn`, `saysRemote` in `shared/src/job-matching-guards.ts`).
+- The 52 boards selected on 2026-12-19 brought 2 jobs in two weeks: mostly US companies, and the 24-hour window hid every job that was already open.
 - A watchlist board list of `[]` in a saved search silently switched all company boards off for two months.
 - DeepSeek ran out of balance (402) and the fallback only triggered on 429: a paused run sat "running" for days.
 

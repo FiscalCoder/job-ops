@@ -3,8 +3,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { listCareerBoardSources } from "./career-boards";
 
-/** The fork's company lists (Lever, SmartRecruiters, Keka, Zoho Recruit): every entry must load. */
+/** The fork's company lists, and the ones it added to: every entry must load. */
 const FORK_BOARDS = [
+  "greenhouse",
+  "ashby",
   "lever",
   "smartrecruiters",
   "keka",

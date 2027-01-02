@@ -176,6 +176,12 @@ export function annotateWatchlistSourceResults(input: {
       .filter((job) => job.isNewSinceLastCheck)
       .map((job) => getWatchlistJobKey(String(job.source), job.sourceJobId)),
   );
+  const firstSeen = new Map(
+    input.check.jobs.map((job) => [
+      getWatchlistJobKey(String(job.source), job.sourceJobId),
+      job.firstSeenAt,
+    ]),
+  );
   const importedByKey = new Map<string, JobListItem>();
   const importedByUrl = new Map<string, JobListItem>();
   for (const job of input.workspaceJobs) {
@@ -207,6 +213,7 @@ export function annotateWatchlistSourceResults(input: {
           ...job,
           rowState,
           isNewSinceLastCheck: rowState === "new" && newJobKeys.has(jobKey),
+          firstSeenAt: firstSeen.get(jobKey),
           workspaceJob: workspaceJob
             ? { id: workspaceJob.id, status: workspaceJob.status }
             : null,

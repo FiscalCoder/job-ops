@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { deduplicateJobsByTitleAndEmployer } from "./job-matching";
+import {
+  deduplicateJobsByTitleAndEmployer,
+  matchJobLocationIntent,
+} from "./job-matching";
 import { levelsOf, mayBeSameJob } from "./job-matching-guards";
 import type { CreateJobInput } from "./types/jobs";
 
@@ -50,5 +53,50 @@ describe("dedupe guards", () => {
         job("Senior Data Engineer", "Bengaluru"),
       ]),
     ).toHaveLength(1);
+  });
+});
+
+describe("places that company boards shorten", () => {
+  const india = {
+    selectedCountry: "india",
+    country: "india",
+    cityLocations: ["pune", "bengaluru", "hyderabad"],
+    workplaceTypes: ["remote" as const, "onsite" as const],
+    geoScope: "selected_plus_remote_worldwide" as const,
+    searchScope: "selected_plus_remote_worldwide" as const,
+    matchStrictness: "exact_only" as const,
+    proximity: null,
+  };
+  const matches = (location: string, intent: typeof india = india) =>
+    matchJobLocationIntent({ location }, intent).matched;
+
+  it.each([
+    "Pune",
+    "Pune (MH)",
+    "Pune, IN",
+    "Bangalore, IND",
+    "Bengaluru - BLR1",
+    "London; Bangalore",
+    "Remote - India",
+    "India Remote",
+  ])("takes %s", (place) => {
+    expect(matches(place)).toBe(true);
+  });
+
+  it.each([
+    "Hyderabad, Pakistan",
+    "Gurgaon",
+    "Mumbai, India",
+    "Remote - US",
+    "Remote",
+    "Austin",
+  ])("still drops %s", (place) => {
+    expect(matches(place)).toBe(false);
+  });
+
+  it("doesn't take an Indian city for another country's search", () => {
+    const uk = { ...india, selectedCountry: "united kingdom" };
+    expect(matches("Pune", uk)).toBe(false);
+    expect(matches("Remote - India", uk)).toBe(false);
   });
 });

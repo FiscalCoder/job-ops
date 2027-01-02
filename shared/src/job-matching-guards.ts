@@ -46,6 +46,29 @@ const words = (value: string | null | undefined): string[] =>
     .split(" ")
     .filter(Boolean);
 
+/** India's job cities: company boards often give just the city ("Pune", "Bengaluru - BLR1"). */
+const INDIAN_CITIES = new Set([
+  "ahmedabad", "bengaluru", "chennai", "coimbatore", "delhi", "gurugram", "hyderabad", "indore",
+  "jaipur", "kochi", "kolkata", "mumbai", "noida", "pune", "thiruvananthapuram",
+]);
+
+/** True when the place names no country, but a city of the selected one. Only India is known. */
+export function cityIsIn(
+  country: string,
+  location: string | null | undefined,
+): boolean {
+  const place = words(location);
+  return (
+    getCountryIso2Code(country) === "IN" &&
+    !place.includes("pakistan") && // has a Hyderabad too
+    place.some((word) => INDIAN_CITIES.has(sameCityName(word)))
+  );
+}
+
+/** "Remote - India": boards that don't flag remote jobs say it in the place. */
+export const saysRemote = (location: string): boolean =>
+  words(location).includes("remote");
+
 export function levelsOf(title: string): string {
   const levels = new Set(
     words(title).flatMap((word) => LEVEL_WORDS[word] ?? []),

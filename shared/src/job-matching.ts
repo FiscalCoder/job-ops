@@ -3,7 +3,7 @@ import {
   matchesRequestedCountry,
   shouldApplyStrictCityFilter,
 } from "./search-cities.js";
-import { mayBeSameJob } from "./job-matching-guards.js";
+import { cityIsIn, mayBeSameJob, saysRemote } from "./job-matching-guards.js";
 import { postingKeysOf } from "./posting-key.js";
 import type { CreateJobInput } from "./types/jobs.js";
 import type { LocationIntent } from "./types/location";
@@ -173,9 +173,12 @@ export function matchJobLocationIntent(
     return { matched: true, reasonCode: "unfiltered", priority: 0 };
   }
 
-  const countryMatched = candidates.some((candidate) =>
-    matchesRequestedCountry(candidate, selectedCountry),
+  const inCountry = candidates.filter(
+    (candidate) =>
+      matchesRequestedCountry(candidate, selectedCountry) ||
+      cityIsIn(selectedCountry, candidate),
   );
+  const countryMatched = inCountry.length > 0;
 
   if (countryMatched) {
     if (intent.cityLocations.length === 0) {
@@ -201,7 +204,7 @@ export function matchJobLocationIntent(
   if (
     intent.workplaceTypes.includes("remote") &&
     intent.geoScope !== "selected_only" &&
-    job.isRemote === true
+    (job.isRemote === true || inCountry.some(saysRemote))
   ) {
     return { matched: true, reasonCode: "remote_worldwide", priority: 0 };
   }

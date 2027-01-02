@@ -18,6 +18,8 @@ import type {
 import { normalizeSearchTerms } from "@shared/utils/search-terms";
 
 const WATCHLIST_DETAIL_CONCURRENCY = 3;
+/** A posting counts as new on its board this long, so a run that failed is made up for by the next. */
+const NEW_ON_BOARD_MS = 48 * 3_600_000;
 
 export type PipelineWatchlistDiscoveryResult = {
   discoveredJobs: CreateJobInput[];
@@ -44,7 +46,11 @@ function createJobInputFromWatchlistJob(
   job: WatchlistJobResult,
   draft: ManualJobDraft,
 ): CreateJobInput {
+  const newOnBoard =
+    job.firstSeenAt !== undefined &&
+    Date.now() - Date.parse(job.firstSeenAt) < NEW_ON_BOARD_MS;
   return {
+    ...(newOnBoard ? { newOnBoard } : {}),
     source: draft.source ?? job.source,
     sourceJobId: draft.sourceJobId ?? job.sourceJobId,
     title: draft.title ?? job.title,
@@ -67,6 +73,12 @@ function createJobInputFromWatchlistJob(
     deadline: optionalString(draft.deadline),
     salary: optionalString(draft.salary),
   };
+}
+
+/** False when only the posting's details say where it is: no place, or Workday's "3 Locations". */
+function namesItsPlace(job: WatchlistJobResult): boolean {
+  const place = job.location?.trim();
+  return Boolean(place && !/^\d+ locations$/i.test(place));
 }
 
 function getWatchlistSearchText(job: CreateJobInput): string {
@@ -103,6 +115,8 @@ export async function discoverWatchlistJobsForPipeline(
   args: {
     selectedSources?: WatchlistSelectedSource[];
     searchTerms?: string[];
+    /** The search's location filter: a posting it drops needs no request for its details. */
+    matchesLocation?: (job: CreateJobInput) => boolean;
     shouldCancel?: () => boolean;
   } = {},
 ): Promise<PipelineWatchlistDiscoveryResult> {
@@ -143,6 +157,7 @@ export async function discoverWatchlistJobsForPipeline(
   const sourceErrors: string[] = [];
   let failedSourceCount = 0;
   let searchFilteredCount = 0;
+  let locationSkippedCount = 0;
 
   for (const result of results.sources) {
     if (result.status === "error") {
@@ -168,7 +183,14 @@ export async function discoverWatchlistJobsForPipeline(
       continue;
     }
 
-    const jobsToImport = result.jobs.filter((job) => job.rowState === "new");
+    const newJobs = result.jobs.filter((job) => job.rowState === "new");
+    const jobsToImport = newJobs.filter(
+      (job) =>
+        !args.matchesLocation ||
+        !namesItsPlace(job) ||
+        args.matchesLocation(createJobInputFromWatchlistJob(job, {})),
+    );
+    locationSkippedCount += newJobs.length - jobsToImport.length;
     const detailResults = await asyncPool({
       items: jobsToImport,
       concurrency: WATCHLIST_DETAIL_CONCURRENCY,
@@ -221,6 +243,7 @@ export async function discoverWatchlistJobsForPipeline(
     failedSourceCount,
     matchedCount: discoveredJobs.length,
     searchFilteredCount,
+    locationSkippedCount,
     searchTermCount: searchTerms.length,
     sourceErrorCount: sourceErrors.length,
   });

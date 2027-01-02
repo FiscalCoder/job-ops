@@ -1,12 +1,22 @@
 [
   { "label": "Ashby", "ashbyUrl": "https://jobs.ashbyhq.com/ashby" },
+  { "label": "Avoca", "ashbyUrl": "https://jobs.ashbyhq.com/avoca" },
+  { "label": "Broccoli AI", "ashbyUrl": "https://jobs.ashbyhq.com/broccoli" },
+  { "label": "CertifyOS", "ashbyUrl": "https://jobs.ashbyhq.com/certifyos" },
   { "label": "Cursor", "ashbyUrl": "https://cursor.com/careers" },
+  { "label": "Cyberhaven", "ashbyUrl": "https://jobs.ashbyhq.com/cyberhaven" },
+  { "label": "Diagrid", "ashbyUrl": "https://jobs.ashbyhq.com/diagrid" },
   { "label": "ElevenLabs", "ashbyUrl": "https://jobs.ashbyhq.com/elevenlabs" },
   { "label": "Linear", "ashbyUrl": "https://jobs.ashbyhq.com/linear" },
   { "label": "Lovable", "ashbyUrl": "https://jobs.ashbyhq.com/lovable" },
   { "label": "Notion", "ashbyUrl": "https://jobs.ashbyhq.com/notion" },
   { "label": "OpenAI", "ashbyUrl": "https://jobs.ashbyhq.com/openai" },
+  { "label": "OpenGov", "ashbyUrl": "https://jobs.ashbyhq.com/opengov" },
   { "label": "Ramp", "ashbyUrl": "https://jobs.ashbyhq.com/ramp" },
+  { "label": "Refold AI", "ashbyUrl": "https://jobs.ashbyhq.com/refoldai" },
+  { "label": "Sarvam AI", "ashbyUrl": "https://jobs.ashbyhq.com/sarvam" },
   { "label": "Supabase", "ashbyUrl": "https://jobs.ashbyhq.com/supabase" },
+  { "label": "Tekion", "ashbyUrl": "https://jobs.ashbyhq.com/tekion" },
+  { "label": "UptimeAI", "ashbyUrl": "https://jobs.ashbyhq.com/uptimeai" },
   { "label": "Vanta", "ashbyUrl": "https://jobs.ashbyhq.com/vanta" }
 ]

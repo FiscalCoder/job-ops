@@ -640,6 +640,19 @@ export async function discoverJobsStep(args: {
         }
       }
 
+      const matchLocation = (job: CreateJobInput) => {
+        job.locationEvidence ??= buildLocationEvidence({
+          location: job.location,
+          isRemote: job.isRemote,
+          sourceNotes: [`source:${job.source}`],
+        });
+        return matchJobLocationIntent(job, locationIntent, {
+          nativeRadiusApplied:
+            sourcePlanBySource.get(job.source as ExtractorSourceId)
+              ?.usesNativeRadius ?? false,
+        });
+      };
+
       if (watchlistSelectedSources.length > 0 && !args.shouldCancel?.()) {
         progressHelpers.startFanoutTask("watchlist");
         progressHelpers.startSource(
@@ -653,6 +666,7 @@ export async function discoverJobsStep(args: {
         const watchlistResult = await discoverWatchlistJobsForPipeline({
           selectedSources: watchlistSelectedSources,
           searchTerms,
+          matchesLocation: (job) => matchLocation(job).matched,
           shouldCancel: args.shouldCancel,
         });
         completedSources += 1;
@@ -682,19 +696,7 @@ export async function discoverJobsStep(args: {
 
       const locationFilterReasonCounts: Record<string, number> = {};
       const locationFilteredJobs = discoveredJobs.filter((job) => {
-        const evidence =
-          job.locationEvidence ??
-          buildLocationEvidence({
-            location: job.location,
-            isRemote: job.isRemote,
-            sourceNotes: [`source:${job.source}`],
-          });
-        job.locationEvidence = evidence;
-        const match = matchJobLocationIntent(job, locationIntent, {
-          nativeRadiusApplied:
-            sourcePlanBySource.get(job.source as ExtractorSourceId)
-              ?.usesNativeRadius ?? false,
-        });
+        const match = matchLocation(job);
         if (match.matched) {
           return true;
         }

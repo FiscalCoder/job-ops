@@ -755,6 +755,7 @@ describe("discoverJobsStep", () => {
       {
         selectedSources: [selectedWatchlistSource],
         searchTerms: ["engineer"],
+        matchesLocation: expect.any(Function),
         shouldCancel: undefined,
       },
     );
@@ -961,6 +962,7 @@ describe("discoverJobsStep", () => {
       {
         selectedSources: [beetaSource],
         searchTerms: ["engineer"],
+        matchesLocation: expect.any(Function),
         shouldCancel: undefined,
       },
     );

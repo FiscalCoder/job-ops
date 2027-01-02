@@ -329,6 +329,9 @@ export interface CreateJobInput {
   companyReviewsCount?: number;
   vacancyCount?: number;
   workFromHomeType?: string;
+
+  /** First seen on a company board just now: its posting date doesn't make it stale. Not stored. */
+  newOnBoard?: boolean;
 }
 
 export interface ManualJobDraft {
@@ -405,7 +408,7 @@ export interface WatchlistSource {
   sourceType: WatchedSourceType;
 }
 
-export const MAX_WATCHLIST_SOURCES = 50;
+export const MAX_WATCHLIST_SOURCES = 150;
 
 export interface WatchlistSelectedSource {
   id: string;
@@ -464,6 +467,8 @@ export interface WatchlistJobResult {
   isRemote?: boolean;
   rowState: WatchlistRowState;
   isNewSinceLastCheck: boolean;
+  /** When this board's posting was first seen here, whatever date the board gives it. */
+  firstSeenAt?: string;
   workspaceJob: WatchlistWorkspaceJobReference | null;
 }
 

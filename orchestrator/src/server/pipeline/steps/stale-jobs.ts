@@ -23,8 +23,10 @@ export function dropStalePostings(
   discoveredJobs: CreateJobInput[],
 ): CreateJobInput[] {
   const config = getJobLivenessConfig();
+  // Still open on the company's own board and never seen before (a board just added): kept once.
+  const newOnBoard = discoveredJobs.filter((job) => job.newOnBoard);
   const { fresh, stale } = partitionByPostingAge(
-    discoveredJobs,
+    discoveredJobs.filter((job) => !job.newOnBoard),
     config.maxPostingAgeDays,
   );
 
@@ -44,7 +46,7 @@ export function dropStalePostings(
       maxPostingAgeHours: config.maxPostingAgeHours,
     });
   }
-  return recent.fresh;
+  return [...newOnBoard, ...recent.fresh];
 }
 
 /**

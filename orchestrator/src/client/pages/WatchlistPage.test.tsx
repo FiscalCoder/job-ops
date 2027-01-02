@@ -255,7 +255,7 @@ beforeEach(() => {
 });
 
 describe("WatchlistPage", () => {
-  it("allows up to 50 watched sources", async () => {
+  it("allows up to 150 watched sources", async () => {
     renderPage();
 
     expect(
@@ -266,7 +266,7 @@ describe("WatchlistPage", () => {
     const addSourceButton = screen.getByRole("button", {
       name: /add source/i,
     });
-    for (let sourceCount = 2; sourceCount < 50; sourceCount += 1) {
+    for (let sourceCount = 2; sourceCount < 150; sourceCount += 1) {
       fireEvent.click(addSourceButton);
     }
 

@@ -394,6 +394,73 @@ describe("discoverWatchlistJobsForPipeline", () => {
     expect(result.sourceErrors.join(" ")).not.toContain("secret token");
   });
 
+  it("asks for details only where the search's location filter lets the posting through", async () => {
+    vi.mocked(getWatchlistResultsForSources).mockResolvedValue({
+      checkedAt: "2026-01-03T00:00:00.000Z",
+      previousLastCheckedAt: null,
+      sources: [
+        {
+          status: "success",
+          source: workdaySource,
+          jobs: [
+            watchlistJob({ sourceJobId: "far", location: "Austin, Texas" }),
+            watchlistJob({ sourceJobId: "near", location: "Pune, India" }),
+            watchlistJob({ sourceJobId: "unsaid", location: null }),
+            watchlistJob({ sourceJobId: "several", location: "3 Locations" }),
+          ],
+          total: 4,
+          fetched: 4,
+        },
+      ],
+    });
+
+    const result = await runWithRequestContext(
+      { requestId: "test", tenantId: "tenant-a", userId: "user-a" },
+      () =>
+        discoverWatchlistJobsForPipeline({
+          selectedSources: [workdaySource],
+          matchesLocation: (job) => job.location?.includes("India") ?? false,
+        }),
+    );
+
+    expect(withWatchlistSourceTimeout).toHaveBeenCalledTimes(3);
+    expect(result.discoveredJobs).toHaveLength(3);
+  });
+
+  it("marks a posting as new on its board for two days after it was first seen", async () => {
+    const hoursAgo = (hours: number) =>
+      new Date(Date.now() - hours * 3_600_000).toISOString();
+    vi.mocked(getWatchlistResultsForSources).mockResolvedValue({
+      checkedAt: "2026-01-03T00:00:00.000Z",
+      previousLastCheckedAt: null,
+      sources: [
+        {
+          status: "success",
+          source: workdaySource,
+          jobs: [
+            watchlistJob({ firstSeenAt: hoursAgo(30) }),
+            watchlistJob({ firstSeenAt: hoursAgo(50) }),
+            watchlistJob({}),
+          ],
+          total: 3,
+          fetched: 3,
+        },
+      ],
+    });
+
+    const result = await runWithRequestContext(
+      { requestId: "test", tenantId: "tenant-a", userId: "user-a" },
+      () =>
+        discoverWatchlistJobsForPipeline({ selectedSources: [workdaySource] }),
+    );
+
+    expect(result.discoveredJobs.map((job) => job.newOnBoard)).toEqual([
+      true,
+      undefined,
+      undefined,
+    ]);
+  });
+
   it("does nothing when no user context is active", async () => {
     const result = await discoverWatchlistJobsForPipeline();
 

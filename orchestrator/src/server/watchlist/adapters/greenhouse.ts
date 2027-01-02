@@ -12,8 +12,6 @@ import type { ManualJobDraft, WatchlistSelectedSource } from "@shared/types";
 import { z } from "zod";
 import type { WatchlistCatalogSourceAdapter } from "./types";
 
-const GREENHOUSE_WATCHLIST_MAX_JOBS = 40;
-
 const greenhouseSourceSchema = z.object({
   label: z.string().trim().min(1).max(200),
   greenhouseUrl: z.string().trim().url().max(2000),
@@ -86,9 +84,9 @@ export const greenhouseWatchlistAdapter: WatchlistCatalogSourceAdapter = {
       signal: input.signal,
     });
     const source = greenhouseUrlToSourceKey(input.source.careersUrl);
-    const jobs = response.jobs
-      .slice(0, GREENHOUSE_WATCHLIST_MAX_JOBS)
-      .map((job) => normalizeGreenhouseJob(input.source, source, job));
+    const jobs = response.jobs.map((job) =>
+      normalizeGreenhouseJob(input.source, source, job),
+    );
 
     return {
       total: response.total,
@@ -162,7 +160,7 @@ function normalizeGreenhouseJob(
     title: job.title,
     employer: job.company ?? selectedSource.label,
     jobUrl: job.jobUrl,
-    applicationLink: job.jobUrl,
+    applicationLink: greenhouseLink(selectedSource, job),
     location: job.locationText ?? null,
     postedAt: job.postedOn ?? null,
   };
@@ -186,10 +184,24 @@ function buildManualDraft(
     title: details.title,
     employer: details.company ?? selectedSource.label,
     jobUrl: details.jobUrl,
-    applicationLink: details.jobUrl,
+    applicationLink: greenhouseLink(selectedSource, details),
     location: details.locationText,
     jobDescription: details.jobDescriptionText,
   };
+}
+
+/**
+ * A posting shown on the company's own site can't be checked there for being closed, and doesn't
+ * say it's Greenhouse's: its address on Greenhouse (which forwards to that site) does both.
+ */
+function greenhouseLink(
+  selectedSource: WatchlistSelectedSource,
+  job: { externalId: string; jobUrl: string },
+): string {
+  if (/(^|\.)greenhouse\.io$/.test(getSourceHost(job.jobUrl) ?? ""))
+    return job.jobUrl;
+  const { token } = parseGreenhouseUrl(selectedSource.careersUrl);
+  return `https://job-boards.greenhouse.io/${token}/jobs/${job.externalId}`;
 }
 
 function getSourceHost(value: string): string | null {
