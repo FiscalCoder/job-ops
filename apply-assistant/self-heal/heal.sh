@@ -139,7 +139,7 @@ main() {
   done_mails=$(paste -sd, "$AUTO/state/task-done" 2>/dev/null || true)
   docker exec -i apply-assistant node --no-warnings --import tsx server/src/tools/heal-report.ts --user "$HEAL_USER" --days 3 --mails - --done "$done_mails" \
     < "$io/private/mails.json" > "$io/private/input.json" 2> "$io/private/report-error.txt" \
-    || { say "the report failed, see io/private/report-error.txt"; tell "Self-heal stopped" "It couldn't read how the applications went"; exit 1; }
+    || { say "the report failed, see io/private/report-error.txt"; inform "Self-heal stopped" "It couldn't read how the applications went"; exit 1; }
   local login token
   login=$(docker exec -i -e HEAL_USER="$HEAL_USER" -e HEAL_TENANT="$HEAL_TENANT" -w /app/orchestrator job-ops \
     sh -c 'f=$(mktemp -d)/login.mts; cat > "$f"; npx tsx "$f"; rm -rf "$(dirname "$f")"' \
@@ -168,7 +168,7 @@ main() {
   days=$(step --network none -v "$io:/io" -- days)
   docker logs --since "$((days * 24))h" apply-assistant 2>&1 | docker exec -i apply-assistant \
     node --no-warnings --import tsx server/src/tools/heal-evidence.ts --user "$HEAL_USER" --days "$days" --out /tmp/heal-evidence \
-    || { say "the recordings couldn't be read"; tell "Self-heal stopped" "It couldn't read the recordings"; exit 1; }
+    || { say "the recordings couldn't be read"; inform "Self-heal stopped" "It couldn't read the recordings"; exit 1; }
   rm -rf "$io/evidence" "$io/lab"; mkdir -p "$io/lab"
   docker cp -q apply-assistant:/tmp/heal-evidence "$io/evidence"
   docker exec apply-assistant rm -rf /tmp/heal-evidence
@@ -203,7 +203,7 @@ main() {
     step --network none -v "$io:/io" -- state failed
     say "no fix this time"
     ended "No fix. A problem is tried at most twice"
-    tell "Self-heal: no fix" "It looked at one problem and found no safe fix. It tries each problem at most twice."
+    inform "Self-heal: no fix" "It looked at one problem and found no safe fix. It tries each problem at most twice."
     exit 0
   fi
 
@@ -245,7 +245,7 @@ main() {
     step --network none -v "$io:/io" -- state failed
     say "not published, $why: $subject"
     ended "Not published: $why. The fix is kept in $kept"
-    tell "Self-heal couldn't publish a fix" "$subject: $why."
+    inform "Self-heal couldn't publish a fix" "$subject: $why."
     exit 0
   fi
   step --network none -v "$io:/io" -- state fixed
@@ -256,17 +256,17 @@ main() {
   if healthy_since "$after"; then
     # The jobs wait for the browser that has the fix.
     if ! browser_since "$built"; then
-      say "live, but the browser's new build didn't come: $subject"; ended "Published, but the applying browser wasn't built anew"; tell "Self-heal's fix isn't used yet" "The applying browser wasn't built anew: $subject"
+      say "live, but the browser's new build didn't come: $subject"; ended "Published, but the applying browser wasn't built anew"; inform "Self-heal's fix isn't used yet" "The applying browser wasn't built anew: $subject"
       exit 1
     fi
     local jobs back=0
     jobs=$(step --network none -v "$io:/io" -- jobs)
     [ -z "$jobs" ] || back=$(release --jobs "$jobs" --why "what held it is fixed")
-    say "live: $subject ($back put back)"; ended "Live. Jobs put back to apply again: $back"; tell "Self-heal fixed something" "$subject. Jobs put back to apply again: $back." || say "couldn't tell the phone"
+    say "live: $subject ($back put back)"; ended "Live. Jobs put back to apply again: $back"; inform "Self-heal fixed something" "$subject. Jobs put back to apply again: $back." || say "couldn't tell the phone"
     follow_up
   else
     if take_back "$fix"; then
-      say "taken back: $subject"; ended "Taken back: the server wasn't healthy after it"; tell "Self-heal took a fix back" "The server wasn't healthy after it: $subject"
+      say "taken back: $subject"; ended "Taken back: the server wasn't healthy after it"; inform "Self-heal took a fix back" "The server wasn't healthy after it: $subject"
     else
       say "couldn't take it back: $subject"; ended "The server isn't healthy after it, and it couldn't be taken back"; tell "Self-heal couldn't take a fix back" "The server isn't healthy after it, please look: $subject"
       exit 1

@@ -40,7 +40,8 @@ const CONNECTION_MS = 30_000;
 const CLAUDE_FULL = { fiveHour: 90, weekly: 98 } as const;
 
 const say = (text: string): void => void process.stdout.write(`${text}\n`);
-const tell = (title: string, text: string): void => say(`TELL\t${title}\t${text.replace(/\t/g, " ").replace(/\n/g, "\\n")}`);
+/** To the owner's phone: TELL needs them, INFORM only says how things went (keeper/tell.sh). */
+const tell = (title: string, text: string, kind: "TELL" | "INFORM" = "TELL"): void => say(`${kind}\t${title}\t${text.replace(/\t/g, " ").replace(/\n/g, "\\n")}`);
 
 async function call<T>(base: string, route: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const res = await fetch(`${base}${route}`, {
@@ -334,10 +335,10 @@ async function workdayQuestionnaires(now: Date): Promise<void> {
     const fresh = same.filter((id) => !settled.includes(id));
     if (fresh.length && left.every((l) => l.startsWith(YOURS_TO_DO))) appendFileSync(TASK_DONE, fresh.map((id) => `${id}\n`).join(""));
     say(`Workday tasks at ${host}: ${finished} done${left.length ? `, left: ${left.join("; ")}` : ""}`);
-    if (finished || left.length) tell("Workday task", `${host}: ${finished} done${left.length ? `. ${left.join("; ")}` : ", nothing left there"}`);
+    if (finished || left.length) tell("Workday task", `${host}: ${finished} done${left.length ? `. ${left.join("; ")}` : ", nothing left there"}`, left.length ? "TELL" : "INFORM");
   } catch (error) {
     // The second time today: said, as it's tried again only tomorrow.
-    if (tries.includes(`${same[0]} ${today}`)) tell("Workday task", `${host}: couldn't look at your tasks there (${String(error).slice(0, 150)}); tried again tomorrow`);
+    if (tries.includes(`${same[0]} ${today}`)) tell("Workday task", `${host}: couldn't look at your tasks there (${String(error).slice(0, 150)}); tried again tomorrow`, "INFORM");
     throw error;
   } finally {
     await Promise.race([browser.close().catch(() => {}), sleep(15_000)]);
@@ -351,7 +352,7 @@ async function dailySummary(now: Date): Promise<void> {
   // Before 9:00 there's nothing to tell yet.
   if (localHour(now, TIME_ZONE) < 12 || (existsSync(SUMMARY) && readFileSync(SUMMARY, "utf8") === day)) return;
   const at = await everything(now);
-  tell("Today's applications", summary(at.tried, now, TIME_ZONE, openJobs(at).length));
+  tell("Today's applications", summary(at.tried, now, TIME_ZONE, openJobs(at).length), "INFORM");
   writeFileSync(SUMMARY, day);
 }
 

@@ -31,6 +31,6 @@ It can't help when the whole server or its internet is down: nothing on the serv
 
 - Log: `journalctl -u keeper`. Look now: `sudo systemctl start keeper`.
 - Pause (before stopping something on purpose): `sudo touch /opt/keeper/pause`; `sudo rm` it after.
-- Settings: `/opt/keeper/config` (`TOPIC`). `tell.sh` sends messages for self-heal and auto-apply too.
+- Settings: `/opt/keeper/config` (`TOPIC`). `tell.sh` sends messages for self-heal and auto-apply too: `tell` for what needs the owner, `inform` for everything else, which goes to `<TOPIC>-updates` without a sound.
 - Diagnose now: `sudo systemctl start keeper-diagnose`. Log: `journalctl -u keeper-diagnose`.
 - Test: `bash keeper.test.sh`, `python3 diagnose_test.py`.

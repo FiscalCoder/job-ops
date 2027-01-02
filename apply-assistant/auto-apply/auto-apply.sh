@@ -38,6 +38,7 @@ main() {
     | while IFS= read -r line; do
         case $line in
           TELL$'\t'*) IFS=$'\t' read -r _ title text <<< "$line"; tell "$title" "$(printf '%b' "$text")" ;;
+          INFORM$'\t'*) IFS=$'\t' read -r _ title text <<< "$line"; inform "$title" "$(printf '%b' "$text")" ;;
           *) printf '%s\n' "$line" ;;
         esac
       done

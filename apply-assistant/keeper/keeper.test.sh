@@ -13,7 +13,7 @@ case "$1" in
   inspect) [ -e "$T/down-${*: -1}" ] && echo "exited unhealthy" || echo "running healthy" ;;
   restart) [ -e "$T/stuck" ] || rm -f "$T/down-$2" ;;
   exec) case "$*" in
-      *NTFY_URL*) [ -e "$T/no-ntfy" ] && exit 1; [[ "$*" == *REFUSE* ]] && exit 2; [ "$(printf "%s" "$*" | wc -c)" -gt 4700 ] && exit 2; echo "$*" | grep -o "TITLE=[^-]*" >> "$T/sent" ;;
+      *NTFY_URL*) [ -e "$T/no-ntfy" ] && exit 1; [[ "$*" == *REFUSE* ]] && exit 2; [ "$(printf "%s" "$*" | wc -c)" -gt 4700 ] && exit 2; echo "$*" | grep -o "TITLE=[^-]*" >> "$T/sent"; echo "$*" | grep -o " T=.*" | tr "\n" " " >> "$T/topics"; echo >> "$T/topics" ;;
       *"status --json"*) [ -e "$T/signed-out" ] && echo "\"BackendState\": \"NeedsLogin\"" || echo "\"BackendState\": \"Running\"" ;;
       *wget*) [ ! -e "$T/exit-off" ] ;;
       *exit-node*) [ -e "$T/exit-off" ] || [ -e "$T/exit-idle" ] && echo "100.1.1.1 x selected; offline" || echo "100.1.1.1 x selected" ;;
@@ -32,14 +32,14 @@ bad=0
 run() { : > "$t/calls"; for _ in $(seq "${1:-1}"); do bash "$here/keeper.sh" > "$t/out" 2>&1; done; }
 is() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; cat "$t/out"; bad=1; fi; }
 count() { grep -c -- "$1" "$t/calls" || true; }
-reset() { rm -rf "$t/home/state" "$t/home/outbox" "$t/home/pause" "$t"/down-* "$t"/unit-* "$t/sent" "$t/stuck" "$t/no-tunnel" "$t/exit-off" "$t/signed-out" "$t/round-died" "$t/no-search" "$t/no-backup" "$t/auto/failed" "$t/no-ntfy" "$t/deploying"; }
+reset() { rm -rf "$t/home/state" "$t/home/outbox" "$t/home/pause" "$t/topics" "$t"/down-* "$t"/unit-* "$t/sent" "$t/stuck" "$t/no-tunnel" "$t/exit-off" "$t/signed-out" "$t/round-died" "$t/no-search" "$t/no-backup" "$t/auto/failed" "$t/no-ntfy" "$t/deploying"; }
 
 run 2; is "nothing wrong: nothing is restarted, nobody is told" '[ "$(count restart)" = 0 ] && [ ! -e "$t/sent" ]'
 reset; touch "$t/down-apply-assistant"; run; is "one bad look changes nothing" '[ "$(count "docker restart")" = 0 ]'
 run; is "the second restarts just that container" '[ "$(count "docker restart apply-assistant")" = 1 ] && [ "$(count "docker restart")" = 1 ]'
 run; is "fixed quietly" '[ ! -e "$t/sent" ]'
 reset; touch "$t/down-job-ops" "$t/stuck"; run 9; is "three restarts at most, then you're told once" '[ "$(count "docker restart job-ops")" = 3 ] && [ "$(grep -c "Needs a look: Job Ops" "$t/sent")" = 1 ]'
-rm "$t/down-job-ops"; run; is "and told when it's back" 'grep -q "Working again" "$t/sent"'
+rm "$t/down-job-ops"; run; is "and told when it's back, quietly in the updates" 'grep -q "T=me-updates .*PRIORITY=2 .*TITLE=Working again" "$t/topics" && grep -q "T=me .*TITLE=Needs a look" "$t/topics"'
 reset; touch "$t/unit-self-heal.timer"; run 2; is "a stopped timer is started" '[ "$(count "systemctl restart self-heal.timer")" = 1 ]'
 reset; touch "$t/round-died"; run 3; is "a self-heal round that died: you're told once" '[ "$(grep -c "Needs a look" "$t/sent")" = 1 ] && [ "$(count restart)" = 0 ]'
 reset; touch "$t/no-tunnel"; run 2; is "answering here but not outside: the tunnel is restarted" '[ "$(count "docker restart cloudflared")" = 1 ]'

@@ -341,8 +341,8 @@ def ask_claude(token, prompt):
     return reply.get("result") or ""
 
 
-def tell(title, text):
-    run(["bash", "-c", f'. "{DIR}/tell.sh"; tell "$1" "$2"', "tell", title, text], env={**os.environ, "OUTBOX": f"{DIR}/outbox"})
+def tell(title, text, how="tell"):
+    run(["bash", "-c", f'. "{DIR}/tell.sh"; {how} "$1" "$2"', "tell", title, text], env={**os.environ, "OUTBOX": f"{DIR}/outbox"})
 
 
 def diagnose(cases, ask, recheck=still_open):
@@ -384,7 +384,7 @@ def main():
     title = "The server is fine again" if not left else "Looked into what's broken"
     # Addresses of homes don't belong in messages.
     text = re.sub(r"\b\d{1,3}(\.\d{1,3}){3}\b", "[address]", mask(f"{end.get('cause')} {end.get('what')}"))[:900]
-    tell(title, text)
+    tell(title, text, "tell" if left else "inform")
     print(f"{end.get('done')}: {text} | still open: {left}")
 
 

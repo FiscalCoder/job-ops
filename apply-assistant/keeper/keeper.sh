@@ -26,22 +26,26 @@ say() { echo "$*"; }
 read_or() { cat "$STATE/$1" 2>/dev/null || echo "$2"; }
 put() { printf '%s' "$2" > "$STATE/$1"; }
 
-# To the phone, through the ntfy login Job Ops already has.
+# To the phone, through the ntfy login Job Ops already has. Updates (tell.sh's inform) go to a topic of
+# their own at low priority: no sound, no vibration.
 send() {
-  docker exec -e T="$TOPIC" -e TITLE="$1" -e TEXT="$2" job-ops node -e '
+  local topic=$TOPIC priority=3
+  [ -z "$3" ] || { topic=$TOPIC-updates; priority=2; }
+  docker exec -e T="$topic" -e PRIORITY="$priority" -e TITLE="$1" -e TEXT="$2" job-ops node -e '
     fetch(process.env.NTFY_URL.replace(/\/+$/,""),{method:"POST",signal:AbortSignal.timeout(15000),headers:{authorization:"Bearer "+process.env.NTFY_TOKEN},
-    body:JSON.stringify({topic:process.env.T,title:process.env.TITLE,message:process.env.TEXT})}).then(r=>process.exit(r.ok?0:r.status>=400&&r.status<500&&![401,403,429].includes(r.status)?2:1),()=>process.exit(1))' >/dev/null 2>&1
+    body:JSON.stringify({topic:process.env.T,title:process.env.TITLE,message:process.env.TEXT,priority:Number(process.env.PRIORITY)})}).then(r=>process.exit(r.ok?0:r.status>=400&&r.status<500&&![401,403,429].includes(r.status)?2:1),()=>process.exit(1))' >/dev/null 2>&1
 }
 # What tell.sh left, from here and from the other scripts, oldest first; what can't be sent waits.
 # One message ntfy refuses (too long: over 4096 bytes) held up every one after it for two weeks: it's
 # cut short, and one still refused is put aside.
 flush() {
   [ -n "${TOPIC:-}" ] || return 0
-  local file text code
+  local file text code quiet
   for file in $(ls "$OUTBOX" 2>/dev/null | sort | head -n 20); do
     text=$(tail -n +2 "$OUTBOX/$file")
     [ "$(printf '%s' "$text" | wc -c)" -le 3500 ] || text="$(printf '%s' "$text" | head -c 3400 | iconv -c -f UTF-8 -t UTF-8)… (cut short)"
-    code=0; send "$(head -n 1 "$OUTBOX/$file")" "$text" || code=$?
+    quiet=; [[ $file != *.quiet ]] || quiet=1
+    code=0; send "$(head -n 1 "$OUTBOX/$file")" "$text" "$quiet" || code=$?
     case $code in
       0) rm -f "$OUTBOX/$file" ;;
       2) say "ntfy refused a message: put aside"; mkdir -p "$DIR/refused"; mv "$OUTBOX/$file" "$DIR/refused/" ;;
@@ -56,7 +60,7 @@ check() {
   local name=$1 what=$2 test=$3 fix=${4:-}
   local fails fixes told why
   if why=$($test 2>&1); then
-    if [ "$(read_or "$name.told" 0)" != 0 ]; then tell "Working again" "$what"; fi
+    if [ "$(read_or "$name.told" 0)" != 0 ]; then inform "Working again" "$what"; fi
     [ "$(read_or "$name.fails" 0)" = 0 ] || say "ok again: $name"
     rm -f "$STATE/$name.fails" "$STATE/$name.told" "$STATE/$name.open"
     return 0

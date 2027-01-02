@@ -1,10 +1,13 @@
-# tell <title> <text>: a message for your phone. Sourced by keeper, self-heal and auto-apply.
+# tell <title> <text>: a message for your phone that needs you. inform <title> <text>: one that only
+# tells how things went, to the quiet updates topic. Sourced by keeper, self-heal and auto-apply.
 # Each is a file; the keeper sends them every five minutes and keeps what can't be sent yet.
 OUTBOX=${OUTBOX:-/opt/keeper/outbox}
-tell() {
+tell() { leave "$1" "$2" ""; }
+inform() { leave "$1" "$2" .quiet; }
+leave() {
   local file
   mkdir -p "$OUTBOX"
   file=$(mktemp "$OUTBOX/.new.XXXXXX")
   printf '%s\n%s\n' "$1" "$2" > "$file"
-  mv "$file" "$OUTBOX/$(date +%s%N)"
+  mv "$file" "$OUTBOX/$(date +%s%N)$3"
 }

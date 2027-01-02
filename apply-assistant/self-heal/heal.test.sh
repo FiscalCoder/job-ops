@@ -52,11 +52,13 @@ reset() {
   ( cd "$t/other" && printf 'two\n' > code.txt && git diff --unified=0 > "$t/fix.patch"; git checkout -q code.txt )
   printf 'HEAL_USER=u\nHEAL_TENANT=t\nHEAL_TZ=UTC\nREPO=%s\nBRANCH=main\nMODE=live\nPUSH_URL=%s\nPUSH_KEY=k\nTOPIC=\n' "$t/origin" "$t/origin" > "$t/home/self-heal/config"
 }
-run() { T="$t" HEAL_HOME="$t/home/self-heal" AUTO_HOME="$t/auto" PATH="$t/bin:$PATH" bash "$here/heal.sh" > "$t/out" 2>&1; }
+# Its own outbox: the real one is the owner's phone, and every deploy runs this on the server.
+run() { T="$t" OUTBOX="$t/outbox" HEAL_HOME="$t/home/self-heal" AUTO_HOME="$t/auto" PATH="$t/bin:$PATH" bash "$here/heal.sh" > "$t/out" 2>&1; }
 live() { git -C "$t/origin" show main:code.txt; }
 ended() { grep -E "heal.ts ended" "$t/calls" | tail -1; }
 
 reset; run
+is "what it did is an update, not something that needs you" 'grep -q "Self-heal fixed something" "$t"/outbox/*.quiet && ! ls "$t/outbox" | grep -v quiet$'
 is "a fix that passes is published, and how it ended is noted" '[ "$(live)" = two ] && [[ "$(ended)" == *"Live. Jobs put back to apply again: 2"* ]]'
 is "its line goes to the log" '[ "$(git -C "$t/origin" show main:apply-assistant/SELF_HEAL_LOG.md)" = log ]'
 

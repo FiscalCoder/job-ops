@@ -11,6 +11,7 @@ These come from the owner, given over time (dates in [06-history.md](06-history.
 - **Only touch your own files.** Other sessions work in the same checkout. Run Biome only on files you changed; `git add` explicit paths, never `-A`; check `git diff --cached --stat` before committing. Never commit `FREEHIRE_*.md` (private notes at the root).
 - **Tests before pushing.** Read the test result before pushing; never chain tests and push in one command. Add a line to `apply-assistant/KEPT_FIXES.md` for each real-site fix, naming the test that guards it.
 - **Commit messages** use conventional types (`feat`, `fix`, …), say what changed for the applications and why.
+- **Alerts to the phone** come in two kinds (2027-01-02, the owner was flooded): `tell` only for what needs the owner (an employer asks something, a task of theirs, a fault the keeper couldn't fix), `inform` for everything else, which goes to the `<TOPIC>-updates` topic without a sound.
 - **No personal data in the repo** (it is public): see [README.md](README.md). Use made-up names and `example` addresses in tests.
 
 ## The network
