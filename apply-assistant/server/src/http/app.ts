@@ -325,6 +325,7 @@ export function createApp({
     createUnattendedRoutes({
       jobOps,
       accounts: createSiteAccountsRepo(db, accountKey),
+      country: () => answers.get("location.current_country")?.value ?? null,
       attempts: createAttemptsRepo(db),
       trace: record,
     }),

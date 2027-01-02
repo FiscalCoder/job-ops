@@ -55,6 +55,23 @@ describe("a sign-in page that is replaced while it's being answered", () => {
     expect(result.kind).toBe("passed");
   });
 
+  it("chooses your country, exactly, where a site asks before the sign-up", async () => {
+    let step = 0;
+    const clicked: string[] = [];
+    const option = (words: string) => ({ click: async () => void clicked.push(words), evaluate: async (fn: (o: unknown, want: string) => unknown, want: string) => fn({ textContent: words }, want) });
+    const box = { click: async () => {}, evaluate: async () => false };
+    const go = { click: async () => void step++ };
+    const main = {
+      url: () => "https://acme.example/apply", childFrames: () => [],
+      evaluate: async () => (step ? JOB : { ...SIGNIN, kind: "country", message: "Sign up here" }),
+      $$: async (s: string) => (/option/.test(s) ? [option("British Indian Ocean Territory"), option("India")] : /country/.test(s) ? [box] : /submit/.test(s) ? [go] : []),
+    };
+    const keyboard = { down: async () => {}, up: async () => {}, press: async () => {}, type: async () => {} };
+    const api = { account: async () => ({ host: "acme.example", email: "a@example.com", password: "x", ready: false, country: "India" }), accountReady: async () => { throw new Error("no account was made"); }, note: () => {} } as unknown as WallApi;
+    const result = await passWall({ mainFrame: () => main, keyboard } as never, api, { since: new Date(), stopped: () => false, timing: { settleMs: 40, mailPollMs: 1, mailWaitMs: 1 } });
+    expect([result.kind, clicked, step]).toEqual(["passed", ["India"], 1]);
+  });
+
   it("still reports any other error", async () => {
     const main = { url: () => "https://acme.example/login", childFrames: () => [], evaluate: async () => SIGNIN, $$: async () => { throw new Error("boom"); } };
     const api = { account: async () => ({ host: "acme.example", email: "a@example.com", password: "x", ready: true }) } as unknown as WallApi;

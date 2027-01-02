@@ -6,6 +6,21 @@ import { readOnward, readWall } from "../src/unattended/page-parts";
 
 /** Unattended autopilot: what it may send, and how it reads sign-ups, codes and buttons. */
 
+describe("a window that asks where you live before the sign-up (Microsoft)", () => {
+  const ask = (words: string) => `<input type="text" aria-label="Search jobs"><div role="dialog"><p>${words}</p><div id="c">Country/region of residence</div>
+    <input role="combobox" type="text" aria-labelledby="c" placeholder="Select a country"><button>Submit</button></div>`;
+  it("is read as that, with its own box and button", () => {
+    document.body.innerHTML = ask("Your process starts here when you sign-up and create a new account");
+    expect(readWall()).toMatchObject({ kind: "country", submit: true });
+    expect(document.querySelector("[data-ac-wall=country]")?.getAttribute("role")).toBe("combobox");
+    expect(document.querySelector("[data-ac-wall=submit]")?.textContent).toBe("Submit");
+  });
+  it("an address form's country list isn't", () => {
+    document.body.innerHTML = ask("Your address");
+    expect(readWall().kind).toBeNull();
+  });
+});
+
 beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     const size = this.closest("[hidden]") ? 0 : 200;

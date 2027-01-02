@@ -5,7 +5,7 @@
 
 export interface Wall {
   /** What stands between you and the form; null when nothing does. */
-  readonly kind: "signup" | "signin" | "email" | "code" | "method" | null;
+  readonly kind: "signup" | "signin" | "email" | "code" | "method" | "country" | null;
   /** A code was sent to your phone, not your email. */
   readonly sms: boolean;
   /** A captcha is showing and isn't solved. */
@@ -26,7 +26,7 @@ export interface Wall {
   readonly fingerprint: string;
 }
 
-/** Marks: data-ac-wall = email | password | terms | code | submit | to-signin | to-signup | to-reset. `method`: only ways to sign in, its email one marked submit. */
+/** Marks: data-ac-wall = email | password | terms | code | submit | to-signin | to-signup | to-reset. `method`: only ways to sign in, its email one marked submit. `country`: a window that asks only where you live before the sign-up (Microsoft). */
 export function readWall(): Wall {
   const MARK = "data-ac-wall";
   const squash = (t: string | null | undefined) =>
@@ -163,9 +163,21 @@ export function readWall(): Wall {
   } else if (byEmail) {
     kind = "method";
     submit = mark(byEmail, "submit");
+  } else {
+    // Looked at by itself: the job's page behind it has search boxes of its own.
+    const ask = [...document.querySelectorAll<HTMLElement>("[role='dialog']")].find((d) => {
+      const boxes = typed.filter((i) => d.contains(i));
+      return shown(d) && boxes.length === 1 && boxes[0]?.getAttribute("role") === "combobox" && /country/i.test(labelOf(boxes[0])) && /sign.?up|account/i.test(d.textContent ?? "");
+    });
+    const go = ask && buttons.find((b) => ask.contains(b) && ONWARD.test(wordsOf(b)));
+    if (ask && go) {
+      kind = "country";
+      mark(typed.find((i) => ask.contains(i)), "country");
+      submit = mark(go, "submit");
+    }
   }
   if (kind && kind !== "code") {
-    if (email) mark(email, "email");
+    if (email && kind !== "country") mark(email, "email");
     for (const box of passwords) mark(box, "password");
     // Agreed to only what the site needs: never marketing or job alerts.
     for (const box of all.filter((i) => i.type === "checkbox" && !i.checked)) {

@@ -33,6 +33,8 @@ const attemptBody = z.object({
 export function createUnattendedRoutes(deps: {
   readonly jobOps: JobOpsApi;
   readonly accounts: SiteAccountsRepo;
+  /** Where you live, from your saved answers: some sites ask before the sign-up. */
+  readonly country: () => string | null;
   readonly attempts: AttemptsRepo;
   readonly trace: TraceRecord;
 }) {
@@ -54,7 +56,7 @@ export function createUnattendedRoutes(deps: {
         message: `${account.ready ? "Your saved" : "A new"} account for ${account.host}`,
         data: { host: account.host, ready: account.ready },
       });
-      return sendOk(res, account);
+      return sendOk(res, { ...account, country: deps.country() });
     } catch (error) {
       return sendJobOpsFailure(res, error);
     }

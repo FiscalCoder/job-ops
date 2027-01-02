@@ -29,6 +29,7 @@ change its line here too. New fixes add a line.
 - The account's email isn't opened for editing, and one left open is cancelled before review (Emerson) | extension/test/incomplete-entry.test.ts | the account's email isn't opened for editing, and is cancelled when left open (Emerson)
 - A save the site refused is kept in the trace with the site's words, never with your values | extension/test/refused-save-words.test.ts | a save the site refused is kept with its words and the names sent, never the values
 - An application is held when its resume couldn't be attached, also where the site calls it optional (Emerson) | extension/test/unattended.test.ts | never sends without your resume, though the site calls it optional
+- A window asking where you live before the sign-up gets your country (Microsoft) | extension/test/wall-detached.test.ts | chooses your country, exactly, where a site asks before the sign-up
 - A freehire link to a job board is never opened: where freehire found it says so | server/test/auto-apply.test.ts | never a freehire link to a job board, unless the employer's own posting was found
 - Two fillers never type into the same fields | extension/test/one-filler.test.ts | a field being made ready holds off a second filler
 - A required location field gets Claude's try when nobody is there | extension/test/takeover-policy.test.ts | lets Claude try a location when nobody is there to fill it

@@ -21,6 +21,8 @@ export interface SiteAccount {
   readonly host: string;
   readonly email: string;
   readonly password: string;
+  /** Where you live, from your saved answers: some sites ask before the sign-up. */
+  readonly country?: string | null;
   /** The site accepted it before: sign in rather than up. */
   readonly ready: boolean;
 }
@@ -137,6 +139,24 @@ async function type(page: Page, box: ElementHandle, value: string): Promise<void
     await page.keyboard.press("Backspace");
   }
   await page.keyboard.type(value);
+}
+
+const OPTION_WAIT_MS = 5_000;
+/** Types the country and clicks its own choice, never one that only contains it. */
+async function pickCountry(page: Page, frame: Frame, country: string): Promise<boolean> {
+  const [box] = await marked(frame, "country");
+  if (!box) return false;
+  await type(page, box, country);
+  const until = Date.now() + OPTION_WAIT_MS;
+  while (Date.now() < until) {
+    for (const option of await frame.$$("[role='option']"))
+      if (await option.evaluate((o, want) => (o.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase() === want.toLowerCase(), country)) {
+        await option.click();
+        return true;
+      }
+    await sleep(200);
+  }
+  return false;
 }
 
 const marked = (frame: Frame, as: string) => frame.$$(`[data-ac-wall="${as}"]`);
@@ -292,6 +312,31 @@ export async function passWall(
       await (await marked(frame, "submit"))[0]?.click();
       touched = true;
       found = await settled(page, wall.fingerprint, timing.settleMs);
+      return null;
+    }
+
+    if (wall.kind === "country") {
+      // Not kept as the account: none is made yet, so nothing here says it works.
+      const { country } = await api.account(host);
+      if (again("country") > 1) return held(`${host} didn't go on after the country was chosen`);
+      if (!country || !(await pickCountry(page, frame, country)))
+        return held(`${host} asks for your country before signing up, and it couldn't be chosen`);
+      api.note(`${host} asks where you live before signing up: ${country}`);
+      touched = true;
+      await sleep(500);
+      // What the country brought up (its privacy notice) is agreed to like any sign-up's.
+      const now = (await findWall(page)) ?? found;
+      for (const terms of await marked(now.frame, "terms")) await terms.evaluate((b) => (b as HTMLInputElement).click());
+      const [go] = await marked(now.frame, "submit");
+      if (!go) return held(`No button to go on with on ${host}`);
+      await go.click();
+      found = await settled(page, now.wall.fingerprint, timing.settleMs);
+      // Its window stays a moment after Submit.
+      const until = Date.now() + timing.settleMs;
+      while (found?.wall.kind === "country" && Date.now() < until && !options.stopped()) {
+        await sleep(Math.min(1_000, timing.settleMs / 4));
+        found = await findWall(page);
+      }
       return null;
     }
 
