@@ -113,3 +113,15 @@ describe("currencyOf", () => {
     expect(currencyOf(country)).toBe(currency);
   });
 });
+
+describe("a saved race that is a whole group", () => {
+  const pick = (labels: string[], wanted = "Asian") =>
+    pickOption(labels.map((label) => ({ label, value: label })), wanted)?.label ?? null;
+
+  it("never takes a narrower group, nor Caucasian, by its words", () => {
+    expect(pick(["Caucasian", "Of Indian descent", "Of other Asian descent (not Indian)"])).toBeNull();
+    expect(pick(["White", "East Asian", "South Asian"])).toBeNull();
+    expect(pick(["White", "Asian (Not Hispanic or Latino)"])).toBe("Asian (Not Hispanic or Latino)");
+    expect(pick(["White", "East Asian", "South Asian"], "South Asian")).toBe("South Asian");
+  });
+});

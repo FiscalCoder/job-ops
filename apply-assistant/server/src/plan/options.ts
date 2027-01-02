@@ -1,5 +1,6 @@
 import Fuse from "fuse.js";
 import type { FieldOption } from "./gh-schema.js";
+import { raceChoices } from "./race-choices.js";
 import { bestRange } from "./ranges.js";
 
 /**
@@ -36,7 +37,7 @@ export function pickOption(
   all: readonly FieldOption[],
   wanted: string,
 ): FieldOption | null {
-  const options = withoutHighSchool(all, wanted, (o) => o.label);
+  const options = raceChoices(withoutHighSchool(all, wanted, (o) => o.label), wanted, (o) => o.label);
   const target = norm(wanted);
   if (!target || options.length === 0) return null;
 

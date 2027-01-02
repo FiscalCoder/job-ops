@@ -68,6 +68,9 @@ Pitfalls already hit, so nobody hits them again. Newest topics are not first; se
 - Code shared by the server and one-off scripts must not wait on an `unref()`'d timer: a script (retailor) exits mid-wait with code 13 ("unsettled top-level await").
 - heal.sh hands `$io` to uid 1000 before the look run; anything it writes there afterwards as root needs `chown 1000:1000`.
 
+- Two password boxes don't make a sign-up page: Avature (Tesco) asks for a new account's password inside its long application form. Read as a sign-up, a refused page waited for an email never sent.
+- A saved answer that is a whole group ("Asian") must not pick a part of it by its words ("not Indian"): where a list asks for more than the answer says, Claude picks from everything saved.
+
 ## Tools and environment
 
 - Python heredocs and Node template strings eat escapes (`\n`, `\b`, `\p`, `\s`): use the Edit tool for regexes, or check for `\x08` afterwards.

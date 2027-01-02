@@ -1,4 +1,5 @@
 import { bestCountryOption, showsCountry } from "./countries";
+import { raceChoices } from "../../../server/src/plan/race-choices";
 import { bestRange } from "../../../server/src/plan/ranges";
 import { bestEquivalentOption } from "./equivalents";
 
@@ -77,12 +78,17 @@ export function rankOption(label: string, wanted: string): number {
   return 9;
 }
 
+/** Each choice's rank for your answer; a race only among the choices it may take by itself. */
+const rankAll = (labels: readonly string[], wanted: string) =>
+  raceChoices(labels.map((label, index) => ({ label, index })), wanted, (c) => c.label).map(
+    ({ label, index }) => ({ index, rank: rankOption(label, wanted) }),
+  );
+
 export function bestOption(
   labels: readonly string[],
   wanted: string,
 ): number | null {
-  const ranked = labels
-    .map((label, index) => ({ index, rank: rankOption(label, wanted) }))
+  const ranked = rankAll(labels, wanted)
     .filter((r) => r.rank < 9)
     .sort(
       (a, b) =>
@@ -133,8 +139,7 @@ export function bestOptionAmong(
 ): number | null {
   const tried = candidates.filter((c) => c.trim());
   for (const candidate of tried) {
-    const direct = labels
-      .map((label, index) => ({ index, rank: rankOption(label, candidate) }))
+    const direct = rankAll(labels, candidate)
       .filter((r) => r.rank < 9)
       .sort(
         (a, b) =>
